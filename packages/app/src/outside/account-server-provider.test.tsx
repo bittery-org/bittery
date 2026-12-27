@@ -223,3 +223,36 @@ test("a closed Server says which part of the address is missing", async () => {
 	);
 	expect(asked.every((url) => !url.includes("k7qm"))).toBe(true);
 });
+
+test("a replacement code needs confirmation before Desktop tries its key", async () => {
+	const fake = show(null);
+	const link = `https://home.test/open#k7qm-x2pd-9rtw-h4vz-c3nb?pin=${"ab".repeat(32)}`;
+	fake.answer({
+		type: "succeeded",
+		value: { type: "serverSearched", answer: { type: "keyChanged" } },
+	});
+	enter(link);
+	const confirm = await screen.findByRole("switch");
+	const next = screen.getByRole<HTMLButtonElement>("button", {
+		name: "Continue",
+	});
+	expect(next.disabled).toBe(true);
+	expect(asked).toEqual([]);
+	fireEvent.click(confirm);
+	fireEvent.click(next);
+	await waitFor(() =>
+		expect(fake.pendingRequests()[0]?.request).toEqual({
+			type: "confirmServerKey",
+			address: link,
+		}),
+	);
+	fake.answer({
+		type: "succeeded",
+		value: {
+			type: "serverSearched",
+			answer: { type: "found", serverUrl: link, sendsMail: false },
+		},
+	});
+	await screen.findByText(`Signing in at ${link}`);
+	expect(asked).toEqual([]);
+});

@@ -18,8 +18,12 @@ struct SignInModelTests {
 			case .findServer("closed.test/open#aaaa-bbbb-cccc-dddd-eeee", _): .succeeded(.serverSearched(answer: .closed(hasSecret: true)))
 			case .findServer("http://home", false): .succeeded(.serverSearched(answer: .notEncrypted))
 			case .findServer("http://home", true): .succeeded(.serverSearched(answer: .found(sendsMail: false, serverUrl: "http://home")))
+			case .findServer(let link, _) where link.contains("changed.example"): .succeeded(.serverSearched(answer: .keyChanged))
+			case .confirmServerKey(let link): .succeeded(.serverSearched(answer: .found(sendsMail: false, serverUrl: link)))
 			case .findServer: .succeeded(.serverSearched(answer: .silent))
 			case .readSecretKeyHint: .succeeded(.secretKeyHintRead(hint: "A3-ABCDEF"))
+			case .readServerCode("kit"): .succeeded(.serverCodeRead(address: SignInModelTests.address))
+			case .readServerCode(let text): .succeeded(.serverCodeRead(address: text.hasPrefix("https://") ? text : nil))
 			case .readEmergencyKit("kit"):
 				.succeeded(.emergencyKitRead(kit: EmergencyKit(email: "lena@brandt.example", secretKey: SignInModelTests.key, serverUrl: SignInModelTests.address)))
 			case .readEmergencyKit("older kit"):
@@ -75,6 +79,35 @@ struct SignInModelTests {
 		await model.next()
 		#expect(model.problem?.key == problem.key)
 		#expect(model.steps.isEmpty)
+	}
+
+	@Test func aDifferentKeyNeedsConfirmationEvenWhenTheNameIsTheSame() async {
+		let core = OneServer()
+		let model = SignInModel(core: core, known: nil) { _ in }
+		let link = "https://changed.example/open#k7qm-x2pd-9rtw-h4vz-c3nb?pin=" + String(repeating: "cd", count: 32)
+		#expect(await model.readAddress(ofCode: link))
+		#expect(model.steps.isEmpty && model.needsKeyConfirmation)
+		model.confirmsKey = true
+		#expect(await model.readAddress(ofCode: link))
+		#expect(!model.confirmsKey && model.steps.isEmpty)
+		model.confirmsKey = true
+		await model.next()
+		#expect(await core.requests.last == .confirmServerKey(address: link))
+		#expect(model.steps == [.email])
+
+		let recovery = RecoverModel(core: core, who: model.forgotten) { _ in }
+		await recovery.open()
+		#expect(await core.requests.last == .confirmServerKey(address: link))
+		#expect(recovery.who.serverUrl == link)
+	}
+
+	@Test func aServerCodeKeepsThePinForTheFirstRequest() async {
+		let core = OneServer()
+		let model = SignInModel(core: core, known: nil) { _ in }
+		let link = Self.address + "?pin=" + String(repeating: "ab", count: 32)
+		#expect(await model.readAddress(ofCode: link))
+		#expect(model.address == "bittery.test")
+		#expect(await core.requests.last == .findServer(address: link, insecureTransportConfirmed: false))
 	}
 
 	@Test func aKitBringsTheWholeAddressAndThePageShowsOnlyItsHost() async {

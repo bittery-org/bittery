@@ -93,6 +93,8 @@ enum class AccountWaitingReason {
 	AccountDeleted,
 	@SerialName("serverClosed")
 	ServerClosed,
+	@SerialName("serverKeyMismatch")
+	ServerKeyMismatch,
 }
 
 @Serializable
@@ -1645,6 +1647,8 @@ enum class RuntimeErrorCode {
 	ConnectionRequired,
 	@SerialName("SERVER_CLOSED")
 	ServerClosed,
+	@SerialName("SERVER_KEY_MISMATCH")
+	ServerKeyMismatch,
 	@SerialName("VAULT_KEY_SUPERSEDED")
 	VaultKeySuperseded,
 	@SerialName("VAULT_MEMBERS_CHANGED")
@@ -1982,6 +1986,14 @@ sealed interface RuntimeRequest {
 	}
 
 	@Serializable
+	@SerialName("readServerCode")
+	data class ReadServerCode(
+		val text: String,
+	) : RuntimeRequest {
+		override fun toString() = "ReadServerCode"
+	}
+
+	@Serializable
 	@SerialName("readEmergencyKit")
 	data class ReadEmergencyKit(
 		val text: String,
@@ -2165,6 +2177,14 @@ sealed interface RuntimeRequest {
 		val name: String,
 	) : RuntimeRequest {
 		override fun toString() = "SuggestVaultIcon"
+	}
+
+	@Serializable
+	@SerialName("confirmServerKey")
+	data class ConfirmServerKey(
+		val address: String,
+	) : RuntimeRequest {
+		override fun toString() = "ConfirmServerKey"
 	}
 
 	@Serializable
@@ -3199,6 +3219,14 @@ sealed interface RuntimeResponse {
 	}
 
 	@Serializable
+	@SerialName("serverCodeRead")
+	data class ServerCodeRead(
+		val address: String?,
+	) : RuntimeResponse {
+		override fun toString() = "ServerCodeRead"
+	}
+
+	@Serializable
 	@SerialName("emergencyKitRead")
 	data class EmergencyKitRead(
 		val kit: EmergencyKit?,
@@ -3876,6 +3904,10 @@ sealed interface ServerSearch {
 	@Serializable
 	@SerialName("notEncrypted")
 	data object NotEncrypted : ServerSearch
+
+	@Serializable
+	@SerialName("keyChanged")
+	data object KeyChanged : ServerSearch
 
 	@Serializable
 	@SerialName("noBittery")

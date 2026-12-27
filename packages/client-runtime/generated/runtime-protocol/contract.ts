@@ -205,6 +205,9 @@ type: "itemMovedToAccount"
 text: string
 type: "emergencyKitWritten"
 } | {
+address: (string | null)
+type: "serverCodeRead"
+} | {
 kit: (EmergencyKit | null)
 type: "emergencyKitRead"
 } | {
@@ -549,7 +552,7 @@ scope: TeardownScope
 status: TeardownStatus
 type: "teardown"
 })
-export type RuntimeErrorCode = (("RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "RECIPIENT_KEY_CHANGED" | "CREDENTIALS_REJECTED" | "MASTER_PASSWORD_UNCHANGED" | "ACCOUNT_LOCKED" | "ACCOUNT_DELETED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "RATE_LIMITED" | "CONNECTION_REQUIRED" | "SERVER_CLOSED" | "VAULT_KEY_SUPERSEDED" | "VAULT_MEMBERS_CHANGED" | "VAULT_HAS_CHANGED" | "VAULT_KEY_UNCONFIRMED" | "TRAVEL_MODE_ON" | "VAULT_NOT_CREATED" | "FILE_TOO_LARGE" | "FILE_LIMIT_REACHED")
+export type RuntimeErrorCode = (("RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "RECIPIENT_KEY_CHANGED" | "CREDENTIALS_REJECTED" | "MASTER_PASSWORD_UNCHANGED" | "ACCOUNT_LOCKED" | "ACCOUNT_DELETED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "RATE_LIMITED" | "CONNECTION_REQUIRED" | "SERVER_CLOSED" | "SERVER_KEY_MISMATCH" | "VAULT_KEY_SUPERSEDED" | "VAULT_MEMBERS_CHANGED" | "VAULT_HAS_CHANGED" | "VAULT_KEY_UNCONFIRMED" | "TRAVEL_MODE_ON" | "VAULT_NOT_CREATED" | "FILE_TOO_LARGE" | "FILE_LIMIT_REACHED")
 export type TeamRole = ("owner" | "admin" | "member")
 export type MyInvitationAction = ("accept" | "decline")
 export type InvitationAdminAction = ("cancel" | "resend")
@@ -612,6 +615,8 @@ hasSecret: boolean
 type: "closed"
 } | {
 type: "notEncrypted"
+} | {
+type: "keyChanged"
 } | {
 type: "noBittery"
 } | {
@@ -820,7 +825,7 @@ year: number
 type: "neverUsed"
 })
 export type OperationResolution = ("pending" | "applied" | "rejected")
-export type AccountWaitingReason = ("reauthenticationRequired" | "deviceSignedOut" | "removedFromTeam" | "accountDeleted" | "serverClosed")
+export type AccountWaitingReason = ("reauthenticationRequired" | "deviceSignedOut" | "removedFromTeam" | "accountDeleted" | "serverClosed" | "serverKeyMismatch")
 export type RuntimeRequest = ({
 accountId: string
 type: "giveAccess"
@@ -936,6 +941,9 @@ kit: EmergencyKit
 type: "writeEmergencyKit"
 } | {
 text: string
+type: "readServerCode"
+} | {
+text: string
 type: "readEmergencyKit"
 } | {
 accountId: string
@@ -1044,6 +1052,9 @@ type: "chooseVersion"
 } | {
 name: string
 type: "suggestVaultIcon"
+} | {
+address: string
+type: "confirmServerKey"
 } | {
 address: string
 /**

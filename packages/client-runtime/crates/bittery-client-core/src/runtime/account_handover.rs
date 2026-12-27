@@ -146,7 +146,9 @@ impl Runtime {
         let mut opened = Vec::new();
         for account_id in account_ids {
             let flow = ForegroundServerFlow::open(self, account_id, &never, UNREACHABLE).await?;
-            if flow.metadata.normalized_server_url == crate::LOCAL_ORIGIN {
+            if flow.metadata.normalized_server_url == crate::LOCAL_ORIGIN
+                || flow.http.tls_pin().is_some()
+            {
                 return Err(nothing_asked());
             }
             let storage = &self.platform_storage;
@@ -215,8 +217,7 @@ impl Runtime {
                 let metadata = metadata.await?.ok_or_else(sign_in_required)?;
                 let own = self.stored_session(account_id, &incarnation).await?;
                 let own = own.ok_or_else(sign_in_required)?;
-                let is_confirmed = metadata.insecure_transport_confirmed;
-                let http = self.sessionless_http(&metadata.whole_address(), is_confirmed)?;
+                let http = self.account_http(&metadata)?;
                 let revoke = DeviceSessionMutation::Revoke { session_id };
                 let never = RequestCancellation::new();
                 http.device_session_mutation(&own.token, revoke, never)
@@ -314,7 +315,7 @@ impl Runtime {
     /// The same checks as after a sign-in.
     fn prepare(&self, mut account: Handed) -> Result<Installation, RuntimeError> {
         let confirmed = account.insecure_transport_confirmed;
-        let http = self.sessionless_http(&account.server_url, confirmed)?;
+        let http = self.setup_http(&account.server_url, confirmed)?;
         let now_ms = self.clock.now_ms()?;
         let ends_at_ms = parse_session_expiry_ms(&account.expires_at)?;
         if !validate_secret_key(&account.secret_key)

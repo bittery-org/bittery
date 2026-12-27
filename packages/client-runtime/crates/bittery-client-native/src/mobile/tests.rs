@@ -134,33 +134,53 @@ fn broken_databases_are_told_and_a_reset_brings_an_empty_one() {
         .unwrap();
 }
 
-/// Answers one request like this and says what it was asked.
-fn answers(answer: Vec<u8>) -> (String, std::thread::JoinHandle<String>) {
-    use std::io::{Read, Write};
-    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/favicon/github.com", server.local_addr().unwrap());
-    let asked = std::thread::spawn(move || {
-        let (mut stream, _) = server.accept().unwrap();
-        let mut request = vec![0; 4096];
-        let length = stream.read(&mut request).unwrap();
-        // Whoever has seen enough hangs up.
-        let _ = stream.write_all(&answer);
-        String::from_utf8_lossy(&request[..length]).into_owned()
-    });
-    (url, asked)
-}
-
 #[test]
 fn a_picture_is_loaded_and_anything_else_is_none() {
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+        time::{timeout, Duration},
+    };
+
     let directory = tempfile::tempdir().unwrap();
-    let core = run(BitteryCore::open(config(directory.path()), Keys::new())).unwrap();
+    // No background Sync should compete with the picture for the listener.
+    let mut device = config(directory.path());
+    device.only_answers = true;
+    let core = run(BitteryCore::open(device, Keys::new())).unwrap();
+    let (native, workers) = core.parts();
+    let server = workers.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
+    let origin = format!("http://{}", server.local_addr().unwrap());
+    let url = format!("{origin}/favicon/github.com");
+    workers
+        .block_on(
+            native
+                .core()
+                .seed_create_vault_binding_test_authority(origin, false),
+        )
+        .unwrap();
+
     let load = |head: &str, body: &[u8]| {
-        let length = body.len();
-        let head = format!("HTTP/1.1 {head}\r\nContent-Length: {length}\r\n\r\n");
-        let (url, asked) = answers([head.as_bytes(), body].concat());
-        let picture = run(core.picture(url));
-        assert!(asked.join().unwrap().starts_with("GET /favicon/github.com"));
-        picture
+        workers.block_on(async {
+            let respond = async {
+                let (mut stream, _) = server.accept().await.unwrap();
+                let mut request = [0; 4096];
+                let length = stream.read(&mut request).await.unwrap();
+                assert!(request[..length].starts_with(b"GET /favicon/github.com "));
+                let header = format!(
+                    "HTTP/1.1 {head}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                stream.write_all(header.as_bytes()).await.unwrap();
+                // Whoever has seen enough hangs up.
+                let _ = stream.write_all(body).await;
+            };
+            timeout(Duration::from_secs(5), async {
+                let (picture, ()) = tokio::join!(core.picture(url.clone()), respond);
+                picture
+            })
+            .await
+            .expect("the Account's Server should receive the picture request")
+        })
     };
     let image = "200 OK\r\nContent-Type: image/png";
     assert_eq!(load(image, b"picture").unwrap(), b"picture");

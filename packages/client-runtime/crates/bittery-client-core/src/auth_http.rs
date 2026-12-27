@@ -278,6 +278,16 @@ impl<'transport> AuthHttpClient<'transport> {
         self.door.as_ref()
     }
 
+    pub(crate) fn tls_pin(&self) -> Option<crate::TlsPin> {
+        self.door()?.pin
+    }
+
+    /// The one container serves files itself. A separate S3 origin uses its own certificate.
+    pub(crate) fn pin_for_file(&self, address: &str) -> Option<crate::TlsPin> {
+        self.tls_pin()
+            .filter(|_| Url::parse(address).is_ok_and(|url| url.origin() == self.base_url.origin()))
+    }
+
     pub(crate) fn whole_address(&self) -> String {
         whole_address(self.base_url.as_str(), self.door())
     }
@@ -575,7 +585,11 @@ impl<'transport> AuthHttpClient<'transport> {
         });
         let request =
             HttpDispatch::new(HttpMethod::Get, url.into(), headers, Vec::new(), 64 * 1024);
-        match self.transport.open_stream(request, cancellation).await? {
+        match self
+            .transport
+            .open_stream(request.with_tls_pin(self.tls_pin()), cancellation)
+            .await?
+        {
             HttpStreamOpening::Opened {
                 status: 200,
                 headers,
@@ -2824,6 +2838,27 @@ mod tests {
                 request["headers"].as_array().unwrap().last().unwrap(),
                 &json!({"name":"Authorization","value":"Bearer fresh-token"})
             );
+        }
+    }
+
+    #[test]
+    fn only_file_transfers_to_the_paired_origin_use_its_key() {
+        let transport = HttpTransport::new(Arc::new(ScriptedExecutor::new(vec![])));
+        let address = format!(
+            "https://home.test:3000/open#k7qm-x2pd-9rtw-h4vz-c3nb?pin={}",
+            "ab".repeat(32)
+        );
+        let client = AuthHttpClient::new(&transport, &address, false, metadata()).unwrap();
+        assert_eq!(
+            client.pin_for_file("https://home.test:3000/files/a?signature=one"),
+            Some([0xab; 32])
+        );
+        for other in [
+            "https://storage.test/files/a",
+            "https://home.test:443/files/a",
+            "https://home.test.evil:3000/files/a",
+        ] {
+            assert_eq!(client.pin_for_file(other), None);
         }
     }
 

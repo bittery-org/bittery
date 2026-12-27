@@ -39,6 +39,17 @@ export class WebHttpTransportExecutor {
 
 	async invoke(requestJson: string): Promise<string> {
 		const request = parseRequest(requestJson);
+		// Browser fetch cannot verify a key. Never send a pinned request through system trust.
+		const opening =
+			"type" in request
+				? request.type === "openStream"
+					? request.request
+					: undefined
+				: request;
+		if (opening?.tlsPin) {
+			opening.body.fill(0);
+			throw new HttpTransportInvocationError();
+		}
 		if (
 			this.fromPage !== undefined &&
 			!("type" in request) &&

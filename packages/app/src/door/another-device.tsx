@@ -1,10 +1,9 @@
 import { useRuntimeServerAddress } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { useEffect, useState } from "react";
-import { type CodeCells, codeOf, pathOf } from "../kit/kit-code";
 import { isLocalServer } from "../local-server";
 import { usePlatform } from "../platform";
 import { SettingText } from "../settings/setting-row";
+import { AddressCode } from "./address-code";
 import { AddressToCopy } from "./address-to-copy";
 import { OpenInDesktop } from "./open-in-desktop";
 
@@ -30,7 +29,7 @@ function ConnectDevice() {
 			data-testid="another-device"
 		>
 			<div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-6 phone:grid-cols-1 phone:gap-4">
-				<AddressCode address={address} />
+				<AddressCode key={address} address={address} />
 				<div className="text-pretty text-ink-soft">
 					<h3 id="another-device" className="mb-1.5 font-strong text-ink">
 						{m.device_another()}
@@ -53,35 +52,5 @@ function ConnectDevice() {
 				</div>
 			)}
 		</section>
-	);
-}
-
-/** On white in the dark too, because some cameras read no other code. */
-function AddressCode({ address }: { address: string }) {
-	const [cells, setCells] = useState<CodeCells | null>(null);
-	useEffect(() => {
-		let isShown = true;
-		void codeOf(address).then(
-			(next) => isShown && setCells(next),
-			() => {},
-		);
-		return () => {
-			isShown = false;
-		};
-	}, [address]);
-	return (
-		<div className="light size-40 rounded-in bg-leaf p-3.5 shadow-key">
-			{cells && (
-				<svg
-					aria-hidden
-					viewBox={`0 0 ${cells.length} ${cells.length}`}
-					shapeRendering="crispEdges"
-					className="size-full fill-ink"
-					data-testid="address-code"
-				>
-					<path d={pathOf(cells)} />
-				</svg>
-			)}
-		</div>
 	);
 }

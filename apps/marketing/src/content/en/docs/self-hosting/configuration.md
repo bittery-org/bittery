@@ -18,6 +18,8 @@ The web app connects to the server at the address it loaded from, so it needs no
 | `JWT_SECRET` | Key for signing short-lived tokens, including those for account recovery and uploads. Generate it with `openssl rand -hex 32`. |
 | `BITTERY_DOOR_KEY` | [Secret part of the server address](/docs/self-hosting/address). Use 20 characters from `23456789abcdefghjkmnpqrstuvwxyz`. Hyphens separate groups of characters for readability. |
 | `WEB_APP_URL` | Public address of the web app. Share links point here too. Compose sets it to `https://${DOMAIN}`. Leave out the secret part. |
+| `BITTERY_HTTPS_URL` | For [direct connections](/docs/self-hosting/one-container), the reachable HTTPS origin, e.g. `https://192.168.1.20:3000`. Replaces `WEB_APP_URL`, enables TLS on the existing port and requires persistent storage. Leave `TRUST_PROXY_MODE` unset. |
+| `BITTERY_TLS_SPKI_SHA256` | Only when a proxy ends HTTPS. SHA-256 of the DER SubjectPublicKeyInfo of its leaf certificate, in 64 hexadecimal digits. Adds the fingerprint to device codes. The backend still uses HTTP. |
 
 > **Important:** Generate a separate `JWT_SECRET` for each server and keep it out of version control. Changing it interrupts account recoveries and uploads in progress. Existing sessions stay valid.
 

@@ -112,16 +112,17 @@ impl NativeHttpExecutor {
         tokio::select! {
             biased;
             () = lease.dispatch.cancellation.cancelled() => Ok(HttpResponse::Cancelled),
-            response = self.read_response(prepared, request.max_response_bytes) => response,
+            response = self.read_response(prepared, request.tls_pin, request.max_response_bytes) => response,
         }
     }
 
     async fn read_response(
         &self,
         prepared: reqwest::Request,
+        pin: Option<bittery_client_core::TlsPin>,
         max_response_bytes: u32,
     ) -> Result<HttpResponse, RuntimeError> {
-        let Some(mut response) = self.client.execute(prepared).await else {
+        let Some(mut response) = self.client.execute(prepared, pin).await? else {
             return Ok(HttpResponse::NetworkFailure);
         };
         let status = response.status().as_u16();
@@ -164,7 +165,7 @@ impl NativeHttpExecutor {
         let response = tokio::select! {
             biased;
             () = lease.dispatch.cancellation.cancelled() => return Ok(HttpStreamResponse::Cancelled),
-            response = self.client.execute(prepared) => response,
+            response = self.client.execute(prepared, request.tls_pin) => response?,
         };
         let Some(response) = response else {
             return Ok(HttpStreamResponse::NetworkFailure);
@@ -234,19 +235,6 @@ impl NativeHttpExecutor {
     }
 }
 
-pub fn exact_http_client() -> Result<reqwest::Client, RuntimeError> {
-    reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .retry(reqwest::retry::never())
-        .referer(false)
-        .no_gzip()
-        .no_brotli()
-        .no_deflate()
-        .no_zstd()
-        .build()
-        .map_err(|_| invocation_error())
-}
-
 pub fn exact_http_url(value: &str) -> Result<reqwest::Url, RuntimeError> {
     let url = reqwest::Url::parse(value).map_err(|_| invocation_error())?;
     // URL credentials would make reqwest synthesize authentication outside Core's headers.
@@ -259,7 +247,7 @@ pub fn exact_http_url(value: &str) -> Result<reqwest::Url, RuntimeError> {
     Ok(url)
 }
 
-fn invocation_error() -> RuntimeError {
+pub(super) fn invocation_error() -> RuntimeError {
     RuntimeError {
         code: RuntimeErrorCode::InvariantViolation,
         message: "native HTTP capability invocation failed".into(),
@@ -337,12 +325,13 @@ mod tests {
     };
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
-        net::{TcpListener, TcpStream},
+        net::TcpListener,
     };
 
     fn request(url: String, max_response_bytes: u32) -> HttpRequest {
         HttpRequest {
             dispatch_id: "dispatch-1".into(),
+            tls_pin: None,
             method: HttpMethod::Post,
             url,
             headers: vec![HttpHeader {
@@ -368,7 +357,7 @@ mod tests {
     }
 
     /// Every fixture sends the three-byte body above; do not assume one TCP read contains it.
-    async fn read_fixture_request(stream: &mut TcpStream) -> Vec<u8> {
+    async fn read_fixture_request(stream: &mut (impl tokio::io::AsyncRead + Unpin)) -> Vec<u8> {
         let mut received = Vec::new();
         let mut bytes = [0; 4096];
         loop {
@@ -379,6 +368,131 @@ mod tests {
                 if received.len() >= end + 4 + 3 {
                     return received;
                 }
+            }
+        }
+    }
+
+    #[cfg(feature = "desktop")]
+    #[tokio::test]
+    async fn only_the_in_process_server_can_answer_the_local_address() {
+        let client = NativeHttpClient::new().unwrap();
+        let http = NativeHttpExecutor::with_client(client.clone());
+        let local = || {
+            request(
+                format!("{}/api/meta", bittery_client_core::LOCAL_ORIGIN),
+                32,
+            )
+        };
+        let router =
+            axum::Router::new().route("/api/meta", axum::routing::post(|| async { "here" }));
+        client.set_local_server(Some(router));
+        assert!(matches!(
+            http.execute(local()).await.unwrap(),
+            HttpResponse::Completed { status: 200, body, .. } if body == b"here"
+        ));
+        let mut pinned = local();
+        pinned.tls_pin = Some([1; 32]);
+        assert!(http.execute(pinned).await.is_err());
+        client.set_local_server(None);
+        assert_eq!(
+            http.execute(local()).await.unwrap(),
+            HttpResponse::NetworkFailure
+        );
+    }
+
+    /// A private issuer with no installation on this Device. The same listener presents two
+    /// certificates with the same key, then a different key from that very same issuer.
+    #[tokio::test]
+    async fn tls_checks_the_scanned_key_before_any_http_bytes() {
+        use rcgen::{CertificateParams, Issuer, KeyPair, PublicKeyData};
+        use rustls::{pki_types::PrivatePkcs8KeyDer, ServerConfig};
+        use sha2::{Digest, Sha256};
+        use tokio_rustls::TlsAcceptor;
+
+        let mut authority = CertificateParams::default();
+        authority.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        let ca_key = KeyPair::generate().unwrap();
+        let ca = authority.self_signed(&ca_key).unwrap();
+        let issuer = Issuer::new(authority, ca_key);
+        let trusted = NativeHttpExecutor::with_client(NativeHttpClient::trusting(
+            reqwest::Certificate::from_der(ca.der()).unwrap(),
+        ));
+        let key = KeyPair::generate().unwrap();
+        let other = KeyPair::generate().unwrap();
+        let pin: [u8; 32] = Sha256::digest(key.subject_public_key_info()).into();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let second = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = NativeHttpExecutor::new().unwrap();
+        for (index, (presented, requested, name, expired, works)) in [
+            (&key, None, "127.0.0.1", false, false),
+            (&key, Some(pin), "127.0.0.1", false, true),
+            (&key, Some(pin), "127.0.0.1", false, true),
+            (&other, Some(pin), "127.0.0.1", false, false),
+            (&key, Some(pin), "elsewhere.example", false, false),
+            (&key, Some(pin), "127.0.0.1", true, false),
+            // This issuer is trusted by the ordinary client. Only the pinned request must fail.
+            (&other, None, "127.0.0.1", false, true),
+            (&other, Some(pin), "127.0.0.1", false, false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut params = CertificateParams::new(vec![name.to_owned()]).unwrap();
+            params.serial_number = Some(((index + 1) as u64).into());
+            if expired {
+                params.not_after = rcgen::date_time_ymd(2001, 1, 1);
+            }
+            let cert = params.signed_by(presented, &issuer).unwrap();
+            let config = ServerConfig::builder_with_provider(Arc::new(
+                rustls::crypto::aws_lc_rs::default_provider(),
+            ))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![cert.der().clone()],
+                PrivatePkcs8KeyDer::from(presented.serialize_der()).into(),
+            )
+            .unwrap();
+            let acceptor = TlsAcceptor::from(Arc::new(config));
+            let listener = if index == 2 { &second } else { &listener };
+            let client = if index >= 6 { &trusted } else { &client };
+            let url = format!(
+                "https://{}/api/v1/auth/login-attempts",
+                listener.local_addr().unwrap()
+            );
+            let mut dispatch = request(url, 32);
+            dispatch.headers.push(HttpHeader {
+                name: "bittery-door".into(),
+                value: "private".into(),
+            });
+            dispatch.tls_pin = requested;
+            let receiving = async {
+                let (socket, _) = listener.accept().await.unwrap();
+                let Ok(mut stream) = acceptor.accept(socket).await else {
+                    return None;
+                };
+                let bytes = read_fixture_request(&mut stream).await;
+                stream
+                    .write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+                    .await
+                    .unwrap();
+                Some(bytes)
+            };
+            let (answer, received) = tokio::join!(client.execute(dispatch), receiving);
+            assert_eq!(received.is_some(), works, "case {index}: {answer:?}");
+            if works {
+                assert!(matches!(
+                    answer,
+                    Ok(HttpResponse::Completed { status: 204, .. })
+                ));
+            } else if std::ptr::eq(presented, &other) {
+                assert_eq!(
+                    answer.unwrap_err().code,
+                    RuntimeErrorCode::ServerKeyMismatch
+                );
+            } else {
+                assert_eq!(answer.unwrap(), HttpResponse::NetworkFailure);
             }
         }
     }

@@ -48,7 +48,7 @@ impl Runtime {
         let mut secret_key = Zeroizing::new(secret_key);
         let alive = self.until_any_lock()?;
         let verified = alive.run(&cancellation, async {
-            let http = self.sessionless_http(&server_url, insecure_transport_confirmed)?;
+            let http = self.setup_http(&server_url, insecure_transport_confirmed)?;
             if !validate_secret_key(&secret_key) {
                 return Err(credentials_rejected());
             }

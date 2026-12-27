@@ -476,3 +476,13 @@ describe("WebHttpTransportExecutor", () => {
 		expect(calls).toBe(0);
 	});
 });
+
+test("a browser cannot fall back to ordinary fetch for a pinned dispatch", async () => {
+	const { fetch, calls } = deferredFetch();
+	const executor = new WebHttpTransportExecutor(fetch);
+	const pinned = { ...JSON.parse(request()), tlsPin: Array(32).fill(42) };
+	for (const dispatch of [pinned, { type: "openStream", request: pinned }]) {
+		await expect(executor.invoke(JSON.stringify(dispatch))).rejects.toThrow();
+	}
+	expect(calls).toHaveLength(0);
+});

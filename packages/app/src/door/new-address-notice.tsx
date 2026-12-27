@@ -8,8 +8,8 @@ export function NewAddressNotice() {
 	const { m } = useI18n();
 	const { onNewAddress } = usePlatform();
 	const session = useRuntimeSession();
-	const isClosed =
-		session.state === "unlocked" && session.waitingReason === "serverClosed";
+	const reason = session.state === "unlocked" ? session.waitingReason : null;
+	const isClosed = reason === "serverClosed" || reason === "serverKeyMismatch";
 	return (
 		<div
 			data-testid="new-address-notice"
@@ -17,7 +17,11 @@ export function NewAddressNotice() {
 		>
 			{/* Always there, so that a screen reader announces the text when it comes. */}
 			<p role="status" className="min-w-0 flex-1 basis-56">
-				{isClosed ? m.door_new_address() : null}
+				{reason === "serverKeyMismatch"
+					? m.error_server_key_mismatch()
+					: isClosed
+						? m.door_new_address()
+						: null}
 			</p>
 			{isClosed && onNewAddress && (
 				<Button onClick={onNewAddress}>{m.door_new_address_action()}</Button>

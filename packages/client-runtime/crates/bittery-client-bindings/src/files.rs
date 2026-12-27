@@ -110,11 +110,22 @@ impl core::ObjectStorage for ObjectStorage {
     async fn download(
         &self,
         url: &str,
+        pin: Option<core::TlsPin>,
     ) -> Result<Box<dyn core::ObjectDownload>, core::TransferFailed> {
+        if pin.is_some() {
+            return Err(core::TransferFailed::Unavailable);
+        }
         Ok(Box::new(Download(self.0.download(url.to_owned()))))
     }
 
-    async fn upload(&self, url: &str) -> Result<Box<dyn core::ObjectUpload>, core::TransferFailed> {
+    async fn upload(
+        &self,
+        url: &str,
+        pin: Option<core::TlsPin>,
+    ) -> Result<Box<dyn core::ObjectUpload>, core::TransferFailed> {
+        if pin.is_some() {
+            return Err(core::TransferFailed::Unavailable);
+        }
         Ok(Box::new(Upload(self.0.upload(url.to_owned()))))
     }
 }
@@ -122,7 +133,11 @@ impl core::ObjectStorage for ObjectStorage {
 #[async_trait::async_trait(?Send)]
 impl core::ObjectDownload for Download {
     async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, core::TransferFailed> {
-        let chunk = self.0.next().await.map_err(|_| core::TransferFailed)?;
+        let chunk = self
+            .0
+            .next()
+            .await
+            .map_err(|_| core::TransferFailed::Unavailable)?;
         Ok(chunk.map(|chunk| chunk.to_vec()))
     }
 }
@@ -131,14 +146,14 @@ impl core::ObjectDownload for Download {
 impl core::ObjectUpload for Upload {
     async fn write(&mut self, bytes: &[u8]) -> Result<(), core::TransferFailed> {
         let added = self.0.add(Uint8Array::from(bytes));
-        added.map_err(|_| core::TransferFailed)
+        added.map_err(|_| core::TransferFailed::Unavailable)
     }
 
     async fn finish(&mut self) -> Result<core::ObjectUploadOutcome, core::TransferFailed> {
         match self.0.send().await {
             Ok(confirmed) if confirmed.value_of() => Ok(core::ObjectUploadOutcome::Uploaded),
             Ok(_) => Ok(core::ObjectUploadOutcome::Unanswered),
-            Err(_) => Err(core::TransferFailed),
+            Err(_) => Err(core::TransferFailed::Unavailable),
         }
     }
 }

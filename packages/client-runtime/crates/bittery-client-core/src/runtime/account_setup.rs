@@ -88,9 +88,9 @@ impl Runtime {
                 insecure_transport_confirmed,
             } => {
                 // What an earlier recovery still waits for must not take the place of this one.
-                let alive = self.instead_of_others(&alive)?;
+                let alive = self.start_recovery(&alive, &server_url)?;
                 let email = normalize_email(&email);
-                let http = self.sessionless_http(&server_url, insecure_transport_confirmed)?;
+                let http = self.setup_http(&server_url, insecure_transport_confirmed)?;
                 let sent = http.send_recovery_code(&email, cancellation.clone());
                 let code_required = alive.run(&cancellation, sent).await?;
                 if !code_required {
@@ -112,7 +112,7 @@ impl Runtime {
                 insecure_transport_confirmed,
             } => {
                 let email = normalize_email(&email);
-                let http = self.sessionless_http(&server_url, insecure_transport_confirmed)?;
+                let http = self.setup_http(&server_url, insecure_transport_confirmed)?;
                 let checked = http.verify_recovery(&email, code, cancellation.clone());
                 let token = alive.run(&cancellation, checked).await?;
                 let accepted = token.is_some();
@@ -169,7 +169,31 @@ impl Runtime {
         }
     }
 
-    pub(super) fn sessionless_http(
+    /// Setup accepts a new address, so it must check for a change of key.
+    pub(super) fn setup_http(
+        &self,
+        server_url: &str,
+        insecure_transport_confirmed: bool,
+    ) -> Result<AuthHttpClient<'_>, RuntimeError> {
+        self.http_at(
+            &self.setup_address(server_url)?,
+            insecure_transport_confirmed,
+        )
+    }
+
+    /// Accounts at the same origin can have different keys during re-pairing.
+    pub(super) fn account_http(
+        &self,
+        metadata: &crate::platform_storage::AccountMetadataDocument,
+    ) -> Result<AuthHttpClient<'_>, RuntimeError> {
+        self.http_at(
+            &metadata.whole_address(),
+            metadata.insecure_transport_confirmed,
+        )
+    }
+
+    /// Only for an address already checked by setup or saved with this Account.
+    pub(super) fn http_at(
         &self,
         server_url: &str,
         insecure_transport_confirmed: bool,
@@ -183,7 +207,7 @@ impl Runtime {
         config.language = *self.language.lock().expect("language lock poisoned");
         AuthHttpClient::new(
             &self.http_transport,
-            &self.known_address(server_url),
+            server_url,
             insecure_transport_confirmed,
             config,
         )
@@ -229,7 +253,7 @@ impl Runtime {
         else {
             return Err(setup_missing());
         };
-        let http = self.sessionless_http(&server_url, insecure_transport_confirmed)?;
+        let http = self.setup_http(&server_url, insecure_transport_confirmed)?;
         let email = normalize_email(&email);
         let user_id = generate_uuid();
         let vault_id = generate_uuid();
@@ -300,7 +324,11 @@ impl Runtime {
             return Ok(RuntimeResponse::RecoveryKeyRejected);
         }
         let confirmed = recovery.insecure_transport_confirmed;
-        let address = self.address_to_pass_on(&recovery.server_url, confirmed);
+        let address = async {
+            self.setup_http(&recovery.server_url, confirmed)?
+                .address_to_pass_on(confirmed)
+                .await
+        };
         let server_url = match alive.run(&cancellation, address).await {
             Ok(address) => address,
             Err(error) => {
@@ -335,8 +363,7 @@ impl Runtime {
         let (Some(keys), Some(recovery_token)) = (&recovery.keys, &recovery.recovery_token) else {
             return Err(setup_missing());
         };
-        let http =
-            self.sessionless_http(&recovery.server_url, recovery.insecure_transport_confirmed)?;
+        let http = self.setup_http(&recovery.server_url, recovery.insecure_transport_confirmed)?;
         let email = &recovery.email;
         let open = || async {
             self.open_recovery(&alive, &recovery, &keys.current, &cancellation)
@@ -435,7 +462,7 @@ impl Runtime {
                 return Ok(None);
             }
             let http =
-                self.sessionless_http(&recovery.server_url, recovery.insecure_transport_confirmed)?;
+                self.setup_http(&recovery.server_url, recovery.insecure_transport_confirmed)?;
             let proof = recovery_key_proof(recovery_key)?;
             http.verify_recovery(&recovery.email, proof, cancellation.clone())
                 .await
@@ -461,7 +488,7 @@ impl Runtime {
                 return Ok(None);
             }
             let http =
-                self.sessionless_http(&recovery.server_url, recovery.insecure_transport_confirmed)?;
+                self.setup_http(&recovery.server_url, recovery.insecure_transport_confirmed)?;
             let data = http.recovery_data(recovery_token, cancellation.clone());
             let data = data.await?;
             let sealed = &data.encrypted_master_key;
@@ -487,6 +514,7 @@ impl Runtime {
                 | RuntimeErrorCode::RetryableTransport
                 | RuntimeErrorCode::RateLimited
                 | RuntimeErrorCode::ServerClosed
+                | RuntimeErrorCode::ServerKeyMismatch
         )) {
             self.keep_recovery(alive, recovery.clone());
         }
@@ -527,7 +555,12 @@ pub(super) async fn settle_submission(
         (Ok(Some(verified)), _) if verified.user.id == submitted.user_id => Ok(Some(verified)),
         (_, SubmissionAnswer::Accepted) => Ok(None),
         // However often it was delivered, it always came to a closed door.
-        (_, SubmissionAnswer::Refused(error)) if error.code == RuntimeErrorCode::ServerClosed => {
+        (_, SubmissionAnswer::Refused(error))
+            if matches!(
+                error.code,
+                RuntimeErrorCode::ServerClosed | RuntimeErrorCode::ServerKeyMismatch
+            ) =>
+        {
             Err(error)
         }
         (Ok(None), SubmissionAnswer::Refused(error)) => Err(error),

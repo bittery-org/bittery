@@ -52,13 +52,23 @@ class SignInViewModelTest {
 						searched += request.address
 						RuntimeResponse.ServerSearched(
 							when {
+								"changed" in request.address -> ServerSearch.KeyChanged
 								"closed" in request.address -> ServerSearch.Closed(hasSecret = "#k7qm-x2pd-9rtw-h4vz-c3nb" in request.address)
 								"nas" in request.address && !request.insecureTransportConfirmed -> ServerSearch.NotEncrypted
 								else -> ServerSearch.Found(sendsMail = false, serverUrl = "https://bittery.brandt.example")
 							},
 						)
 					}
+					is RuntimeRequest.ConfirmServerKey -> RuntimeResponse.ServerSearched(ServerSearch.Found(false, request.address))
 					is RuntimeRequest.ReadSecretKeyHint -> RuntimeResponse.SecretKeyHintRead("A3-ABCDEF")
+					is RuntimeRequest.ReadServerCode ->
+						RuntimeResponse.ServerCodeRead(
+							when {
+								request.text.startsWith("https://") -> request.text
+								'@' in request.text -> "https://bittery.brandt.example/open#k7qm-x2pd-9rtw-h4vz-c3nb"
+								else -> null
+							},
+						)
 					// The text of these kits is only the address on them.
 					is RuntimeRequest.ReadEmergencyKit ->
 						RuntimeResponse.EmergencyKitRead(
@@ -84,6 +94,19 @@ class SignInViewModelTest {
 	@Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
 
 	@After fun tearDown() = Dispatchers.resetMain()
+
+	@Test
+	fun `a different server key needs a decision about that exact code`() {
+		val link = "https://changed.example/open#k7qm-x2pd-9rtw-h4vz-c3nb?pin=" + "cd".repeat(32)
+		runTest { assertTrue(model.readAddress(link)) }
+		model.next()
+		assertTrue(model.signIn.value.needsKeyConfirmation)
+		assertEquals(SignInStep.Server, model.steps.last())
+		model.confirmKey(true)
+		model.next()
+		assertEquals(SignInStep.Email, model.steps.last())
+		assertEquals(link, model.signIn.value.serverUrl)
+	}
 
 	private fun toTheKey() {
 		model.address.setTextAndPlaceCursorAtEnd("bittery.brandt.example")
@@ -144,6 +167,15 @@ class SignInViewModelTest {
 		assertEquals("nas.brandt.example:8443/bittery", nameOfServer(whole))
 		assertEquals("open.example/open", nameOfServer("https://open.example/open"))
 		assertEquals("nas.brandt.example", hostOf("nas.brandt.example#k7qm:x2pd@9rtw"))
+	}
+
+	@Test
+	fun `a server code passes the pin to Core and shows only the host`() = runTest {
+		val link = "https://bittery.brandt.example/open#k7qm-x2pd-9rtw-h4vz-c3nb?pin=" + "ab".repeat(32)
+		assertTrue(model.readAddress(link))
+		assertEquals("bittery.brandt.example", model.address.text.toString())
+		model.next()
+		assertEquals(link, core.searched.single())
 	}
 
 	@Test

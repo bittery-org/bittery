@@ -63,7 +63,7 @@ function ServerAccess() {
 	const now = known && said[known];
 	// The Server writes its own address into Invitations.
 	const official =
-		read.status === "ready" ? readServerAddress(read.data.address)?.url : null;
+		read.status === "ready" ? readServerAddress(read.data.address) : null;
 	const isLinkOpen = read.status === "ready" && read.data.shareLinksOpen;
 	return (
 		<Paper aria-label={m.door_title()} data-testid="who-gets-in">
@@ -111,12 +111,19 @@ function ServerAccess() {
 					<AddressToCopy
 						address={read.data.address}
 						place="admin-address"
+						showCode
 						label={m.address_yours()}
 					/>
 					<p className="mt-2.5 max-w-xl text-pretty text-ink-quiet text-small">
-						{m.door_address_text()}
+						{m.door_address_text()}{" "}
+						{official &&
+							(official.pin
+								? m.door_pinned()
+								: official.url.startsWith("https://")
+									? m.door_unpinned()
+									: m.door_http())}
 					</p>
-					{official && official !== readServerAddress(serverUrl)?.url && (
+					{official && official.url !== readServerAddress(serverUrl)?.url && (
 						<p
 							className="mt-2.5 max-w-xl text-pretty text-ink-soft text-small"
 							data-testid="other-address"

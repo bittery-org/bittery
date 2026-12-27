@@ -16,13 +16,13 @@ Create the first account on your server, then invite your team. Everyone can sha
 ## What you need
 
 - At least 1 vCPU and 1 GB of RAM. We recommend 2 vCPUs and 2 GB.
-- A domain with a DNS record pointing to your server. With one container, Tailscale works without one.
+- For Desktop and phones on a private network, a reachable IP address is enough. For a public website, point a domain at your server.
 - PostgreSQL 15 or later, either bundled or external. The one container brings its own.
 - Docker and Docker Compose v2 if you’re using Docker.
 
 ## What runs on your server
 
-With one container, all of this is in it, and your reverse proxy or Tailscale takes the place of Caddy. With Docker Compose, each part has its own container.
+One container can provide HTTPS directly to Desktop and phones. For Web you can put your own reverse proxy in front. With Docker Compose, each part has its own container.
 
 | Service | What it does |
 |---|---|

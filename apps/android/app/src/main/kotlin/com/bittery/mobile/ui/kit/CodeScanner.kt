@@ -53,6 +53,7 @@ private enum class Camera { Asking, On, Refused, Missing }
 
 /** What somebody holds in front of the camera, and what the sheet says about it. */
 enum class Scanned(@StringRes val title: Int, @StringRes val text: Int, @StringRes val other: Int, @StringRes val refused: Int, @StringRes val missing: Int) {
+	Server(R.string.kit_scan, R.string.server_scan_text, R.string.server_scan_other, R.string.server_scan_refused, R.string.server_scan_missing),
 	Kit(R.string.kit_scan, R.string.kit_scan_text, R.string.kit_scan_other, R.string.mobile_scan_refused_text, R.string.kit_scan_missing_text),
 	CodeKey(
 		R.string.mobile_scan_key,

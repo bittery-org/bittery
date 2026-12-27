@@ -401,6 +401,8 @@ when {
 private fun Waiting(core: CoreClient, account: AccountStatus, root: RootViewModel) {
 	var isAsking by remember { mutableStateOf(false) }
 	when (account.waitingReason) {
+		AccountWaitingReason.ServerKeyMismatch ->
+			WaitingNotice(stringResource(R.string.error_server_key_mismatch), stringResource(R.string.door_new_address_action)) { root.enterNewAddress(account.accountId) }
 		AccountWaitingReason.ServerClosed ->
 			WaitingNotice(stringResource(R.string.door_new_address), stringResource(R.string.door_new_address_action)) { root.enterNewAddress(account.accountId) }
 		AccountWaitingReason.ReauthenticationRequired -> WaitingNotice(stringResource(R.string.session_ended_notice), stringResource(R.string.session_ended_action)) { isAsking = true }

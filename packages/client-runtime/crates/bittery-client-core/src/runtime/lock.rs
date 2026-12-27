@@ -209,9 +209,14 @@ impl Runtime {
             _ => {
                 let access = self.access();
                 let account = access.accounts.get(account_id);
-                let identity = account.and_then(|account| account.identity.as_ref());
-                identity
-                    .map(|identity| (self.known_address_in(&access, &identity.server_url), false))
+                account.and_then(|account| {
+                    let identity = account.identity.as_ref()?;
+                    let address = crate::server_address::whole_address(
+                        &identity.server_url,
+                        account.door.as_ref(),
+                    );
+                    Some((address, false))
+                })
             }
         };
         if let (Ok(Some(session)), Some((server_url, insecure_transport_confirmed))) =
@@ -245,7 +250,7 @@ impl Runtime {
     }
 
     async fn end_at_server(&self, session: SessionToEnd) {
-        let http = self.sessionless_http(&session.server_url, session.insecure_transport_confirmed);
+        let http = self.http_at(&session.server_url, session.insecure_transport_confirmed);
         if let Ok(http) = http {
             let _ = http
                 .end_session(&session.token, RequestCancellation::new())

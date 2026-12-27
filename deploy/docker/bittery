@@ -92,6 +92,11 @@ usage() {
 }
 
 show_address() {
+  if [[ -n "$(setting BITTERY_TLS_SPKI_SHA256)" ]]; then
+    # Ask the running Server for the code belonging to its configured HTTPS endpoint.
+    docker compose exec -T server /app/bittery-server address
+    return
+  fi
   local key
   key="$(setting BITTERY_DOOR_KEY)"
   [[ -n "$key" ]] || fail "BITTERY_DOOR_KEY is missing in .env"

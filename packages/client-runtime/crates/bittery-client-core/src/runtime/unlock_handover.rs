@@ -135,7 +135,8 @@ impl Runtime {
         let is_it = |account_id: &AccountId, account: &super::session::AccountAccess| {
             let identity = account.identity.as_ref();
             let state = self.replica.snapshot(account_id);
-            identity.is_some_and(|identity| identity.server_url == server_url)
+            account.door.as_ref().is_none_or(|door| door.pin.is_none())
+                && identity.is_some_and(|identity| identity.server_url == server_url)
                 && state.is_some_and(|state| state.user_id == user_id)
         };
         let mut accounts = access.accounts.iter();
