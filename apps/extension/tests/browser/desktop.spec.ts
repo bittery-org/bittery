@@ -640,6 +640,8 @@ test("locks apply both ways and quitting Desktop clears the popup", async () => 
 	await expect.poll(text).toContain("Private bank");
 	await app.kill();
 	await expect.poll(text).toContain("Open the desktop app");
+	expect(await text()).toContain("Get the desktop app");
+	expect(await text()).toContain("HTTPS without a certificate warning");
 	expect(await text()).not.toContain("Private bank");
 	await helper.evaluate(() =>
 		chrome.extension.getViews({ type: "popup" })[0]?.close(),
