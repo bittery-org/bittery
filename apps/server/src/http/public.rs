@@ -4,7 +4,7 @@ use axum::{
     extract::{Path, Request, State},
     http::{
         header::{CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS},
-        HeaderValue, StatusCode,
+        StatusCode,
     },
     response::{IntoResponse, Response},
     routing::get,
@@ -26,9 +26,9 @@ use crate::{
     AppState,
 };
 
-// Private, because a cache on the way does not ask for the secret part of the address.
-const CDN_CACHE_CONTROL: &str = "private, max-age=3600";
-const FAVICON_CACHE_CONTROL: &str = "private, max-age=86400";
+// A browser would keep the addresses readable on the disk, and they name the websites that somebody has a login
+// for. That would outlive a Lock, a Sign-out and Travel mode. The clients keep pictures in memory instead.
+const NOT_ON_THE_DISK: &str = "no-store";
 
 pub fn create_public_http_router() -> Router<AppState> {
     Router::new()
@@ -45,10 +45,6 @@ fn http_client() -> &'static Client {
 fn is_name_of_a_picture(key: &str) -> bool {
     let parts: Vec<&str> = key.split('/').collect();
     matches!(parts.as_slice(), ["teams" | "vaults", _id, _name]) && is_plain_key(key)
-}
-
-fn cache_control_header(value: &'static str) -> [(axum::http::header::HeaderName, HeaderValue); 1] {
-    [(CACHE_CONTROL, HeaderValue::from_static(value))]
 }
 
 fn json_error(status: StatusCode, message: &str) -> Response {
@@ -124,7 +120,7 @@ async fn read_picture(response: &mut reqwest::Response) -> Result<Option<Picture
 fn picture_response(picture: Picture) -> Response {
     let headers = [
         (CONTENT_TYPE, picture.content_type()),
-        (CACHE_CONTROL, CDN_CACHE_CONTROL),
+        (CACHE_CONTROL, NOT_ON_THE_DISK),
         (CONTENT_SECURITY_POLICY, FAVICON_CONTENT_SECURITY),
         (X_CONTENT_TYPE_OPTIONS, "nosniff"),
     ];
@@ -137,7 +133,7 @@ const FAVICON_CONTENT_SECURITY: &str = "default-src 'none'; style-src 'unsafe-in
 fn icon_response(icon: FaviconImage) -> Response {
     let headers = [
         (CONTENT_TYPE, icon.content_type.as_str()),
-        (CACHE_CONTROL, FAVICON_CACHE_CONTROL),
+        (CACHE_CONTROL, NOT_ON_THE_DISK),
         (CONTENT_SECURITY_POLICY, FAVICON_CONTENT_SECURITY),
         (X_CONTENT_TYPE_OPTIONS, "nosniff"),
     ];
@@ -150,11 +146,7 @@ async fn favicon(
     request: Request,
 ) -> Response {
     let Some(domain) = normalize_favicon_domain(&domain) else {
-        return (
-            StatusCode::NOT_FOUND,
-            cache_control_header(FAVICON_CACHE_CONTROL),
-        )
-            .into_response();
+        return (StatusCode::NOT_FOUND, [(CACHE_CONTROL, NOT_ON_THE_DISK)]).into_response();
     };
 
     let pool = &app_state.db_pool;
@@ -182,11 +174,7 @@ async fn favicon(
     match fetch_and_store_favicon(pool, app_state.remote_documents.as_ref(), &domain).await {
         Ok(true) => {}
         Ok(false) => {
-            return (
-                StatusCode::NOT_FOUND,
-                cache_control_header(FAVICON_CACHE_CONTROL),
-            )
-                .into_response();
+            return (StatusCode::NOT_FOUND, [(CACHE_CONTROL, NOT_ON_THE_DISK)]).into_response();
         }
         Err(_) => {
             return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to fetch favicon");
@@ -195,11 +183,7 @@ async fn favicon(
 
     match get_fetched_favicon(pool, &domain).await {
         Ok(Some(icon)) => icon_response(icon),
-        Ok(None) => (
-            StatusCode::NOT_FOUND,
-            cache_control_header(FAVICON_CACHE_CONTROL),
-        )
-            .into_response(),
+        Ok(None) => (StatusCode::NOT_FOUND, [(CACHE_CONTROL, NOT_ON_THE_DISK)]).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
@@ -265,6 +249,11 @@ mod tests {
             assert_eq!(icon.headers()["x-content-type-options"], "nosniff");
             let policy = icon.headers()["content-security-policy"].to_str().unwrap();
             assert!(policy.contains("default-src 'none'") && policy.contains("sandbox"));
+            // A browser would write down which websites somebody has a login for.
+            assert_eq!(icon.headers()["cache-control"], "no-store");
+            let no_name = get("not_a_name").await;
+            assert_eq!(no_name.status(), StatusCode::NOT_FOUND);
+            assert_eq!(no_name.headers()["cache-control"], "no-store");
 
             for _ in 0..WEBSITE_ICON_LIMIT.max {
                 app.state
@@ -382,6 +371,7 @@ mod tests {
         assert_eq!(picture.status(), StatusCode::OK);
         assert_eq!(picture.headers()["content-type"], "image/png");
         assert_eq!(picture.headers()["x-content-type-options"], "nosniff");
+        assert_eq!(picture.headers()["cache-control"], "no-store");
         let policy = picture.headers()["content-security-policy"].to_str();
         assert!(policy.unwrap().contains("sandbox"));
 

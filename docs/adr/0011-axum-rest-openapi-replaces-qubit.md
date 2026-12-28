@@ -6,7 +6,7 @@ for the questions of a page that need no Account.
 Amended on 2026-12-26: an answer type belongs to the service and is the contract at the same time. A type of its own is
 only for an answer where the two differ. Requests keep their own types, because these refuse unknown fields and carry
 the limits.
-Amended on 2026-12-28: a Vault and a person have a limit.
+Amended on 2026-12-28: icons and pictures are `no-store` too, and a Vault and a person have a limit.
 
 ## Context
 
@@ -104,7 +104,9 @@ deprecation uses standard `Deprecation` and `Sunset` headers.
 
 All authenticated and authentication-related responses use `Cache-Control: no-store`.
 `GET /api/meta` also uses `no-store` so compatibility and capability decisions cannot use stale
-deployment metadata. Public asset caching remains explicitly allowlisted. Tracing uses W3C Trace
+deployment metadata. Website icons and the pictures of Vaults and Teams use it as well: a browser would keep their
+addresses readable on the disk, and these name the websites that somebody has a login for. Clients keep the pictures
+in memory until the next Lock. Tracing uses W3C Trace
 Context plus a server-generated Bittery request ID.
 
 Non-loopback HTTP is rejected by default. Self-hosted operators may explicitly enable

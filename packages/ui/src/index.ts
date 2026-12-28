@@ -43,4 +43,5 @@ export * from "./lib/escape";
 export * from "./lib/find";
 export * from "./lib/media";
 export * from "./lib/picture-file";
+export { forgetPictures } from "./lib/read-picture";
 export * from "./lib/utils";
