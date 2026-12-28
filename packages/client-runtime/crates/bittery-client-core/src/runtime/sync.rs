@@ -638,8 +638,9 @@ fn keep_what_is_newer_here(
         now.is_some_and(|now| now.version == version && now.encrypted_data != content)
     };
     let is_newer = |item: &&Arc<AuthorityItemRecord>| {
-        // Whoever put it into the Trash does not miss it. A Vault that stays as it is loses nothing.
-        item.deleted_at.is_none()
+        // Nobody misses what is gone from the Trash. But the Server says what lies there, so an older content that comes
+        // back from it is not what the person wanted. A Vault that stays as it is loses nothing.
+        (item.deleted_at.is_none() || items.contains_key(item.id.as_str()))
             && state.stays(&item.vault_id)
             && !kept.contains(&item.vault_id)
             && (lost(

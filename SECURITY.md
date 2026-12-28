@@ -126,6 +126,8 @@ Format: `R1-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`, with the character set
 
 **On a server that sends no email the Recovery Key alone is enough.** The proof takes the place of the code, with the same limit for wrong tries, and before the right one the server hands out nothing. The key is random and too long to guess, but your Emergency Kit is then all that somebody needs who reaches the server. Keep it where nobody else finds it, or set up email. A server that sends email never accepts the Recovery Key without the code.
 
+**Enter it only at the address on your Emergency Kit.** Unlike a sign-in, a recovery does not name the server that it is for. A server that you were lured to could use the proof at yours, if it also knows the secret part of your address and, where your server sends email, gets the code from you. It opens no vault with that, because the proof decrypts nothing. But it could set another master password, and you could lose the account.
+
 **A Recovery Key counts once.** You save a new kit with a new Secret Key and a new Recovery Key first. The new password and both keys then replace the old ones in one step, every session ends, and you get an email that it happened, if the server sends any. A new master password, email address or Secret Key ends the Recovery Key as well.
 
 ### Symmetric Encryption
@@ -389,7 +391,7 @@ This does not cover everything:
 
 Without a key of its own in a shared vault (see [above](#which-vault-key-an-app-uses)), it cannot read your items or write one that your device accepts. It decides what it sends, though, and some of that is not tied to a key:
 
-- **Show an old state.** It can send an earlier version of an item, or leave items out. A device that had the newer version keeps it, says so, and asks you which one counts, also if the server gives the old content a new number or only says that it has saved your change. A new device has nothing to compare with.
+- **Show an old state.** It can send an earlier version of an item, or leave items out. A device that had the newer version keeps it, says so, and asks you which one counts, also if the server gives the old content a new number or only says that it has saved your change. A new device has nothing to compare with, and neither has one on which the server has deleted the item, or taken the vault away, before.
 - **Hang a file on another item of the same vault.** A file is tied to its vault, and not to its item.
 - **Bring back an earlier name of a file.** The name is tied to the file and to no version. The content of a file never changes.
 - **Exchange the names of two vaults.** The name, the icon and the color of a vault are not encrypted. Look at what is in a vault before you put something into it that others must not see.

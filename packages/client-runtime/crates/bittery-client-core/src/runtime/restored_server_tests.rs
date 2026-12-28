@@ -1050,6 +1050,37 @@ async fn an_older_content_under_a_new_number_is_not_taken_over_in_silence() {
     }
 }
 
+/// The Server says what lies in the Trash. So that does not mean that the person does not miss it.
+#[tokio::test]
+async fn a_way_through_the_trash_brings_no_older_content_in_silence() {
+    for stays_there in [true, false] {
+        let device = device().await;
+        let old = device.server.state().items[0].clone();
+        device.accept(device.edit("mail", "Mail of today")).await;
+        device.deliver().await;
+        device.wait_a_while().await;
+        for step in ["trash", "older", "back"] {
+            device.server.change(|state| {
+                let version = state.items[0].version + 1;
+                let trashed_at = Some("2026-08-22T10:00:00.000Z".to_owned());
+                match step {
+                    "trash" => state.items[0].deleted_at = trashed_at,
+                    "older" => {
+                        state.items[0] = old.clone();
+                        state.items[0].deleted_at = trashed_at.filter(|_| stays_there);
+                    }
+                    _ => state.items[0].deleted_at = None,
+                }
+                state.items[0].version = version;
+                state.event("item_updated", "item", "mail", Some(HOME));
+            });
+            device.server.hint();
+            device.wait_a_while().await;
+        }
+        assert_eq!(newer(&device), ["Mail of today"], "{stays_there}");
+    }
+}
+
 /// The Server says that it has taken an edit, and still has what was there before.
 #[tokio::test]
 async fn an_edit_that_the_server_only_claims_to_have_is_not_lost_in_silence() {

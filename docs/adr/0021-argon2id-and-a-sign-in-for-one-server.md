@@ -44,6 +44,11 @@ computer always counts, because nobody else can be there.
 **Consequence.** A Server that people reach under an address that it was not told takes no sign-in there. The message says whose job
 that is.
 
+**What this leaves out.** The proof of a Recovery Key names no Server. The Server keeps only its hash, and a name in it would end every
+Recovery Key when an address changes. A signature would do it, with one more algorithm in every client and on the Server. Whoever gets
+the proof can take an Account away from a person and reads nothing of it, so for now [SECURITY.md](../../SECURITY.md#recovery-key) says where to
+enter the key.
+
 ## Rejected
 
 - **Keeping PBKDF2.** It is what FIPS allows, and nobody asked for that.
