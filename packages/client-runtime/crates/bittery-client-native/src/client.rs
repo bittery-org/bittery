@@ -50,7 +50,11 @@ impl NativeHttpClient {
         *self.routes.lock().expect("route lock poisoned") = Arc::downgrade(core);
     }
 
-    pub(crate) async fn verify_route(&self, origin: &str, pin: TlsPin) -> Result<(), RuntimeError> {
+    pub(crate) async fn verify_route(
+        &self,
+        origin: &str,
+        pin: TlsPin,
+    ) -> Result<Vec<u8>, RuntimeError> {
         let unavailable = || RuntimeError {
             code: RuntimeErrorCode::ConnectionRequired,
             message: "cannot verify this Server address".into(),
@@ -63,7 +67,9 @@ impl NativeHttpClient {
             .send()
             .await
         {
-            Ok(reply) if reply.status() == 200 => Ok(()),
+            Ok(reply) if reply.status() == 200 => crate::http::read_body(reply, 64 * 1024, None)
+                .await
+                .map_err(|_| unavailable()),
             Err(error) if crate::tls::is_key_mismatch(&error) => Err(key_mismatch()),
             _ => Err(unavailable()),
         }

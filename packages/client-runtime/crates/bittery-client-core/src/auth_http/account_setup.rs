@@ -39,6 +39,14 @@ pub(crate) enum DeletionAnswer {
     Unanswered,
 }
 
+impl ApiMetadata {
+    pub(crate) fn is_desktop_server(&self) -> bool {
+        self.capabilities
+            .iter()
+            .any(|name| name == "desktop-server")
+    }
+}
+
 impl AuthHttpClient<'_> {
     /// The Server decides each `request_id` once, and repeats that answer to the same Session.
     pub(crate) async fn delete_account(
@@ -144,10 +152,7 @@ impl AuthHttpClient<'_> {
             return Ok(false);
         }
         let metadata = self.paired_metadata(cancellation).await?;
-        Ok(metadata
-            .capabilities
-            .iter()
-            .any(|name| name == "desktop-server"))
+        Ok(metadata.is_desktop_server())
     }
 
     /// Safe while locked. Require the existing pin and send no Door, Session

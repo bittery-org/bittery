@@ -210,6 +210,9 @@ export function ServerStep({
 				<Field label={m.server_step_address()} error={error} isTall>
 					<Input
 						id="server"
+						type={address.includes("#") ? "password" : "text"}
+						autoComplete="off"
+						spellCheck={false}
 						autoFocus
 						inputMode="url"
 						autoCapitalize="off"

@@ -82,11 +82,13 @@ impl Runtime {
                 host: url.host().ok_or_else(invalid)?.to_string(),
             });
         };
-        if !remove {
+        let verified = if remove {
+            None
+        } else {
             // This probe has no door or Account headers, follows no redirects and cannot
             // fall back to another address. Never accept a key from the candidate itself.
-            self.http_transport.verify_route(&route, pin).await?;
-        }
+            Some(self.http_transport.verify_route(&route, pin).await?)
+        };
         // An installation cannot carry an old copy of the routes past removal.
         let _catalog = self.catalog().await;
         let _turn = self.sign_in_of(&id).await?;
@@ -97,7 +99,7 @@ impl Runtime {
             return Err(invalid());
         }
         current.routes.retain(|known| known != &route);
-        if !remove {
+        if let Some(server) = verified {
             if current.routes.len() >= MOST_ROUTES {
                 return Err(invalid());
             }
@@ -114,6 +116,8 @@ impl Runtime {
             let mut known = storage.load_known_keys(&current).await?;
             known.accept(&current.user_id, &public)?;
             storage.store_known_keys(&known).await?;
+            // A planned move keeps the key but can change the kind of Server.
+            current.uses_desktop_server = server.is_desktop_server().then_some(true);
             current.routes.insert(0, route);
         }
         storage.store_account_metadata(&current).await?;

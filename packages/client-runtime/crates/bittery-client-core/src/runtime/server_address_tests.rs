@@ -685,6 +685,36 @@ async fn a_discovered_ip_pins_signed_files_and_stores_only_stable_team_and_vault
 }
 
 #[tokio::test]
+async fn a_verified_move_updates_the_paired_phones_server_capabilities() {
+    let server = TestServer::new();
+    let phone = TestRuntime::on_a_phone(&server).await;
+    server.state().desktop = true;
+    server.state().tls_key = Some([0xab; 32]);
+    phone
+        .request(sign_in_with(&format!("{DOOR}?pin={}", "ab".repeat(32))))
+        .await
+        .unwrap();
+    phone.settle().await;
+    let desktop = || phone.status().display_identity.unwrap().uses_desktop_server;
+    assert_eq!(desktop(), Some(true));
+    let verify = || RuntimeRequest::ChangeServerRoute {
+        account_id: account(),
+        address: SAVED_ROUTE.into(),
+        remove: false,
+    };
+    server.state().desktop = false;
+    server.state().tls_key = Some([0xcd; 32]);
+    assert!(phone.request(verify()).await.is_err());
+    assert_eq!(desktop(), Some(true));
+    server.state().tls_key = Some([0xab; 32]);
+    phone.request(verify()).await.unwrap();
+    assert_eq!(desktop(), None);
+    server.state().desktop = true;
+    phone.request(verify()).await.unwrap();
+    assert_eq!(desktop(), Some(true));
+}
+
+#[tokio::test]
 async fn a_locked_phone_can_resume_after_the_genuine_desktop_returns() {
     resume_paired(true).await;
 }

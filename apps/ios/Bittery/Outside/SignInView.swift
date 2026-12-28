@@ -129,7 +129,7 @@ private struct ServerStep: View {
 
 	private var page: some View {
 		Step(step: .server, model: model, title: .serverStepTitle, text: .mobileServerStep) {
-			Field(label: .serverStepAddress, text: $model.address, placeholder: .serverStepPlaceholder, error: model.problem)
+			Field(label: .serverStepAddress, text: $model.address, placeholder: .serverStepPlaceholder, error: model.problem, isSecret: model.address.contains("#"))
 				.keyboardType(.URL)
 				.textInputAutocapitalization(.never)
 				.submitLabel(.continue)

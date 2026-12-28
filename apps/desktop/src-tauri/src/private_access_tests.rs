@@ -649,11 +649,21 @@ async fn a_phone_that_missed_the_move_keeps_its_account_and_offline_edits() {
     })
     .await;
     assert_eq!(status(&mobile).account_id, id);
+    assert_eq!(
+        status(&mobile)
+            .display_identity
+            .unwrap()
+            .uses_desktop_server,
+        Some(true)
+    );
+
     // The former host can use the same credentials without restarting its retired Server.
     let retired = server(root.path());
     let second = open(&retired, root.path()).await;
     assert!(!retired.resume(&second).await.unwrap());
+    assert!(second.core().needs_move_reminder());
     let other = sign_in(&second, &link, &secret).await;
+    assert!(!second.core().needs_move_reminder());
     let synced = items(&second, &other);
     assert_eq!(synced.items.len(), 2);
     for title in ["Saved offline", "After the last backup"] {

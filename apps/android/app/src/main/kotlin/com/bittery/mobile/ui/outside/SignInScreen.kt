@@ -166,6 +166,7 @@ private fun ServerStep(
 			model.address,
 			stringResource(R.string.server_step_address),
 			placeholder = stringResource(R.string.server_step_placeholder),
+			isSecret = '#' in model.address.text,
 			error = now.problem?.let { stringResource(it) },
 			isEnabled = !now.isWorking,
 			keyboard = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
