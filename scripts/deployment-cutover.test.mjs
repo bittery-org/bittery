@@ -479,9 +479,17 @@ test("the Compose fixture refuses inherited projects before cleanup can run", ()
 test("the guides cover custom settings before removal and a lost restore record", () => {
 	for (const language of ["en", "de"]) {
 		const folder = `apps/marketing/src/content/${language}/docs/self-hosting`;
-		const beforeRemoval = read(`${folder}/one-container.md`)
-			.split(/^## (?:Update|Aktualisieren)$/m)[1]
-			.split("docker stop bittery")[0];
+		const [setup, update] = read(`${folder}/one-container.md`).split(
+			/^## (?:Update|Aktualisieren)$/m,
+		);
+		const move = setup.split(
+			/^### (?:On a new computer|Auf einem neuen Rechner)$/m,
+		)[1];
+		assert.ok(
+			move.includes("BITTERY_STORAGE_") && move.includes("--env-file"),
+			language,
+		);
+		const beforeRemoval = update.split("docker stop bittery")[0];
 		for (const setting of ["--env-file", "DATABASE_URL", "BITTERY_STORAGE_"])
 			assert.ok(beforeRemoval.includes(setting), `${language}: ${setting}`);
 		assert.ok(read(`${folder}/docker-compose.md`).includes(".bittery-restore"));
@@ -907,7 +915,7 @@ test("a fresh directory cannot adopt another Compose installation on the same ho
 		install(
 			withoutQuestions,
 			({ docker }) => {
-				assert.doesNotMatch(docker(), /compose (pull|up|stop)/);
+				assert.deepEqual(changes(docker()), []);
 			},
 			{ expectedStatus: 1, env },
 		);
@@ -1115,6 +1123,18 @@ test("the installer calls it a success only when everything answers", () => {
 	);
 });
 
+test("the printed directory keeps the Compose project through a trailing slash on a symlink", () => {
+	install(
+		(target, options) => {
+			mkdirSync(`${target}-data`);
+			symlinkSync(`${target}-data`, target);
+			return withoutQuestions(`${target}/`, options);
+		},
+		({ stdout, target }) =>
+			assert.ok(stdout.includes(`Install dir: ${target}\n`)),
+	);
+});
+
 test("the installer knows its address also for a folder that is named from here", () => {
 	const intoAFolder = (_, options) => {
 		const script = resolve(repositoryRoot, "deploy/install.sh");
@@ -1248,8 +1268,12 @@ test("a restore refuses a database URL inherited from the operator's shell", () 
 	});
 });
 
+const separateDatabaseNetwork =
+	"services: { server: { networks: [private] }, postgres: { networks: [private] } }\nnetworks: { private: {} }";
+
 test("an archived override must not redirect a fresh restore to other storage", () => {
 	for (const override of [
+		separateDatabaseNetwork,
 		"volumes: { postgres_data: { name: other_postgres_data, external: true } }",
 		"services: { postgres: { volumes: [./other:/var/lib/postgresql] } }",
 		"services: { server: { environment: { DATABASE_URL: 'postgresql://wrong.example/unrelated' } } }",
@@ -1400,30 +1424,38 @@ test("an update checks that rollback is available before stopping services", () 
 	});
 });
 
-test("an archive cannot replace an existing installation's storage settings", () => {
-	install(withoutQuestions, ({ target, bittery, withEnvironment, docker }) => {
-		const file = join(target, OVERRIDES[0]);
-		writeFileSync(
-			file,
-			"volumes: { postgres_data: { name: original_db, external: true } }\n",
-		);
-		assert.equal(bittery("backup").status, 0);
-		rmSync(file);
-		const before = docker().length;
-		const result = withEnvironment(
-			{ CONFIG_PATH: process.env.PATH },
-			"restore",
-			newestBackup(target),
-			"--yes",
-		);
-		assert.equal(result.status, 1);
-		assert.match(result.stderr, /restore destination/i);
-		assert.doesNotMatch(
-			docker().slice(before),
-			/ pull| stop| run | up | exec /,
+for (const [part, override] of [
+	["network", separateDatabaseNetwork],
+	[
+		"volume",
+		"volumes: { postgres_data: { name: original_db, external: true } }",
+	],
+]) {
+	test(`an archive cannot replace the database ${part} of an existing installation`, () => {
+		install(
+			withoutQuestions,
+			({ target, bittery, withEnvironment, docker }) => {
+				const file = join(target, OVERRIDES[0]);
+				writeFileSync(file, `${override}\n`);
+				assert.equal(bittery("backup").status, 0);
+				rmSync(file);
+				const before = docker().length;
+				const result = withEnvironment(
+					{ CONFIG_PATH: process.env.PATH },
+					"restore",
+					newestBackup(target),
+					"--yes",
+				);
+				assert.equal(result.status, 1);
+				assert.match(result.stderr, /restore destination/i);
+				assert.doesNotMatch(
+					docker().slice(before),
+					/ pull| stop| run | up | exec /,
+				);
+			},
 		);
 	});
-});
+}
 
 for (const [mount, override, destination] of [
 	[

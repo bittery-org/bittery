@@ -248,7 +248,9 @@ docker run --rm -v bittery:/data \
   ghcr.io/bittery-org/bittery:latest restore /data/backup.tar --yes
 ```
 
-Starte Bittery mit deinem bisherigen Docker-Befehl. Hast du das Installationsskript verwendet, folge auf dem neuen Computer der Anleitung [Von Hand mit direktem HTTPS starten](#von-hand-mit-direktem-https-starten). Das wiederhergestellte Volume hat keine Installationskennung. Verwende den manuellen Befehl auch für spätere Updates. Der geheime Teil der Adresse bleibt gleich. Konntest du den bisherigen HTTPS-Schlüssel nicht sicher wiederherstellen, erzeugt der neue Computer einen neuen. Prüfe die Änderung im vertrauenswürdigen Terminal und verbinde deine Geräte erneut.
+Starte Bittery mit deinem bisherigen Docker-Befehl. Hast du das Installationsskript verwendet, folge auf dem neuen Computer der Anleitung [Von Hand mit direktem HTTPS starten](#von-hand-mit-direktem-https-starten). Behalte in beiden Fällen deine eigenen Optionen bei. Für S3 gib vor dem Image-Namen wieder die ursprünglichen `BITTERY_STORAGE_`-Einstellungen oder deine private Datei mit `--env-file` an. Die Sicherung enthält die Dateien im Bucket nicht. Öffne einen Anhang, um den Zugriff zu prüfen.
+
+Das wiederhergestellte Volume hat keine Installationskennung. Verwende den manuellen Befehl auch für spätere Updates. Der geheime Teil der Adresse bleibt gleich. Konntest du den bisherigen HTTPS-Schlüssel nicht sicher wiederherstellen, erzeugt der neue Computer einen neuen. Prüfe die Änderung im vertrauenswürdigen Terminal und verbinde deine Geräte erneut.
 
 ## Aktualisieren
 

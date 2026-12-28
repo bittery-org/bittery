@@ -571,6 +571,11 @@ def external_database(services):
             return None
     return database
 
+# The database tools run on the project default network.
+def database_networks(services):
+    return {name: services[name].get("networks") or {}
+            for name in ("server", "postgres") if name in services}
+
 def destination(config):
     services = config["services"]
     volumes = dict(config.get("volumes", {}))
@@ -588,7 +593,7 @@ def destination(config):
                   if not (name == "storage" and m["type"] == "volume"
                           and m["source"] == "storage_data" and m["target"] == "/data")]
         storage = "", ""
-    network = config.get("networks", {}).get("default")
+    network = config.get("networks", {}).get("default"), database_networks(services)
     return config["name"], volumes, network, mounts, external_database(services), storage
 
 def project_storage(config):
@@ -601,6 +606,8 @@ def project_storage(config):
     if network.get("name") != project + "_default" or network.get("external"):
         return False
     services = config["services"]
+    if any(set(networks) != {"default"} for networks in database_networks(services).values()):
+        return False
     for service in services.values():
         for mount in service.get("volumes", []):
             if not mount.get("read_only") and (mount["type"] != "volume" or mount["source"] not in allowed):

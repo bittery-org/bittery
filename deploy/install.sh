@@ -354,7 +354,7 @@ compose() {
   generate_secrets
   setup_files
   cd -- "$INSTALL_DIR"
-  INSTALL_DIR=$(pwd -P)
+  INSTALL_DIR=$PWD
 
   log "Starting Bittery..."
   local started=true
