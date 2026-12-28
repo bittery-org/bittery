@@ -43,23 +43,30 @@ const shortcut = () =>
 		};
 		onCommand.dispatch("fill-in", tab);
 	});
+const popups = () =>
+	helper.evaluate(() => chrome.extension.getViews({ type: "popup" }).length);
+/**
+ * After a popup or a prompt has closed, Chrome can be left without an active window, and then none opens. An attempt
+ * that fails may still have opened one.
+ */
 const open = async () => {
 	// The page can see a fill before Chrome has closed the old popup.
-	await expect
-		.poll(() =>
-			helper.evaluate(
-				() => chrome.extension.getViews({ type: "popup" }).length,
-			),
-		)
-		.toBe(0);
-	await helper.evaluate(() => chrome.action.openPopup());
+	await expect.poll(popups).toBe(0);
+	await expect(async () => {
+		if ((await popups()) > 0) return;
+		try {
+			await helper.evaluate(() => chrome.action.openPopup());
+		} catch (error) {
+			await page.bringToFront();
+			throw error;
+		}
+	}).toPass({ timeout: 10_000 });
 };
-/** A popup that is closed from outside leaves Chrome without an active window, and then none opens. */
 const close = async () => {
 	await helper.evaluate(() =>
 		chrome.extension.getViews({ type: "popup" })[0]?.close(),
 	);
-	await expect.poll(text).toBe("");
+	await expect.poll(popups).toBe(0);
 	await page.bringToFront();
 };
 const text = () =>
