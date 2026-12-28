@@ -90,7 +90,7 @@ fn the_app_for_the_browser_test() {
     });
     tauri::async_runtime::block_on(async move {
         // As the store of a system it outlives the app, or the second start could open nothing of the first one.
-        let folder = handle.path().app_data_dir().unwrap();
+        let folder = handle.path().app_local_data_dir().unwrap();
         assert!(folder.starts_with(std::env::var("HOME").unwrap()));
         std::fs::create_dir_all(&folder).unwrap();
         let key = TestStore::new(&folder).key().unwrap();

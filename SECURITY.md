@@ -585,6 +585,8 @@ Where an app offers biometric unlock through the shared Rust runtime, a wrapped 
 
 Somebody with a copy of the files alone reads none of this. Without the key in the password store, the app counts as signed out.
 
+Wiping the device deletes the key in the password store as well, and so does removing the last account. The next secret gets a new one, so an older copy of the file stays closed. On Windows the files and the key stay on this computer, also if your company lets your profile follow you to others.
+
 No key that opens your items is kept anywhere else, so the app is locked after every start.
 
 ### Soft Deletes

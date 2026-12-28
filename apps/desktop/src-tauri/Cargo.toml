@@ -56,9 +56,9 @@ bittery-client-core = { path = "../../../packages/client-runtime/crates/bittery-
 version = "3"
 features = ["apple-native"]
 
+# `keychain/windows.rs` is its store there.
 [target.'cfg(target_os = "windows")'.dependencies.keyring]
 version = "3"
-features = ["windows-native"]
 
 [target.'cfg(target_os = "linux")'.dependencies.keyring]
 version = "3"
