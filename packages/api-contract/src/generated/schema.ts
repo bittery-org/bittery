@@ -1596,7 +1596,7 @@ export interface components {
             readonly vaultType: components["schemas"]["VaultType"];
         };
         /** @enum {string} */
-        readonly CreateVaultOperationRejectionCode: "vault_id_conflict" | "team_membership_required";
+        readonly CreateVaultOperationRejectionCode: "vault_id_conflict" | "team_membership_required" | "limit_reached";
         /** @description The closed, non-secret answer retained for Vault creation. */
         readonly CreateVaultOperationResult: {
             /** @enum {string} */
@@ -1844,7 +1844,7 @@ export interface components {
             readonly userId: string;
         };
         /** @enum {string} */
-        readonly ImportItemsOperationRejectionCode: "invalid_ciphertext" | "vault_access_denied" | "vault_read_only" | "item_id_conflict" | "vault_key_superseded";
+        readonly ImportItemsOperationRejectionCode: "invalid_ciphertext" | "vault_access_denied" | "vault_read_only" | "item_id_conflict" | "vault_key_superseded" | "limit_reached";
         /** @description The closed retained answer for one Import batch. */
         readonly ImportItemsOperationResult: {
             /** Format: int32 */
@@ -2131,7 +2131,7 @@ export interface components {
          *     already generated this contract; Share-only failures belong to the Share result instead.
          * @enum {string}
          */
-        readonly OperationRejectionCode: "invalid_ciphertext" | "vault_access_denied" | "vault_read_only" | "item_id_conflict" | "item_not_found" | "item_version_conflict" | "item_trashed" | "item_not_trashed" | "source_vault_mismatch" | "target_vault_access_denied" | "target_vault_read_only" | "attachment_state_conflict" | "vault_key_superseded";
+        readonly OperationRejectionCode: "invalid_ciphertext" | "vault_access_denied" | "vault_read_only" | "item_id_conflict" | "item_not_found" | "item_version_conflict" | "item_trashed" | "item_not_trashed" | "source_vault_mismatch" | "target_vault_access_denied" | "target_vault_read_only" | "attachment_state_conflict" | "vault_key_superseded" | "limit_reached";
         readonly PageCursor: string;
         readonly PageRequest: {
             readonly cursor?: components["schemas"]["PageCursor"] | null;

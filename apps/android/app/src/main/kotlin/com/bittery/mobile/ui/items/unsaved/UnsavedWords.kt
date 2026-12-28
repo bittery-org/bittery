@@ -36,6 +36,7 @@ fun reasonOf(rejectionCode: String, kind: OperationProjectionKind? = null): Int 
 		"vault_read_only", "target_vault_read_only" -> R.string.unsaved_reason_read_only
 		"vault_has_changed" -> R.string.unsaved_reason_vault_has_changed
 		"vault_not_created" -> R.string.unsaved_reason_vault_not_created
+		"limit_reached" -> R.string.unsaved_reason_limit
 		"server_is_older" -> R.string.unsaved_reason_server_older
 		"vault_key_unconfirmed" -> R.string.unsaved_reason_key_unconfirmed
 		else -> R.string.unsaved_reason_refused

@@ -8,6 +8,7 @@ use super::{
         is_current_vault_key, is_storable_ciphertext, ENCRYPTED_VAULT_KEY_MAX_BYTES,
         FILE_NAME_CIPHERTEXT_MAX_BYTES,
     },
+    room::{has_room_for, has_room_for_edit, Arriving},
 };
 use super::{
     CreateItemEffectInput, FavoriteItemEffectInput, ImportItemsOperationInput, ItemEffect,
@@ -65,6 +66,14 @@ pub(crate) async fn apply_create_item(
         )
         .await?
     };
+    let arriving = Arriving {
+        items: 1,
+        bytes: input.encrypted_data.len(),
+        instead_of: None,
+    };
+    if rejection.is_none() && !has_room_for(transaction, &input.vault_id, arriving).await? {
+        rejection = Some(OperationRejectionCode::LimitReached);
+    }
 
     if rejection.is_none() {
         let inserted = query(
@@ -175,6 +184,21 @@ async fn apply_import_items(
         )
         .await?
     };
+    let arriving = Arriving {
+        items: input.items.len(),
+        bytes: input
+            .items
+            .iter()
+            .map(|item| item.encrypted_data.len())
+            .sum(),
+        instead_of: None,
+    };
+    if rejection.is_none()
+        && !input.items.is_empty()
+        && !has_room_for(transaction, &input.vault_id, arriving).await?
+    {
+        rejection = Some(OperationRejectionCode::LimitReached);
+    }
 
     if rejection.is_none() && !input.items.is_empty() {
         // One statement inserts the whole batch, and a savepoint keeps it all-or-nothing.
@@ -325,6 +349,14 @@ pub(crate) async fn apply_update_item(
     };
     if let Some(code) = refused {
         return Ok(ItemEffect::rejected_by(&existing_item.vault_id, code));
+    }
+    if let Some(data) = &input.encrypted_data {
+        if !has_room_for_edit(transaction, &input.vault_id, &input.item_id, data).await? {
+            return Ok(ItemEffect::rejected_by(
+                &existing_item.vault_id,
+                OperationRejectionCode::LimitReached,
+            ));
+        }
     }
 
     let updates_ciphertext = input.encrypted_data.is_some()
@@ -795,6 +827,15 @@ async fn move_rejection(
     .await?
     {
         let code = OperationRejectionCode::VaultKeySuperseded;
+        return Ok(Some((Some(input.target_vault_id.clone()), code)));
+    }
+    let arriving = Arriving {
+        items: 1,
+        bytes: input.encrypted_data.len(),
+        instead_of: Some(&input.item_id),
+    };
+    if !has_room_for(transaction, &input.target_vault_id, arriving).await? {
+        let code = OperationRejectionCode::LimitReached;
         return Ok(Some((Some(input.target_vault_id.clone()), code)));
     }
 

@@ -27,6 +27,7 @@ enum AdminScenario {
     NetworkFailure,
     Forbidden,
     BadRequest,
+    NoRoom,
     EndlessMembers,
     NegativeCount,
     NotConfirmed,
@@ -123,6 +124,14 @@ impl SerializedHttpExecutor for AdminServer {
                         "FORBIDDEN",
                         "Only the team owner can delete the team",
                         "request-403",
+                    ));
+                }
+                AdminScenario::NoRoom if command => {
+                    return Ok(problem(
+                        409,
+                        "FILE_LIMIT_REACHED",
+                        "The files of one person can have 5120 MB together.",
+                        "request-409",
                     ));
                 }
                 AdminScenario::BadRequest if command => {
@@ -729,6 +738,13 @@ async fn refusals_keep_the_typed_server_problem() {
     let problem = error.team_page_problem.unwrap();
     assert_eq!(problem.code, ErrorCode::BadRequest);
     assert_eq!(problem.message, "Team name is not allowed");
+    runtime.close().await;
+
+    let (runtime, account, _) = setup(AdminScenario::NoRoom).await;
+    let picture = picture_and_type_commands(&account).remove(0);
+    let error = runtime.request(picture, RequestCancellation::new());
+    let error = error.await.unwrap_err();
+    assert_eq!(error.code, RuntimeErrorCode::FileLimitReached);
     runtime.close().await;
 }
 

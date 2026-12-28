@@ -287,3 +287,166 @@ async fn the_keys_of_a_person_have_a_size() {
     })
     .await;
 }
+
+async fn many_items(pool: &PgPool, vault: &str, count: i32, bytes: i32) {
+    query("INSERT INTO item (id, vault_id, encrypted_data, encryption_iv, encrypted_by_user_id, encryption_version, last_modified_by) SELECT $1 || '-' || n, $1, repeat('a', $3), 'iv', 'alice', 1, 'alice' FROM generate_series(1, $2) AS n")
+        .bind(vault)
+        .bind(count)
+        .bind(bytes)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+async fn fill_with(
+    app: &ApiTestApp,
+    path: &str,
+    method: Method,
+    body: serde_json::Value,
+) -> String {
+    let operation = format!("{:032x}", rand::random::<u128>());
+    let more = [("idempotency-key", &*operation), ("if-match", "\"1\"")];
+    let mut headers = headers_of(app, "alice", &more).await;
+    if method == Method::PATCH {
+        let merge = HeaderValue::from_static("application/merge-patch+json");
+        headers.insert("content-type", merge);
+    }
+    let answer = app
+        .api_json(method, &format!("/api/v1/{path}"), Some(body), headers)
+        .await;
+    assert_eq!(answer.status, StatusCode::OK, "{path}: {}", answer.body);
+    let result = &answer.body["result"];
+    result["code"].as_str().unwrap_or("applied").to_owned()
+}
+
+fn sealed(bytes: usize) -> serde_json::Value {
+    json!({ "vaultKeyVersion": 1, "category": "login", "encryptedData": "a".repeat(bytes), "encryptionIv": "aXY=", "encryptionAlgorithm": "AES-GCM-AAD-V1" })
+}
+
+/// A full Vault still gives everything back, and takes something again once there is room.
+#[tokio::test]
+async fn a_vault_has_room_for_so_many_items() {
+    with_api_test_app("items_of_a_vault", |app| async move {
+        seed(&app.pool).await;
+        many_items(&app.pool, "vault_of_alice", 19_999, 10).await;
+        let add = async |id: &str| {
+            let path = format!("vaults/vault_of_alice/items/{id}");
+            fill_with(&app, &path, Method::PUT, sealed(10)).await
+        };
+        assert_eq!(add("item_the_last").await, "applied");
+        assert_eq!(add("item_one_more").await, "limit_reached");
+        let mut imported = sealed(10);
+        imported["itemId"] = "item_imported".into();
+        imported.as_object_mut().unwrap().remove("vaultKeyVersion");
+        let import = json!({ "vaultKeyVersion": 1, "items": [imported] });
+        let path = "vaults/vault_of_alice/item-imports";
+        assert_eq!(fill_with(&app, path, Method::POST, import).await, "limit_reached");
+        let moved = json!({
+            "sourceVaultId": "vault_shared", "targetVaultId": "vault_of_alice", "targetVaultKeyVersion": 1,
+            "encryptedData": "bW92ZWQ=", "encryptionIv": "aXY=", "encryptionAlgorithm": "AES-GCM-AAD-V1",
+            "attachments": []
+        });
+        let path = "items/item_shared_1/moves";
+        assert_eq!(fill_with(&app, path, Method::POST, moved).await, "limit_reached");
+
+        let edit = json!({ "vaultId": "vault_of_alice", "vaultKeyVersion": 1, "encryptedData": "bmV3", "encryptionIv": "aXY=", "encryptionAlgorithm": "AES-GCM-AAD-V1" });
+        assert_eq!(fill_with(&app, "items/item_the_last", Method::PATCH, edit).await, "applied");
+        query("DELETE FROM item WHERE id = 'vault_of_alice-1'").execute(&app.pool).await.unwrap();
+        assert_eq!(add("item_one_more_again").await, "applied");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn the_items_of_a_vault_and_of_its_owner_have_a_size() {
+    with_api_test_app("size_of_items", |app| async move {
+        seed(&app.pool).await;
+        const MEGABYTE: i32 = 1024 * 1024;
+        many_items(&app.pool, "vault_of_alice", 199, MEGABYTE).await;
+        let add = async |vault: &str, id: &str, bytes: usize| {
+            let path = format!("vaults/{vault}/items/{id}");
+            fill_with(&app, &path, Method::PUT, sealed(bytes)).await
+        };
+        for small in ["item_small", "item_small_too"] {
+            assert_eq!(add("vault_of_alice", small, 1000).await, "applied");
+        }
+        let whole = MEGABYTE as usize;
+        assert_eq!(add("vault_of_alice", "item_large", whole).await, "limit_reached");
+        let grown = json!({ "vaultId": "vault_of_alice", "vaultKeyVersion": 1, "encryptedData": "a".repeat(whole), "encryptionIv": "aXY=", "encryptionAlgorithm": "AES-GCM-AAD-V1" });
+        assert_eq!(fill_with(&app, "items/item_small", Method::PATCH, grown).await, "limit_reached");
+        assert_eq!(add("vault_shared", "item_large", whole).await, "applied");
+
+        // Everything in the Vaults that somebody owns counts together.
+        for number in 1..=5 {
+            let vault = format!("vault_more_{number}");
+            seed_vault(&app.pool, &vault, &vault, "personal", "alice", None).await;
+            seed_vault_key(&app.pool, &vault, &vault, "alice", "wrapped", "owner").await;
+            many_items(&app.pool, &vault, 165, MEGABYTE).await;
+        }
+        assert_eq!(add("vault_more_1", "item_other", whole).await, "limit_reached");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_person_can_own_so_many_vaults() {
+    with_api_test_app("vaults_of_a_person", |app| async move {
+        seed(&app.pool).await;
+        query("WITH made AS (INSERT INTO vault (id, name, type, created_by_id) SELECT 'made-' || n, 'n', 'personal', 'alice' FROM generate_series(1, 997) AS n RETURNING id) INSERT INTO vault_key (id, vault_id, user_id, encrypted_vault_key, role) SELECT id, id, 'alice', 'wrapped', 'owner' FROM made")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        for (vault, expected) in [("vault_last", "applied"), ("vault_too_many", "limit_reached")] {
+            let body = json!({ "name": "One", "vaultType": "personal", "encryptedVaultKey": own_vault_key(vault, "alice", 1), "icon": "lock" });
+            let path = format!("vaults/{vault}");
+            assert_eq!(fill_with(&app, &path, Method::PUT, body).await, expected);
+        }
+    })
+    .await;
+}
+
+/// Each imported Item is one change. Asking again for something that is decided costs nothing.
+#[tokio::test]
+async fn a_person_can_change_so_much_in_an_hour() {
+    with_api_test_app("changes_of_an_hour", |app| async move {
+        seed(&app.pool).await;
+        let star = async |user: &str, operation: &str| {
+            let headers = headers_of(&app, user, &[("idempotency-key", operation)]).await;
+            let path = "/api/v1/items/item_shared_1/favorite";
+            let body = json!({ "favorite": true });
+            app.api_json(Method::PATCH, path, Some(body), headers).await
+        };
+        assert_eq!(star("alice", "first").await.status, StatusCode::OK);
+        query("INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, applied_payload, resolved_at) SELECT 'alice', 'import-' || n, 'import_items', decode(repeat('ab', 32), 'hex'), 'applied', jsonb_build_object('vaultId', 'vault_shared', 'importedCount', 200), now() - interval '10 minutes' FROM generate_series(1, 100) AS n")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+
+        let refused = star("alice", "too-much").await;
+
+        assert_eq!(refused.status, StatusCode::TOO_MANY_REQUESTS, "{}", refused.body);
+        assert_eq!(refused.body["code"], "RATE_LIMITED");
+        let again_in: u32 = refused.headers["retry-after"].to_str().unwrap().parse().unwrap();
+        assert!((2_900..=3_000).contains(&again_in), "{again_in}");
+        assert_eq!(star("alice", "first").await.status, StatusCode::OK);
+        assert_eq!(star("bob", "first").await.status, StatusCode::OK);
+    })
+    .await;
+}
+
+/// Neither rule can be broken by a mistake in the code.
+#[tokio::test]
+async fn the_database_keeps_one_owner_and_one_key_for_each_person() {
+    with_api_test_app("vault_rules", |app| async move {
+        seed(&app.pool).await;
+        for broken in [
+            "INSERT INTO vault_key (id, vault_id, user_id, encrypted_vault_key, role) VALUES ('second', 'vault_shared', 'bob', 'wrapped', 'admin')",
+            "UPDATE vault_key SET role = 'owner' WHERE id = 'vault_shared-bob'",
+            "UPDATE vault SET team_id = NULL WHERE id = 'vault_shared'",
+            "UPDATE vault SET type = 'personal' WHERE id = 'vault_shared'",
+        ] {
+            assert!(query(broken).execute(&app.pool).await.is_err(), "{broken}");
+        }
+    })
+    .await;
+}

@@ -3,8 +3,8 @@ use super::{delete_unused, Picture};
 use crate::{
     domains::vaults::tests::build_vault_router_fixture,
     test_support::{
-        authenticated_json_headers, overtaken_by, seed_team, with_api_test_app_state, ApiTestApp,
-        ApiTestResponse, RecordingObjectStorage,
+        authenticated_json_headers, overtaken_by, seed_team, with_api_test_app_state,
+        with_test_config, ApiTestApp, ApiTestResponse, RecordingObjectStorage,
     },
 };
 use axum::http::{header::CONTENT_TYPE, Method, StatusCode};
@@ -568,6 +568,40 @@ async fn a_deleted_team_takes_its_picture_along() {
             run_cleanup(&app.pool, &storage).await;
 
             assert_eq!(deletions(&storage), ["teams/team/picture"]);
+        },
+    )
+    .await;
+}
+
+/// A picture takes the room of whoever uploaded it until its file is really gone, together with their files.
+#[tokio::test]
+async fn pictures_count_like_the_files_of_a_person() {
+    let storage = Arc::new(RecordingObjectStorage::succeeding(None));
+    let service = storage.clone();
+    with_api_test_app_state(
+        "pictures_take_room",
+        |state| {
+            with_test_config(state, &[("FILE_LIMIT_PER_USER_MB", "1")]).with_object_storage(service)
+        },
+        |app| async move {
+            build_vault_router_fixture(&app.pool).await;
+            let picture = [PNG, &vec![0; 600 * 1024]].concat();
+            let first = put_picture(&app, "vault_owner_user", VAULT_IMAGE, &picture).await;
+            assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+            for path in [VAULT_IMAGE, TEAM_IMAGE] {
+                let more = put_picture(&app, "vault_owner_user", path, &picture).await;
+                assert_eq!(more.status, StatusCode::CONFLICT, "{}", more.body);
+                assert_eq!(more.body["code"], "FILE_LIMIT_REACHED");
+            }
+            let of_somebody_else = put_picture(&app, "vault_admin_user", VAULT_IMAGE, &picture);
+            assert_eq!(of_somebody_else.await.status, StatusCode::OK);
+
+            // The admin has replaced it, and the storage has not deleted it yet.
+            let waiting = put_picture(&app, "vault_owner_user", TEAM_IMAGE, &picture).await;
+            assert_eq!(waiting.status, StatusCode::CONFLICT);
+            assert_eq!(delete_unused(&app.pool, storage.as_ref()).await.unwrap(), 1);
+            let again = put_picture(&app, "vault_owner_user", TEAM_IMAGE, &picture).await;
+            assert_eq!(again.status, StatusCode::OK, "{}", again.body);
         },
     )
     .await;

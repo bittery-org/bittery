@@ -6,6 +6,7 @@ for the questions of a page that need no Account.
 Amended on 2026-12-26: an answer type belongs to the service and is the contract at the same time. A type of its own is
 only for an answer where the two differ. Requests keep their own types, because these refuse unknown fields and carry
 the limits.
+Amended on 2026-12-28: a Vault and a person have a limit.
 
 ## Context
 
@@ -68,6 +69,10 @@ header refusal remain in force. The unused response cache is gone.
 
 All collections are cursor-paginated and bounded by record count and serialized bytes.
 Encrypted item ciphertext is capped at 1 MiB. Bulk import is capped at 200 items and 16 MiB.
+What a Vault and a person can hold is in `domains/vaults/room.rs`. A write that does not fit gets the retained
+rejection `limit_reached`, so its content waits on the Device. Outcomes stay for the life of the User, because a
+Device may ask for one at any time. So one person can make 20,000 changes in an hour, and one more is answered with
+`429` and decides nothing.
 Attachments continue using authorized presigned storage transfers.
 
 SSE remains the only realtime transport. It carries notifications and control events, not

@@ -25,6 +25,7 @@ pub(crate) mod http;
 mod items;
 pub(crate) mod key;
 mod members;
+mod room;
 pub(crate) mod rotation;
 pub(crate) mod travel_mode;
 

@@ -9,7 +9,7 @@ use crate::{
     db::events::{begin_sync_event_transaction, generate_resource_id, insert_audit_event},
     db::models::*,
     domains::{
-        stored_objects::{self, Picture},
+        stored_objects::{self, Picture, Room},
         vaults::VAULT_NAME_MAX_CHARS,
     },
     error::AppError,
@@ -194,13 +194,14 @@ pub(crate) async fn update_team(
 pub(crate) async fn set_team_image(
     pool: &PgPool,
     object_storage: &dyn storage::ObjectStorage,
-    user_id: &str,
+    room: Room<'_>,
     team_id: &str,
     picture: Picture,
 ) -> Result<(), AppError> {
+    let user_id = room.user_id;
     assert_manages_team(pool, user_id, team_id).await?;
     let folder = format!("teams/{team_id}");
-    let key = stored_objects::upload(pool, object_storage, &folder, picture).await?;
+    let key = stored_objects::upload(pool, object_storage, room, &folder, picture).await?;
     change_team_image(pool, user_id, team_id, Some(&key)).await
 }
 
