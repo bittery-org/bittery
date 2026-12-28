@@ -3,10 +3,10 @@
 //! Whoever may choose what is signed can sign in anywhere. So Core learns the website only from something
 //! that the caller cannot choose, and takes a ready hash only from a caller that has checked it.
 use super::inactivity::Moment;
-use super::passkeys::{bytes_of, party_of, user_of, ClientDataOf, Making};
+use super::passkeys::{bytes_of, party_of, user_of, ClientDataOf, Making, NewPasskey};
 use super::*;
 use crate::{
-    protocol::{NewPasskey, NewPhonePasskey, PasskeyCaller, PhoneApp, PhonePasskeyUse},
+    protocol::{NewPhonePasskey, PasskeyCaller, PhoneApp, PhonePasskeyUse},
     websites::RelyingParty,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as BASE64URL, Engine as _};
@@ -160,7 +160,6 @@ impl Runtime {
             challenge: asked.challenge,
             excluded: asked.excluded,
             place: asked.place,
-            master_password: None,
         };
         let user_id = user_of(&new)?;
         if self.knows_one_of(&party, &new.excluded)? {

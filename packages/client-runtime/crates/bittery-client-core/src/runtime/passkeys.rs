@@ -1,5 +1,8 @@
 //! Passkeys: finding, creating and using them. The private key is opened here and never leaves.
 //!
+//! Only the connection of a browser and the system of a phone ask for them (`desktop_app.rs` and
+//! `phone_passkeys.rs`). No page can, because it could ask for a signature that nobody has chosen.
+//!
 //! The host says where a request comes from, and shows the choice. Core decides which relying party
 //! that place may speak for, and writes itself what is signed. The counter is always 0, because several
 //! Devices and people use one passkey.
@@ -8,11 +11,9 @@ use super::export::open_whole;
 use super::logins::OpenLogin;
 use super::*;
 use crate::{
-    protocol::{
-        CreatedPasskey, NewPasskey, PasskeyAssertion, PasskeyChoice, PasskeyPlace, PasskeyUse,
-    },
+    protocol::{CreatedPasskey, PasskeyAssertion, PasskeyChoice, PasskeyPlace},
     websites::{fit, relying_party, RelyingParty},
-    ItemDraft, LoginItemData, Passkey, PasskeyStatus, SecretString, VaultProjectionType,
+    ItemDraft, LoginItemData, Passkey, PasskeyStatus, VaultProjectionType,
 };
 use base64::{
     engine::general_purpose::{STANDARD as BASE64, URL_SAFE_NO_PAD as BASE64URL},
@@ -28,6 +29,24 @@ const TRANSPORTS: [&str; 2] = ["internal", "hybrid"];
 const MAX_USER_ID_BYTES: usize = 64;
 /// A website chooses these names, and they end up in the Item.
 const MAX_NAME_BYTES: usize = 512;
+
+/// What a website or an app wants a new passkey for. Bytes are base64url without padding, as WebAuthn
+/// spells them.
+#[derive(Clone)]
+pub(super) struct NewPasskey {
+    /// Where it was asked for. The host takes it from the browser or the system, never from the page.
+    pub(super) origin: String,
+    /// Absent when the website means its own host.
+    pub(super) rp_id: Option<String>,
+    pub(super) rp_name: String,
+    pub(super) user_id: String,
+    pub(super) user_name: String,
+    pub(super) user_display_name: String,
+    pub(super) challenge: String,
+    /// The passkeys that the website knows already. With one of them here nothing is created.
+    pub(super) excluded: Vec<String>,
+    pub(super) place: PasskeyPlace,
+}
 
 /// The spelling and the order are those of WebAuthn, because some websites compare the text.
 #[derive(Serialize)]
@@ -214,21 +233,6 @@ impl Runtime {
         }
     }
 
-    pub(super) async fn use_passkey(
-        &self,
-        session: &Session,
-        account_id: AccountId,
-        asked: PasskeyUse,
-    ) -> Result<RuntimeResponse, RuntimeError> {
-        let party = party_of(&asked.origin, asked.rp_id.as_deref())?;
-        let password = asked.master_password.as_ref();
-        let is_verified = self.is_verified(session, password).await?;
-        let client_data = ClientDataOf::core(false, &asked.challenge, &party.origin)?;
-        let which = (&*asked.item_id, &*asked.credential_id);
-        self.sign_in_with_passkey(session, account_id, &party, which, client_data, is_verified)
-            .await
-    }
-
     /// `which` names the Item and the passkey in it.
     pub(super) async fn sign_in_with_passkey(
         &self,
@@ -243,20 +247,6 @@ impl Runtime {
         // The person is signed in either way.
         let _ = self.note_item_used(account_id, which.0).await;
         Ok(RuntimeResponse::PasskeyUsed { assertion })
-    }
-
-    pub(super) async fn create_passkey(
-        &self,
-        session: &Session,
-        account_id: AccountId,
-        asked: NewPasskey,
-        cancellation: RequestCancellation,
-    ) -> Result<RuntimeResponse, RuntimeError> {
-        let verified = self
-            .is_verified(session, asked.master_password.as_ref())
-            .await?;
-        self.create_verified_passkey(account_id, asked, verified, cancellation, None)
-            .await
     }
 
     pub(super) async fn create_verified_passkey(
@@ -341,19 +331,6 @@ impl Runtime {
             }
         }
         Ok(RuntimeResponse::PasskeyCreated { created })
-    }
-
-    /// Whether the person just proved who they are. A wrong password is an error and no "no".
-    async fn is_verified(
-        &self,
-        session: &Session,
-        master_password: Option<&SecretString>,
-    ) -> Result<bool, RuntimeError> {
-        let Some(master_password) = master_password else {
-            return Ok(false);
-        };
-        self.require_password(session, master_password).await?;
-        Ok(true)
     }
 }
 

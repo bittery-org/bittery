@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
     platform_storage::BrowserApprovalsDocument,
-    protocol::{BrowserPasskeyChoice, NewPasskey, PasskeyPlace},
+    protocol::{BrowserPasskeyChoice, PasskeyPlace},
     websites, BrowserAction, BrowserAnswer, BrowserPage, BrowserPasskey, SavePlace, SecretString,
 };
 mod panel;
@@ -638,7 +638,7 @@ impl Runtime {
                                 vault_id: choice.place.vault_id.clone(),
                             },
                         };
-                        let asked = NewPasskey {
+                        let asked = passkeys::NewPasskey {
                             origin: origin.to_owned(),
                             challenge,
                             rp_id,
@@ -648,7 +648,6 @@ impl Runtime {
                             user_display_name,
                             excluded,
                             place,
-                            master_password: None,
                         };
                         self.create_verified_passkey(
                             id,

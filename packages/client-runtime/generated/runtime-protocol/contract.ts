@@ -1459,24 +1459,6 @@ itemId: string
 link: string
 type: "setLoginCode"
 } | {
-allowed: string[]
-origin: string
-rpId: (string | null)
-type: "findPasskeys"
-} | {
-origin: string
-rpId: (string | null)
-type: "findPasskeyPlaces"
-userName: string
-} | {
-accountId: string
-passkey: PasskeyUse
-type: "usePasskey"
-} | {
-accountId: string
-passkey: NewPasskey
-type: "createPasskey"
-} | {
 accountId: string
 sourceGuard: ItemDuplicateGuard
 sourceItemId: string
@@ -1730,13 +1712,6 @@ category: "authenticator"
 data: AuthenticatorItemData
 })
 export type ImportFormat = ("1password-1pux" | "bittery-bttrx" | "bitwarden" | "chrome" | "firefox" | "keepassxc" | "keepass1" | "safari" | "1password-csv" | "lastpass" | "nordpass" | "dashlane" | "kdbx")
-export type PasskeyPlace = ({
-itemId: string
-type: "login"
-} | {
-type: "newLogin"
-vaultId: string
-})
 /**
  * What somebody has just written in the form of a new Item.
  */
@@ -3437,51 +3412,6 @@ password: string
 /**
  * Empty when the page only asked for a password.
  */
-userName: string
-}
-/**
- * Signing in with a passkey that the person chose.
- */
-export interface PasskeyUse {
-challenge: string
-credentialId: string
-itemId: string
-/**
- * See `NewPasskey::master_password`.
- */
-masterPassword: (string | null)
-/**
- * See `NewPasskey::origin`.
- */
-origin: string
-rpId: (string | null)
-}
-/**
- * What a website or an app wants a new passkey for. Bytes are base64url without padding, as WebAuthn
- * spells them.
- */
-export interface NewPasskey {
-challenge: string
-/**
- * The passkeys that the website knows already. With one of them here nothing is created.
- */
-excluded: string[]
-/**
- * From somebody who just typed it. Only then the website hears that the person was verified.
- */
-masterPassword: (string | null)
-/**
- * Where it was asked for. The host takes it from the browser or the system, never from the page.
- */
-origin: string
-place: PasskeyPlace
-/**
- * Absent when the website means its own host.
- */
-rpId: (string | null)
-rpName: string
-userDisplayName: string
-userId: string
 userName: string
 }
 export interface CreateShareDraft {
