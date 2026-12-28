@@ -107,6 +107,10 @@ struct SetupState {
     held: Option<(&'static str, Arc<tokio::sync::Notify>)>,
     /// The next request with this end comes too soon.
     too_often: Option<&'static str>,
+    /// Requests with this end get lost.
+    silent: Option<&'static str>,
+    /// The Session that came along with each finished sign-in.
+    signed_in_with: Vec<Option<String>>,
     /// Sign-ins are answered, and what follows them is not.
     no_refresh: bool,
     /// The Vaults come with a key that the Server made, and as if they belonged to somebody else.
@@ -116,8 +120,6 @@ struct SetupState {
     items: Vec<Value>,
     /// Another Device creates one of these right before each credential change arrives.
     vaults_created_meanwhile: Vec<(String, String, u64)>,
-    /// How many of the next credential changes find the last sign-in too old.
-    old_sign_ins: usize,
     /// The code in the mailbox of each address. `None` is a Server that sends no mail.
     mail: Option<HashMap<String, String>>,
     /// The Session and the request of each decided deletion, and the answer.
@@ -245,9 +247,8 @@ impl SetupServer {
             ));
         }
         let change = path.strip_prefix("users/me/")?;
-        if state.old_sign_ins > 0 {
-            state.old_sign_ins -= 1;
-            return Some((403, problem(403, "Sign in again")));
+        if !Self::takes_proof(state, &email, &body["proof"]) {
+            return Some((401, problem(401, "Invalid credentials")));
         }
         let text = |name: &str| body[name].as_str().unwrap().to_owned();
         if change == "email-change-codes" {
@@ -298,6 +299,25 @@ impl SetupServer {
         Some((200, json!({ "success": true })))
     }
 
+    /// Each proof counts once, whatever becomes of its request.
+    fn takes_proof(state: &mut SetupState, email: &str, proof: &Value) -> bool {
+        let text = |name: &str| proof[name].as_str().unwrap_or_default();
+        let Some((attempt_for, server_name, ephemeral)) = state.attempts.remove(text("attemptId"))
+        else {
+            return false;
+        };
+        let user = &state.users[email];
+        let checked = SrpServer::default().derive_session(
+            &ephemeral.secret,
+            text("clientPublicKey"),
+            &user.srp_salt,
+            &server_name,
+            &user.srp_verifier,
+            text("clientProof"),
+        );
+        attempt_for == email && checked.is_ok()
+    }
+
     fn delete(state: &mut SetupState, token: &str, request_id: &str, body: &Value) -> (u16, Value) {
         let key = (token.to_owned(), request_id.to_owned());
         if let Some((_, answer)) = state.deletions.iter().find(|(decided, _)| *decided == key) {
@@ -305,6 +325,10 @@ impl SetupServer {
         }
         if !state.sessions.iter().any(|it| it == token) {
             return (401, problem(401, "Session expired"));
+        }
+        let email = state.users.keys().next().unwrap().clone();
+        if !Self::takes_proof(state, &email, &body["proof"]) {
+            return (401, problem(401, "Invalid credentials"));
         }
         let answer = if state
             .users
@@ -522,7 +546,6 @@ fn problem(status: u16, detail: &str) -> Value {
         "type": "about:blank", "title": "Refused", "status": status, "detail": detail,
         "instance": "/", "code": match status {
             401 => "UNAUTHORIZED",
-            403 => "RECENT_SIGN_IN_REQUIRED",
             429 => "RATE_LIMITED",
             409 => "VAULT_KEY_SUPERSEDED",
             _ => "BAD_REQUEST",
@@ -594,6 +617,12 @@ impl SerializedHttpExecutor for SetupServer {
         state.requests.push((sent.to_owned(), body.clone()));
         let language = header("Accept-Language").map(str::to_owned);
         state.languages.push(language);
+        if state.silent.is_some_and(|end| path.ends_with(end)) {
+            return lost();
+        }
+        if path.ends_with("/finish") {
+            state.signed_in_with.push(token.clone());
+        }
         let submission = path == "auth/signups"
             || path.ends_with("/reset-password")
             || path.starts_with("users/me/")

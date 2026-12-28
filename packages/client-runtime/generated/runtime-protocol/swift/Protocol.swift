@@ -502,7 +502,6 @@ enum ErrorCode: String, Decodable, Hashable, Sendable {
 	case operationOutcomeNotFound = "OPERATION_OUTCOME_NOT_FOUND"
 	case vaultKeySuperseded = "VAULT_KEY_SUPERSEDED"
 	case alreadyVaultMember = "ALREADY_VAULT_MEMBER"
-	case recentSignInRequired = "RECENT_SIGN_IN_REQUIRED"
 	case accountLocked = "ACCOUNT_LOCKED"
 }
 

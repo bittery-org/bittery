@@ -290,10 +290,9 @@ async fn a_new_email_address_needs_the_code_that_was_sent_to_it() {
             code_required: true
         }
     );
-    assert_eq!(
-        server.sent("users/me/email-change-codes"),
-        [json!({ "newEmail": NEW_EMAIL })]
-    );
+    let asked = server.sent("users/me/email-change-codes");
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0]["newEmail"], NEW_EMAIL);
 
     let refused = change("000000").await.unwrap_err();
     assert_eq!(refused.code, RuntimeErrorCode::AuthenticationUnavailable);
@@ -424,6 +423,26 @@ async fn a_lost_reply_is_settled_by_signing_in() {
     }
 }
 
+/// So strangers who use up the tries for an email address do not stop whoever is signed in already.
+#[tokio::test]
+async fn a_device_shows_its_session_when_it_asks_for_the_password_again() {
+    let (server, device, account_id, _, person) = open_account().await;
+    let came_with = || server.state.lock().unwrap().signed_in_with.pop().unwrap();
+    assert_eq!(came_with(), None, "a new Device has none");
+    let session = || server.state.lock().unwrap().sessions.last().cloned();
+
+    let before = session();
+    device.lock(&account_id).await;
+    device.quick_unlock(&account_id, PASSWORD).await.unwrap();
+    assert_eq!(came_with(), before);
+
+    let before = session();
+    let (change, _) = device.replacing_changes(&account_id, &person, 0).await;
+    server.state.lock().unwrap().signed_in_with.clear();
+    device.change(&account_id, PASSWORD, change).await.unwrap();
+    assert_eq!(server.state.lock().unwrap().signed_in_with[0], before);
+}
+
 /// The Server confirmed the change, so this Device must not go on with the old credentials.
 #[tokio::test]
 async fn a_change_that_cannot_open_the_account_ends_in_a_quick_unlock() {
@@ -515,38 +534,6 @@ async fn a_vault_created_during_the_change_stays_readable() {
         assert_eq!(server.user().vault_keys.len(), 4);
         // Opens every Vault key, the new one included.
         after.master_unlock_key(&server);
-    }
-}
-
-#[tokio::test]
-async fn a_change_signs_in_again_once_when_the_server_asks_for_it() {
-    for (old_sign_ins, expected) in [(1, None), (2, Some(RuntimeErrorCode::NotApplied))] {
-        for index in 0..4 {
-            let (server, device, account_id, _, person) = open_account().await;
-            let change = if index == 3 {
-                device
-                    .new_key(&account_id, AccountKeyKind::RecoveryKey)
-                    .await;
-                CredentialChange::RecoveryKey
-            } else {
-                device
-                    .replacing_changes(&account_id, &person, index)
-                    .await
-                    .0
-            };
-            let before = server.user();
-            server.state.lock().unwrap().old_sign_ins = old_sign_ins;
-
-            let result = device.change(&account_id, PASSWORD, change).await;
-
-            assert_eq!(result.err().map(|error| error.code), expected);
-            assert_eq!(server.submissions(), 2);
-            let after = server.user();
-            let changed = after.srp_verifier != before.srp_verifier
-                || after.encrypted_master_key != before.encrypted_master_key;
-            assert_eq!(changed, expected.is_none());
-            assert_eq!(items(&device.runtime, &account_id).len(), 1);
-        }
     }
 }
 

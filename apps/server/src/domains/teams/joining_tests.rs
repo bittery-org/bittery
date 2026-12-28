@@ -50,7 +50,7 @@ pub(in crate::domains::teams) async fn send(
 ) -> ApiTestResponse {
     let session = app.issue_session(user).await;
     let headers = authenticated_json_headers(&session.token);
-    let answer = app.api_json(method, path, body, headers).await;
+    let answer = app.api_json_proved(method, path, body, headers).await;
     answer.assert_contract_status();
     answer
 }

@@ -30,6 +30,24 @@ impl SrpServer {
         })
     }
 
+    /// The same from a secret b that the caller has derived, so that nobody has to store one
+    ///
+    /// # Arguments
+    /// * `secret` - Server's secret ephemeral (b), as random as one of `generate_ephemeral`
+    /// * `verifier` - User's verifier (v)
+    pub fn ephemeral_from(
+        &self,
+        secret: &[u8; RANDOM_BYTES],
+        verifier: &str,
+    ) -> Result<Ephemeral, CryptoError> {
+        let v = SrpInt::from_hex(verifier)?;
+        let b = SrpInt::from_hex(&hex::encode(secret))?;
+        Ok(Ephemeral {
+            secret: b.to_hex(),
+            public: self.public_ephemeral(&b, &v).to_hex(),
+        })
+    }
+
     /// B = kv + g^b mod N
     fn public_ephemeral(&self, b: &SrpInt, v: &SrpInt) -> SrpInt {
         let Protocol { n, g, .. } = &self.protocol;
@@ -317,6 +335,14 @@ mod tests {
                 &SrpInt::from_hex(v::VERIFIER).unwrap(),
             );
             assert_eq!(big_b.to_hex(), v::SERVER_PUBLIC);
+        }
+
+        #[test]
+        fn an_ephemeral_from_given_bytes_matches_the_vector() {
+            let secret = hex::decode(v::SERVER_SECRET).unwrap().try_into().unwrap();
+            let ephemeral = server().ephemeral_from(&secret, v::VERIFIER).unwrap();
+            assert_eq!(ephemeral.public, v::SERVER_PUBLIC);
+            assert_eq!(ephemeral.secret, v::SERVER_SECRET);
         }
 
         #[test]

@@ -9,6 +9,7 @@ use crate::config::Config;
 use crate::db::enums::ShareLinkAccessMode;
 use crate::db::events::hash_token;
 use crate::domains::auth::email::emailed_code_capture;
+use crate::domains::auth::verification_code::{VerificationCodeService, VerificationPurpose};
 use crate::jobs::sql::cleanup_share_links;
 use crate::shared::error_code::ErrorCode;
 use crate::shared::generate_secure_token;
@@ -1104,7 +1105,7 @@ async fn share_email_verification_code_is_stored_hashed_and_still_verifies() {
 		.await
 		.expect("seeded verification row should load");
         assert_ne!(seeded, fixture.verification_code);
-        assert_eq!(seeded, hash_token(&fixture.verification_code));
+        assert_ne!(seeded, hash_token(&fixture.verification_code));
         assert_eq!(seeded.len(), 64);
 
         // A server-generated code is persisted the same way.
@@ -2183,13 +2184,16 @@ async fn seed_share_email_verification(
     created_at: time::OffsetDateTime,
     used_at: Option<time::OffsetDateTime>,
 ) {
+    let config = crate::config::Config::for_test();
+    let purpose = VerificationPurpose::ShareEmail { share_link_id };
+    let digest = VerificationCodeService::new(pool, &config).digest(purpose, email, code);
     query(
 			"INSERT INTO verification_code (id, purpose, share_link_id, email, code_hash, attempts, max_attempts, expires_at, created_at, used_at) VALUES ($1, 'share_email', $2, $3, $4, $5, $6, $7, $8, $9)",
 		)
 		.bind(id)
 		.bind(share_link_id)
 		.bind(email)
-		.bind(hash_token(code))
+		.bind(digest)
 		.bind(attempts)
 		.bind(max_attempts)
 		.bind(expires_at)

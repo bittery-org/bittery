@@ -340,7 +340,7 @@ docker rm -f "$name" > /dev/null
 
 step="nothing in the container"
 key=test-test-test-test-test
-start "${closed[@]}" "${database[@]}" "${s3[@]}" -e JWT_SECRET=invented -e BITTERY_DOOR_KEY=$key
+start "${closed[@]}" "${database[@]}" "${s3[@]}" -e JWT_SECRET=invented-for-this-test-and-long-enough -e BITTERY_DOOR_KEY=$key
 same "$(bittery address)" "http://localhost:3000/open#$key"
 has "$(ask "$question" -H "Bittery-Door: $key")" '"allowPublicSignup":true'
 has "$(ask / -D - -o /dev/null)" "connect-src 'self' https://s3.example.com"

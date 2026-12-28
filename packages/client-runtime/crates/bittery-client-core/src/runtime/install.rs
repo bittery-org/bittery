@@ -105,6 +105,7 @@ impl Runtime {
                 master_password: &master_password,
                 secret_key: &secret_key,
                 pinned_kdf_profile: pinned.as_ref(),
+                session: None,
             };
             let desktop = http.paired_desktop(cancellation.clone()).await?;
             Ok((

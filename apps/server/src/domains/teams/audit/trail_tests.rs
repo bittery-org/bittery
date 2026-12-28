@@ -80,7 +80,7 @@ async fn send(
         body
     });
     let answer = app
-        .api_json(method, &format!("/api/v1/{path}"), body, headers)
+        .api_json_proved(method, &format!("/api/v1/{path}"), body, headers)
         .await;
     assert!(answer.status.is_success(), "{path}: {}", answer.body);
     assert_ne!(
@@ -157,7 +157,7 @@ async fn what_somebody_did_stays_in_the_log_after_they_leave_or_delete_their_acc
         let request = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
         headers.insert("idempotency-key", HeaderValue::from_static(request));
         let gone = json!({ "confirmEmail": "carol@example.com" });
-        let gone = app.api_json(Method::DELETE, "/api/v1/users/me", Some(gone), headers).await;
+        let gone = app.api_json_proved(Method::DELETE, "/api/v1/users/me", Some(gone), headers).await;
         assert_eq!(gone.status, StatusCode::OK, "{}", gone.body);
 
         let events = log(&app, "alice", "").await;

@@ -1,8 +1,8 @@
 //! Changing the master password, the email, the Secret Key or the Recovery Key of an unlocked Account.
 //!
-//! Every change starts with a sign-in with the current credentials. It proves the master password, and
-//! its answer carries the private key and all Vault keys as the Server has them now. After the
-//! submission Core signs in with the new credentials, and with the current ones if that fails, so that
+//! Every change starts with a sign-in with the current credentials. Its answer carries the private key and
+//! all Vault keys as the Server has them now. The request itself proves the master password once more,
+//! because the Server takes no change from a Session alone. After the submission Core signs in with the new credentials, and with the current ones if that fails, so that
 //! a lost reply does not leave open which of them count.
 //!
 //! The Account then opens like after a Quick unlock: same generation, same unsent changes. The worker
@@ -22,10 +22,10 @@ use crate::{
         seal_existing_for_recovery, AccountCredentials, MasterUnlockKey, ResealedAccountKeys,
     },
     auth_http::{CredentialChangeRequest, SubmissionAnswer},
-    authentication::try_authenticate,
+    authentication::{prove_again, try_authenticate},
     platform_storage::{AccountMetadataDocument, QuickUnlockDocument},
     server_contract::{
-        AuthVaultKeyResponse, EmailChangeRequest, ErrorCode, PasswordChangeRequest,
+        AuthVaultKeyResponse, EmailChangeRequest, PasswordChangeRequest, PasswordProofRequest,
         RecoveryKeyRequest, SecretKeyRotationRequest,
     },
     AccountKeyKind, CredentialChange, EmergencyKit, SecretString,
@@ -53,12 +53,13 @@ pub(super) struct Credentials {
 }
 
 impl Credentials {
-    fn input(&self) -> AuthenticationInput<'_> {
+    fn input<'a>(&'a self, session: Option<&'a str>) -> AuthenticationInput<'a> {
         AuthenticationInput {
             email: &self.email,
             master_password: &self.master_password,
             secret_key: &self.secret_key,
             pinned_kdf_profile: Some(&self.kdf_profile),
+            session,
         }
     }
 }
@@ -66,11 +67,27 @@ impl Credentials {
 /// The answer to a sign-in with the current credentials.
 pub(super) struct Proof {
     pub(super) token: Zeroizing<String>,
+    email: String,
+    auth_key: Zeroizing<[u8; 32]>,
     master_unlock_key: MasterUnlockKey,
     encrypted_private_key: String,
     vault_keys: Vec<AuthVaultKeyResponse>,
     /// Another device may have made it stronger since this one signed in.
     kdf_profile: KdfProfile,
+}
+
+impl Proof {
+    /// For the one request that it goes into.
+    pub(super) async fn again(
+        &self,
+        http: &AuthHttpClient<'_>,
+        alive: &Alive,
+    ) -> Result<PasswordProofRequest, RuntimeError> {
+        let never = RequestCancellation::new();
+        let (kdf_profile, auth_key) = (&self.kdf_profile, &self.auth_key);
+        let proved = prove_again(http, &self.email, kdf_profile, auth_key, never.clone());
+        alive.run(&never, proved).await
+    }
 }
 
 /// The new master unlock key has to wrap the key of every own Vault again. During a journey the Server
@@ -227,7 +244,9 @@ impl Runtime {
             .await?
             .ok_or_else(credentials_rejected)?;
         let email = normalize_email(&new_email);
-        let code = http.request_email_change_code(&proof.token, email, cancellation.clone());
+        let password = proof.again(&http, alive).await?;
+        let code =
+            http.request_email_change_code(&proof.token, password, email, cancellation.clone());
         Ok(RuntimeResponse::EmailChangePrepared {
             code_required: alive.run(&cancellation, code).await?,
         })
@@ -282,7 +301,7 @@ impl Runtime {
                 .await?
             else {
                 // An earlier attempt may have arrived after all. Then the new credentials tell.
-                let signed_in = try_authenticate(&http, next.input(), never.clone());
+                let signed_in = try_authenticate(&http, next.input(None), never.clone());
                 match alive.run(&never, signed_in).await? {
                     Some(verified) if verified.user.id == state.user_id => break Some(verified),
                     _ => return Err(credentials_rejected()),
@@ -290,17 +309,13 @@ impl Runtime {
             };
             // Read again, because a refresh may have brought a newer key meanwhile.
             let known = self.require_snapshot(&state.account_id)?;
-            let request = change_request(change, &known, &proof, &sealed, &next)?;
+            let password = proof.again(&http, alive).await?;
+            let request = change_request(change, &known, &proof, password, &sealed, &next)?;
             // From here on the caller cannot take the change back.
             require_not_cancelled(cancellation)?;
             let submitted = http.change_credentials(&proof.token, &request, never.clone());
             let answer = alive.run(&never, submitted).await?;
-            if found_an_old_sign_in(&answer) && submission > 1 {
-                return Err(not_applied());
-            }
-            if found_an_old_sign_in(&answer)
-                || (submission < MAX_SUBMISSIONS && vault_keys_were_outdated(&answer))
-            {
+            if submission < MAX_SUBMISSIONS && vault_keys_were_outdated(&answer) {
                 submission += 1;
                 continue;
             }
@@ -359,12 +374,17 @@ impl Runtime {
         current: &Credentials,
     ) -> Result<Option<Proof>, RuntimeError> {
         let never = RequestCancellation::new();
-        let signed_in = try_authenticate(http, current.input(), never.clone());
+        let (account_id, incarnation) = (&installed.state.account_id, &installed.state.incarnation);
+        let session = self.stored_session(account_id, incarnation).await?;
+        let session = session.as_ref().map(|session| &*session.token);
+        let signed_in = try_authenticate(http, current.input(session), never.clone());
         let Some(verified) = installed.alive.run(&never, signed_in).await? else {
             return Ok(None);
         };
         let proof = Proof {
             token: verified.token.clone(),
+            email: current.email.clone(),
+            auth_key: verified.auth_key.clone(),
             master_unlock_key: verified.master_unlock_key.clone(),
             encrypted_private_key: verified.user.encrypted_private_key.clone(),
             vault_keys: verified.vault_keys.clone(),
@@ -377,7 +397,6 @@ impl Runtime {
             false,
             &*self.clock,
         )?;
-        let account_id = &installed.state.account_id;
         let _sign_in = self.sign_in_of(account_id).await?;
         if !self.is_still_signed_in(installed).await? {
             return Err(ended_meanwhile());
@@ -444,40 +463,41 @@ impl Runtime {
         let account_id = &installed.state.account_id;
         let recovery_key = self.prepared_account_key(account_id, AccountKeyKind::RecoveryKey)?;
         let http = installed.http(self)?;
-        let mut proof = self
+        let signed_in = self
             .prove_current_credentials(&http, installed, current)
             .await?
             .ok_or_else(credentials_rejected)?;
-        let request = CredentialChangeRequest::RecoveryKey(RecoveryKeyRequest {
-            encrypted_master_key: seal_existing_for_recovery(
-                &current.email,
-                &current.master_password,
-                &current.secret_key,
-                &proof.kdf_profile,
-                &recovery_key,
-            )?,
-            recovery_key_hint: get_secret_key_hint(&recovery_key),
-            recovery_key_proof: recovery_key_proof(&recovery_key)?,
-        });
-        require_not_cancelled(cancellation)?;
+        let encrypted_master_key = seal_existing_for_recovery(
+            &current.email,
+            &current.master_password,
+            &current.secret_key,
+            &signed_in.kdf_profile,
+            &recovery_key,
+        )?;
+        let recovery_key_hint = get_secret_key_hint(&recovery_key);
+        let recovery_key_proof = recovery_key_proof(&recovery_key)?;
         let never = RequestCancellation::new();
         for submission in 1..=MAX_SUBMISSIONS {
-            let submitted = http.change_credentials(&proof.token, &request, never.clone());
-            let answer = installed.alive.run(&never, submitted).await?;
-            if submission == 1 && found_an_old_sign_in(&answer) {
-                proof = self
-                    .prove_current_credentials(&http, installed, current)
-                    .await?
-                    .ok_or_else(credentials_rejected)?;
-                continue;
+            let proof = match signed_in.again(&http, &installed.alive).await {
+                Err(_) if submission > 1 => break,
+                proof => proof?,
+            };
+            let request = CredentialChangeRequest::RecoveryKey(RecoveryKeyRequest {
+                proof,
+                encrypted_master_key: encrypted_master_key.clone(),
+                recovery_key_hint: recovery_key_hint.clone(),
+                recovery_key_proof: recovery_key_proof.clone(),
+            });
+            if submission == 1 {
+                require_not_cancelled(cancellation)?;
             }
-            match answer {
+            let submitted = http.change_credentials(&signed_in.token, &request, never.clone());
+            match installed.alive.run(&never, submitted).await? {
                 SubmissionAnswer::Accepted => {
                     self.access().setup = None;
                     return Ok(());
                 }
                 SubmissionAnswer::Refused(error) if submission == 1 => return Err(error),
-                answer if found_an_old_sign_in(&answer) => return Err(not_applied()),
                 SubmissionAnswer::Refused(_) => break,
                 SubmissionAnswer::Unanswered => {}
             }
@@ -504,22 +524,11 @@ impl Installed {
     }
 }
 
-fn found_an_old_sign_in(answer: &SubmissionAnswer) -> bool {
-    matches!(answer, SubmissionAnswer::Refused(error) if needs_recent_sign_in(error))
-}
-
-/// The Server applied nothing, because it found the sign-in before the submission too old.
-pub(super) fn needs_recent_sign_in(error: &RuntimeError) -> bool {
-    error
-        .team_page_problem
-        .as_ref()
-        .is_some_and(|problem| problem.code == ErrorCode::RecentSignInRequired)
-}
-
 fn change_request(
     change: &CredentialChange,
     state: &AccountState,
-    proof: &Proof,
+    signed_in: &Proof,
+    proof: PasswordProofRequest,
     sealed: &AccountCredentials,
     next: &Credentials,
 ) -> Result<CredentialChangeRequest, RuntimeError> {
@@ -528,12 +537,12 @@ fn change_request(
         encrypted_vault_keys,
     } = ResealedAccountKeys::create(
         &state.user_id,
-        &proof.encrypted_private_key,
-        proof
+        &signed_in.encrypted_private_key,
+        signed_in
             .vault_keys
             .iter()
             .map(|key| (&*key.vault_id, &*key.encrypted_vault_key)),
-        &proof.master_unlock_key,
+        &signed_in.master_unlock_key,
         &sealed.master_unlock_key,
         |vault_id, version, key| state.takes_own_key(vault_id, version, key),
     )?;
@@ -543,6 +552,7 @@ fn change_request(
     Ok(match change {
         CredentialChange::MasterPassword { .. } => {
             CredentialChangeRequest::MasterPassword(PasswordChangeRequest {
+                proof,
                 encrypted_private_key,
                 encrypted_vault_keys,
                 srp_salt,
@@ -552,6 +562,7 @@ fn change_request(
         }
         CredentialChange::Email { code, .. } => {
             CredentialChangeRequest::Email(EmailChangeRequest {
+                proof,
                 new_email: next.email.clone(),
                 code: code.clone(),
                 encrypted_private_key,
@@ -563,6 +574,7 @@ fn change_request(
         }
         CredentialChange::SecretKey => {
             CredentialChangeRequest::SecretKey(SecretKeyRotationRequest {
+                proof,
                 secret_key_hint: get_secret_key_hint(&next.secret_key),
                 encrypted_private_key,
                 encrypted_vault_keys,

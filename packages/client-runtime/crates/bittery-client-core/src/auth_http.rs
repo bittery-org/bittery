@@ -368,6 +368,7 @@ impl<'transport> AuthHttpClient<'transport> {
         &self,
         attempt_id: &str,
         request: &FinishLoginRequest,
+        session: Option<&str>,
         cancellation: RequestCancellation,
     ) -> Result<Option<FinishLoginResponse>, RuntimeError> {
         self.post_json_unless_refused(
@@ -375,7 +376,7 @@ impl<'transport> AuthHttpClient<'transport> {
             request,
             200,
             PAGE_RESPONSE_BYTES,
-            None,
+            session,
             cancellation,
         )
         .await
@@ -2865,6 +2866,7 @@ mod tests {
                     client_proof: "client-proof".into(),
                     client_public_key: "client-public-key".into(),
                 },
+                None,
                 RequestCancellation::new(),
             )
             .await

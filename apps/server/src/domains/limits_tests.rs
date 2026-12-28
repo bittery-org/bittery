@@ -263,7 +263,7 @@ async fn the_keys_of_a_person_have_a_size() {
         let ask = async |body| {
             let headers = headers_of(&app, "bob", &[]).await;
             let path = "/api/v1/users/me/recovery-key";
-            app.api_json(Method::PUT, path, Some(body), headers).await.status
+            app.api_json_proved(Method::PUT, path, Some(body), headers).await.status
         };
         let with = |field: &str, value: String| {
             let mut body = json!({

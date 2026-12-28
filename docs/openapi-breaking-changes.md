@@ -273,3 +273,14 @@ A profile of the derivation names the memory and the lanes, and a sign-in and a 
 - POST /api/v1/users/me/password-changes added the new required request property `kdfParams/parallelism`
 - POST /api/v1/users/me/secret-key-rotations added the new required request property `kdfParams/memoryKib`
 - POST /api/v1/users/me/secret-key-rotations added the new required request property `kdfParams/parallelism`
+
+## A Session alone changes no credentials
+
+Each of these requests proves the master password itself, and the Server no longer asks how old the sign-in of the
+Session is ([SECURITY.md](../SECURITY.md#session-management)). Core sends the proof, and it ships with the Server.
+
+- POST /api/v1/users/me/email-change-codes added the new required request property `proof`
+- POST /api/v1/users/me/email-changes added the new required request property `proof`
+- POST /api/v1/users/me/password-changes added the new required request property `proof`
+- POST /api/v1/users/me/secret-key-rotations added the new required request property `proof`
+- PUT /api/v1/users/me/recovery-key added the new required request property `proof`

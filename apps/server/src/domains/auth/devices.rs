@@ -111,10 +111,11 @@ pub(crate) async fn revoke_device(
         .revoke_device(session_id, &session.user_id)
         .await?;
 
-    if !revoked_session_ids.is_empty() {
-        app_state.notify_sessions_ended(&session.user_id);
+    // Whoever signs out a lost device has to hear when that did nothing.
+    if revoked_session_ids.is_empty() {
+        return Err(AppError::not_found("Session not found"));
     }
-
+    app_state.notify_sessions_ended(&session.user_id);
     Ok(())
 }
 

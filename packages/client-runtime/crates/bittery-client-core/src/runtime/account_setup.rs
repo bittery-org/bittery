@@ -579,6 +579,7 @@ pub(super) async fn settle_submission(
             master_password: submitted.master_password,
             secret_key: submitted.secret_key,
             pinned_kdf_profile: Some(submitted.kdf_profile),
+            session: None,
         },
         cancellation,
     )

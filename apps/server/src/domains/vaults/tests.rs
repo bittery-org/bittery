@@ -5136,6 +5136,7 @@ async fn import_executor_lost_response_is_recovered_after_session_renewal_and_is
             let renewed_token = refreshed.body["token"].as_str().expect("renewed Session token");
             assert_ne!(renewed_token, current_token, "the lookup must use an actually renewed credential");
             current_token = renewed_token.to_owned();
+            query("UPDATE session SET replaced_token_expires_at = now()").execute(&app.pool).await.unwrap();
             let lookup = app.api_json(Method::GET, &format!("/api/v1/operations/{operation_id}"), None,
                 authenticated_json_headers(renewed_token)).await;
             lookup.assert_contract_status();

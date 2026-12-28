@@ -26,9 +26,9 @@ pub(crate) enum DeviceSessionMutation<'a> {
 }
 
 impl AuthHttpClient<'_> {
-    /// Both mutations are idempotent on the Server, so an unreachable Server or a lost reply
+    /// Repeating either of them does no harm, so an unreachable Server or a lost reply
     /// is reported as the connection it needs rather than an uncertain effect; the host may
-    /// simply repeat the command.
+    /// simply repeat the command. A Session that has ended is not in the list any more.
     pub(crate) async fn device_session_mutation(
         &self,
         token: &str,

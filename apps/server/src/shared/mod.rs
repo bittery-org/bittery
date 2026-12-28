@@ -6,8 +6,10 @@ pub(crate) mod transaction;
 
 use std::sync::LazyLock;
 
+use hmac::{Hmac, KeyInit, Mac};
 use rand::RngExt;
 use regex::Regex;
+use sha2::Sha256;
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 use crate::error::AppError;
@@ -21,6 +23,18 @@ pub(crate) fn generate_secure_token() -> String {
             ALPHABET[index] as char
         })
         .collect()
+}
+
+/// What only this Server can calculate, and something else for each purpose. Every part goes in with its length, so no
+/// two lists of parts look the same.
+pub(crate) fn keyed_digest(secret: &str, purpose: &str, parts: &[&str]) -> [u8; 32] {
+    let mut mac =
+        Hmac::<Sha256>::new_from_slice(secret.as_bytes()).expect("HMAC takes a key of any length");
+    for part in [purpose].iter().chain(parts) {
+        mac.update(&(part.len() as u64).to_be_bytes());
+        mac.update(part.as_bytes());
+    }
+    mac.finalize().into_bytes().into()
 }
 
 /// As every answer spells a time.

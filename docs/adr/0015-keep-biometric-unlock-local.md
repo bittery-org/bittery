@@ -10,14 +10,20 @@ the crypto and storage specification this evolutionary pivot keeps fixed.
 
 ## Amended: the master password opens an Account without a connection
 
-Quick unlock still asks the Server first. Only if nobody answers does Core derive the keys from the
+Amended on 2026-12-28: when that is, and what a refusal ends.
+
+Quick unlock still asks the Server first. Only if the Server says nothing about the password does Core derive the keys from the
 master password, the stored Secret Key and the pinned KDF profile, and try them on the encrypted
 private key that is stored with the last Session. If that opens, the Account opens in the same way as
 with biometrics: with the last known Travel policy and without a new Session. An export asks for the
 master password and checks it in the same way, whether there is a connection or not.
 
+- **The Server says nothing about the password** when nobody answers, when it wants the secret part of
+  its address (ADR 0018), when it does not go by this address (ADR 0021), when its TLS key is not the
+  paired one, and when it has not answered after ten seconds.
 - **A refusal is final.** Whatever the Server says about the person, their password or too many
-  tries is never answered with the local way.
+  tries is never answered with the local way. After a refused password Core still asks whether the
+  Account was deleted. If nobody answers that, the password stays refused.
 - **Nothing new is stored.** Somebody with a copy of the Device could already try passwords on this
   private key, and still needs the Secret Key that lies beside it.
 - **The old password** still opens the old state on a Device that stays offline after the master

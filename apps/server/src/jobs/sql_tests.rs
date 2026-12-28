@@ -90,7 +90,7 @@ async fn time_based_pruning_deletes_only_expired_database_rows() {
             ("session_jobs_live", now + Duration::hours(1)),
         ] {
             query(
-                "INSERT INTO session (id, expires_at, user_id) VALUES ($1, $2, $3)",
+                "INSERT INTO session (id, token_hash, expires_at, user_id) VALUES ($1, $1, $2, $3)",
             )
             .bind(id)
             .bind(expires_at)

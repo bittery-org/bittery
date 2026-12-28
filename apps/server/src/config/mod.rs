@@ -361,7 +361,7 @@ impl Config {
             }
         }
         let tls_spki_sha256 = tls_spki_sha256.map(|pin| pin.to_ascii_lowercase());
-        let jwt_secret = required_secret(&mut lookup, "JWT_SECRET")?;
+        let jwt_secret = jwt_secret(&mut lookup)?;
         let s3_values = [
             optional(&mut lookup, "BITTERY_STORAGE_ENDPOINT"),
             optional(&mut lookup, "BITTERY_STORAGE_BUCKET"),
@@ -517,7 +517,7 @@ impl Config {
                 .find_map(|(key, value)| (*key == name).then(|| (*value).to_string()))
                 .or_else(|| match name {
                     "DATABASE_URL" => Some("postgres://test:test@127.0.0.1/test".to_string()),
-                    "JWT_SECRET" => Some("bittery-test-jwt-secret".to_string()),
+                    "JWT_SECRET" => Some("bittery-test-jwt-secret-for-tests-only".to_string()),
                     "BITTERY_ENABLE_DEV_AUTH_STUBS" => Some("true".to_string()),
                     "WEB_APP_URL" => Some("https://bittery.test".to_string()),
                     "BITTERY_DOOR_KEY" => Some(crate::test_support::TEST_DOOR_KEY.to_string()),
@@ -616,14 +616,15 @@ fn required(
     optional(lookup, name).ok_or_else(|| ConfigError::new(format!("{name} is required")))
 }
 
-fn required_secret(
-    lookup: &mut impl FnMut(&str) -> Option<String>,
-    name: &'static str,
-) -> Result<String, ConfigError> {
-    match lookup(name) {
-        Some(value) if !value.trim().is_empty() => Ok(value),
-        _ => Err(ConfigError::new(format!("{name} is required"))),
-    }
+/// Tokens, codes and sign-ins hang on it, so it must be nothing that somebody has thought up.
+fn jwt_secret(lookup: &mut impl FnMut(&str) -> Option<String>) -> Result<String, ConfigError> {
+    lookup("JWT_SECRET")
+        .filter(|value| value.trim().chars().count() >= 32)
+        .ok_or_else(|| {
+            ConfigError::new(
+                "JWT_SECRET is required and needs at least 32 random characters. Make one with: openssl rand -hex 32",
+            )
+        })
 }
 
 fn optional(lookup: &mut impl FnMut(&str) -> Option<String>, name: &str) -> Option<String> {
@@ -720,7 +721,7 @@ mod tests {
     fn required_values() -> Vec<(&'static str, &'static str)> {
         vec![
             ("DATABASE_URL", "postgres://localhost/bittery"),
-            ("JWT_SECRET", "test-jwt-secret"),
+            ("JWT_SECRET", "test-jwt-secret-with-enough-characters"),
             ("WEB_APP_URL", "https://bittery.test"),
             ("BITTERY_DOOR_KEY", "k7qm-x2pd-9rtw-h4vz-c3nb"),
         ]
@@ -1020,6 +1021,22 @@ mod tests {
     }
 
     #[test]
+    fn a_secret_that_somebody_could_guess_is_refused_with_how_to_make_one() {
+        let with = |secret: &str| {
+            let mut settings = required_values();
+            settings.retain(|(name, _)| *name != "JWT_SECRET");
+            settings.push(("JWT_SECRET", secret));
+            parse(&settings).err().map(|error| error.to_string())
+        };
+        for short in ["hunter2", &"s".repeat(31), &format!("{:40}", "hunter2")] {
+            let error = with(short).expect("it is too short");
+            assert!(error.contains("openssl rand -hex 32"), "{error}");
+            assert!(!error.contains("hunter2"), "{error}");
+        }
+        assert_eq!(with(&"s".repeat(32)), None);
+    }
+
+    #[test]
     fn a_server_goes_by_its_own_names_only() {
         let config = Config::from_lookup(|name| match name {
             "WEB_APP_URL" => Some("https://Bittery.example.com:443/".to_owned()),
@@ -1063,7 +1080,7 @@ mod tests {
     fn a_data_folder_gives_what_the_environment_leaves_open() {
         let folder = DataFolder::at("/data");
         let secrets = Secrets {
-            jwt_secret: "from-the-folder".to_owned(),
+            jwt_secret: "from-the-folder-".repeat(2),
             door_key: crate::test_support::TEST_DOOR_KEY.to_owned(),
         };
         let with = |values: &[(&str, &str)]| {
@@ -1081,7 +1098,7 @@ mod tests {
             ("WEB_APP_URL", ADDRESS_ON_THIS_COMPUTER),
         ];
         let nothing = with(&image);
-        assert_eq!(nothing.auth.jwt_secret, "from-the-folder");
+        assert_eq!(nothing.auth.jwt_secret, secrets.jwt_secret);
         assert!(nothing
             .server
             .door
@@ -1090,18 +1107,19 @@ mod tests {
         assert_eq!(nothing.database.url, postgres::url(&folder));
         assert!(nothing.storage.s3.is_none() && nothing.storage.folder.is_some());
 
+        let own = "own-".repeat(8);
         let named = with(&[
             ("DATABASE_URL", "postgres://elsewhere/bittery"),
-            ("JWT_SECRET", "own"),
+            ("JWT_SECRET", &own),
             ("BITTERY_DOOR_KEY", "k7qm-x2pd-9rtw-h4vz-c3nb"),
             ("WEB_APP_URL", "https://bittery.example.com"),
         ]);
         assert_eq!(named.database.url, "postgres://elsewhere/bittery");
-        assert_eq!(named.auth.jwt_secret, "own");
+        assert_eq!(named.auth.jwt_secret, own);
         assert!(named.server.door.opens("k7qm-x2pd-9rtw-h4vz-c3nb"));
         let files = named.storage.folder.unwrap();
         assert_eq!(files.address, "https://bittery.example.com");
-        assert_eq!(files.secret, "own");
+        assert_eq!(files.secret, own);
     }
 
     #[test]

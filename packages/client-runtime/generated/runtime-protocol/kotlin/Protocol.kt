@@ -564,8 +564,6 @@ enum class ErrorCode {
 	VaultKeySuperseded,
 	@SerialName("ALREADY_VAULT_MEMBER")
 	AlreadyVaultMember,
-	@SerialName("RECENT_SIGN_IN_REQUIRED")
-	RecentSignInRequired,
 	@SerialName("ACCOUNT_LOCKED")
 	AccountLocked,
 }

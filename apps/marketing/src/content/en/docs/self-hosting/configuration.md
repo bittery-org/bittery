@@ -15,13 +15,13 @@ The web app connects to the server at the address it loaded from, so it needs no
 | `DOMAIN` | In Docker Compose, enter your domain without `https://`. Caddy uses it to get a TLS certificate. |
 | `BITTERY_RELEASE` | In Docker Compose, pin both images to an exact release, such as `0.6.0`. |
 | `DATABASE_URL` | PostgreSQL connection string. For the built-in database, Compose uses `postgresql://bittery:${DB_PASSWORD}@postgres:5432/bittery`. If the database runs somewhere else, add `?sslmode=verify-full`. Every other mode accepts an unencrypted connection or an unchecked certificate, and the server warns about it when it starts. If the provider has its own certificate authority, also add `&sslrootcert=/path/to/ca.pem`. |
-| `JWT_SECRET` | Key for signing short-lived tokens, including those for account recovery and uploads. Generate it with `openssl rand -hex 32`. |
+| `JWT_SECRET` | Secret for short-lived tokens and codes, including those for account recovery and uploads. It needs at least 32 characters. Generate it with `openssl rand -hex 32`. |
 | `BITTERY_DOOR_KEY` | [Secret part of the server address](/docs/self-hosting/address). Use 20 characters from `23456789abcdefghjkmnpqrstuvwxyz`. Hyphens separate groups of characters for readability. |
 | `WEB_APP_URL` | Public address of the web app. Share links point here unless you configure [a separate address](/docs/self-hosting/share-links). Compose sets it to `https://${DOMAIN}`. Leave out the secret part. |
 | `BITTERY_HTTPS_URL` | For [direct connections](/docs/self-hosting/one-container), the reachable HTTPS origin, e.g. `https://192.168.1.20:3000`. Replaces `WEB_APP_URL`, enables TLS on the existing port and requires persistent storage. Leave `TRUST_PROXY_MODE` unset. |
 | `BITTERY_TLS_SPKI_SHA256` | Only when a proxy ends HTTPS. SHA-256 of the DER SubjectPublicKeyInfo of its leaf certificate, in 64 hexadecimal digits. Adds the fingerprint to device codes. The backend still uses HTTP. |
 
-> **Important:** Generate a separate `JWT_SECRET` for each server and keep it out of version control. Changing it interrupts account recoveries and uploads in progress. Existing sessions stay valid.
+> **Important:** Generate a separate `JWT_SECRET` for each server and keep it out of version control. Changing it interrupts account recoveries and uploads in progress, and codes already sent by email stop working. Existing sessions stay valid.
 
 Production servers also need `DATABASE_MAX_CONNECTIONS`. The Compose file and Railway template both set it to `5`.
 
@@ -97,16 +97,18 @@ For limits per IP address, `TRUST_PROXY_MODE` tells the server which address to 
 | Value | Source of the IP address |
 |---|---|
 | `none` | The other end of the TCP connection. Behind a proxy, this is the proxy’s address, so everyone shares one limit. |
-| `forwarded` | The `X-Forwarded-For` header. The bundled Compose file uses this setting for Caddy. |
+| `forwarded` | The last address in the `X-Forwarded-For` header. `X-Real-IP` counts only if the request has no `X-Forwarded-For`. The bundled Compose file uses this setting for Caddy. |
 | `cloudflare` | The `CF-Connecting-IP` header |
 
-> **Important:** Only use `forwarded` or `cloudflare` if the proxy is the only way to reach the server and it overwrites the corresponding header on every request. Otherwise, someone can supply their own IP address and bypass the limits.
+The server ignores a port after the address. If the header contains something other than an IP address, the other end of the TCP connection counts.
+
+> **Important:** Only use `forwarded` or `cloudflare` if the proxy is the only way to reach the server and it writes the visitor’s address into the header on every request. In `X-Forwarded-For`, it can replace what the visitor sent or add the address at the end. It must replace the other headers. Otherwise, someone can supply their own IP address and bypass the limits.
 
 | Variable | Default | What it controls |
 |---|---|---|
 | `SHARE_LINK_DAILY_LIMIT` | `50` | New share links per person in a fixed 24-hour window |
 
-Bittery stores counters in PostgreSQL. For IPv6, the entire `/64` network counts as one address. There’s also a fixed limit of 100 rejected sign-ins per hour for a single email address across all IP addresses.
+Bittery stores counters in PostgreSQL. For IPv6, the entire `/64` network counts as one address. There’s also a fixed limit of 100 rejected sign-ins per hour for a single email address across all IP addresses. It doesn’t apply to devices that are still signed in.
 
 ### Limits by action
 

@@ -20,10 +20,10 @@ use crate::db::events::hash_token;
 use crate::domains::auth::email::emailed_code_capture;
 use crate::test_support::{
     accept_log_entries, assert_problem, assign_user_to_team, authenticated_json_headers,
-    current_kdf_params, overtaken_by, own_vault_key, pause_account_deletion, public_key, seed_team,
-    seed_user, seed_vault, seed_vault_key, vault_key_for_member, wait_for_advisory_waiters,
-    with_api_test_app, with_api_test_app_state, with_test_config, AccountDeletionPoint, ApiTestApp,
-    LiveTab, TEST_SERVER_NAME,
+    current_kdf_params, overtaken_by, own_vault_key, pause_account_deletion, public_key,
+    remember_sign_in, seed_team, seed_user, seed_vault, seed_vault_key, vault_key_for_member,
+    wait_for_advisory_waiters, with_api_test_app, with_api_test_app_state, with_test_config,
+    AccountDeletionPoint, ApiTestApp, LiveTab, TEST_SERVER_NAME,
 };
 use time::{Duration, OffsetDateTime};
 
@@ -690,7 +690,7 @@ async fn auth_account_mutations_update_credentials_and_revoke_sessions() {
 
             let code = email_change_code(&app, &fixture.user_id, "updated-auth@example.com").await;
             let update_email = app
-                .api_json(
+                .api_json_proved(
                     Method::POST,
                     "/api/v1/users/me/email-changes",
                     Some(json!({
@@ -732,7 +732,7 @@ async fn auth_account_mutations_update_credentials_and_revoke_sessions() {
             let oversized_key =
                 "k".repeat(crate::domains::vaults::key::ENCRYPTED_VAULT_KEY_MAX_BYTES + 1);
             let rejected_password_rotation = app
-                .api_json(
+                .api_json_proved(
                     Method::POST,
                     "/api/v1/users/me/password-changes",
                     Some(json!({
@@ -751,7 +751,7 @@ async fn auth_account_mutations_update_credentials_and_revoke_sessions() {
                 "Invalid encrypted vault key",
             );
             let change_password = app
-                .api_json(
+                .api_json_proved(
                     Method::POST,
                     "/api/v1/users/me/password-changes",
                     Some(json!({
@@ -782,7 +782,7 @@ async fn auth_account_mutations_update_credentials_and_revoke_sessions() {
             let regenerate_crypto =
                 build_auth_crypto_fixture("regen-secret-key", "regen-secret-pass");
             let rejected_secret_rotation = app
-                .api_json(
+                .api_json_proved(
                     Method::POST,
                     "/api/v1/users/me/secret-key-rotations",
                     Some(json!({
@@ -802,7 +802,7 @@ async fn auth_account_mutations_update_credentials_and_revoke_sessions() {
                 "Invalid encrypted vault key",
             );
             let regenerate = app
-                .api_json(
+                .api_json_proved(
                     Method::POST,
                     "/api/v1/users/me/secret-key-rotations",
                     Some(json!({
@@ -838,7 +838,7 @@ async fn auth_account_mutations_update_credentials_and_revoke_sessions() {
 
             let recovery_session = app.issue_session(&fixture.user_id).await;
             let store_recovery = app
-                .api_json(
+                .api_json_proved(
                     Method::PUT,
                     "/api/v1/users/me/recovery-key",
                     Some(json!({
@@ -865,11 +865,13 @@ async fn auth_account_mutations_update_credentials_and_revoke_sessions() {
     .await;
 }
 
+/// Whoever has only the token of a Session cannot take the Account over with it.
 #[tokio::test]
-async fn a_credential_change_needs_a_recent_sign_in() {
-    with_api_test_app("credential_change_recent_sign_in", |app| async move {
-        let fixture = build_seeded_auth_account_fixture(&app.pool, "recent").await;
-        let next = build_auth_crypto_fixture("recent-next", "next-pass");
+async fn a_session_alone_changes_no_credentials() {
+    with_api_test_app("credential_change_proof", |app| async move {
+        let fixture = build_seeded_auth_account_fixture(&app.pool, "proof").await;
+        seed_user(&app.pool, "other", "Other", "other@example.com").await;
+        let next = build_auth_crypto_fixture("proof-next", "next-pass");
         let credentials = |extra: serde_json::Value| {
             let mut body = json!({
                 "srpSalt": next.srp_salt,
@@ -892,7 +894,7 @@ async fn a_credential_change_needs_a_recent_sign_in() {
             .await
             .unwrap()
         };
-        let email_code = email_change_code(&app, &fixture.user_id, "recent-new@example.com").await;
+        let email_code = email_change_code(&app, &fixture.user_id, "proof-new@example.com").await;
         for (method, change, body) in [
             (
                 Method::PUT,
@@ -903,7 +905,7 @@ async fn a_credential_change_needs_a_recent_sign_in() {
             (
                 Method::POST,
                 "email-changes",
-                credentials(json!({ "newEmail": "recent-new@example.com", "code": email_code })),
+                credentials(json!({ "newEmail": "proof-new@example.com", "code": email_code })),
             ),
             (
                 Method::POST,
@@ -912,51 +914,35 @@ async fn a_credential_change_needs_a_recent_sign_in() {
             ),
         ] {
             let path = format!("/api/v1/users/me/{change}");
-            let send = |token: String| {
-                app.api_json(
-                    method.clone(),
-                    &path,
-                    Some(body.clone()),
-                    authenticated_json_headers(&token),
-                )
+            let session = app.issue_session(&fixture.user_id).await;
+            let send = |proof: Option<serde_json::Value>| {
+                let mut body = body.clone();
+                if let Some(proof) = proof {
+                    body["proof"] = proof;
+                }
+                let headers = authenticated_json_headers(&session.token);
+                app.api_json(method.clone(), &path, Some(body), headers)
             };
             let before = user().await;
-            for signed_in in ["now() - interval '11 minutes'", "NULL"] {
-                let session = app.issue_session(&fixture.user_id).await;
-                query(sqlx::AssertSqlSafe(format!(
-                    "UPDATE session SET password_proved_at = {signed_in} WHERE id = $1"
-                )))
-                .bind(&session.session_id)
-                .execute(&app.pool)
-                .await
-                .unwrap();
-                let renewed = app
-                    .api_json(
-                        Method::POST,
-                        "/api/v1/sessions/current/refresh",
-                        None,
-                        authenticated_json_headers(&session.token),
-                    )
-                    .await;
-                let renewed = renewed.body["token"].as_str().unwrap().to_owned();
 
-                let refused = send(renewed).await;
-
+            let without = send(None).await;
+            assert_eq!(without.status, StatusCode::UNPROCESSABLE_ENTITY, "{change}");
+            let mut wrong = app.proof(&fixture.user_id).await;
+            wrong["clientProof"] = json!(WRONG_PROOF);
+            for refused in [wrong, app.proof("other").await] {
+                let refused = send(Some(refused)).await;
                 refused.assert_contract_status();
-                assert_eq!(refused.status, StatusCode::FORBIDDEN, "{change}");
-                assert_eq!(refused.body["code"], "RECENT_SIGN_IN_REQUIRED", "{change}");
-                assert_eq!(user().await, before, "{change}");
+                assert_eq!(refused.status, StatusCode::UNAUTHORIZED, "{change}");
             }
+            assert_eq!(user().await, before, "{change}");
 
-            let session = app.issue_session(&fixture.user_id).await;
-            query("UPDATE session SET password_proved_at = now() - interval '9 minutes' WHERE id = $1")
-                .bind(&session.session_id)
-                .execute(&app.pool)
-                .await
-                .unwrap();
-            let accepted = send(session.token).await;
+            let proof = app.proof(&fixture.user_id).await;
+            let accepted = send(Some(proof.clone())).await;
             assert_eq!(accepted.status, StatusCode::OK, "{change}: {}", accepted.body);
-            assert_ne!(user().await, before, "{change}");
+            let after = user().await;
+            assert_ne!(after, before, "{change}");
+            // A proof counts once, also while the password stays the same.
+            assert_eq!(send(Some(proof)).await.status, StatusCode::UNAUTHORIZED, "{change}");
         }
     })
     .await;
@@ -1001,7 +987,7 @@ async fn a_change_that_cannot_be_logged_did_not_happen() {
             for (method, path, body) in changes.clone() {
                 let headers = authenticated_json_headers(&session.token);
                 let path = format!("/api/v1/{path}");
-                let answer = app.api_json(method, &path, body, headers).await;
+                let answer = app.api_json_proved(method, &path, body, headers).await;
                 assert_eq!(answer.status, status, "{path}: {}", answer.body);
                 assert_eq!(stored().await == before, !accepted, "{path}");
             }
@@ -1011,49 +997,47 @@ async fn a_change_that_cannot_be_logged_did_not_happen() {
 }
 
 #[tokio::test]
-async fn deleting_the_account_needs_a_recent_sign_in() {
-    with_api_test_app("account_deletion_recent_sign_in", |app| async move {
-        let fixture = build_seeded_auth_account_fixture(&app.pool, "recent-delete").await;
+async fn a_session_alone_does_not_delete_the_account() {
+    with_api_test_app("account_deletion_proof", |app| async move {
+        let fixture = build_seeded_auth_account_fixture(&app.pool, "proof-delete").await;
+        seed_user(&app.pool, "other", "Other", "other@example.com").await;
         let session = app.issue_session(&fixture.user_id).await;
-        let signed_in = |ago: &'static str| {
-            query(AssertSqlSafe(format!(
-                "UPDATE session SET password_proved_at = now() - interval '{ago}'"
-            )))
-            .execute(&app.pool)
-        };
-        let delete = |request_id: &'static str, email: &str| {
-            app.api_json(
-                Method::DELETE,
-                "/api/v1/users/me",
-                Some(json!({ "confirmEmail": email })),
-                account_deletion_headers(&session.token, request_id),
-            )
+        let delete = |request_id: &'static str, email: &str, proof: Option<serde_json::Value>| {
+            let mut body = json!({ "confirmEmail": email });
+            if let Some(proof) = proof {
+                body["proof"] = proof;
+            }
+            let headers = account_deletion_headers(&session.token, request_id);
+            app.api_json(Method::DELETE, "/api/v1/users/me", Some(body), headers)
         };
         const MISMATCH: &str = "018f05c4-7b6a-4a89-9237-2e612fa96e01";
         const DELETION: &str = "018f05c4-7b6a-4a89-9237-2e612fa96e02";
 
-        let mismatch = delete(MISMATCH, "other@example.com").await;
+        for proof in [None, Some(app.proof("other").await)] {
+            let refused = delete(DELETION, &fixture.email, proof).await;
+            refused.assert_contract_status();
+            assert_eq!(refused.status, StatusCode::UNAUTHORIZED, "{}", refused.body);
+        }
+
+        let proof = Some(app.proof(&fixture.user_id).await);
+        let mismatch = delete(MISMATCH, "other@example.com", proof.clone()).await;
         assert_eq!(
             mismatch.status,
             StatusCode::BAD_REQUEST,
             "{}",
             mismatch.body
         );
-
-        signed_in("11 minutes").await.unwrap();
-        let refused = delete(DELETION, &fixture.email).await;
-        refused.assert_contract_status();
-        assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
-        assert_eq!(refused.body["code"], "RECENT_SIGN_IN_REQUIRED");
-        // An answer that was given already does not ask for another sign-in.
-        let repeated = delete(MISMATCH, "other@example.com").await;
+        let used = delete(DELETION, &fixture.email, proof).await;
+        assert_eq!(used.status, StatusCode::UNAUTHORIZED, "{}", used.body);
+        // An answer that was given already does not ask for another proof.
+        let repeated = delete(MISMATCH, "other@example.com", None).await;
         assert_eq!(repeated.status, StatusCode::BAD_REQUEST);
         assert_eq!(repeated.body, mismatch.body);
         assert_eq!(repeated.headers["idempotency-replayed"], "true");
 
-        signed_in("9 minutes").await.unwrap();
-        for replayed in [false, true] {
-            let deleted = delete(DELETION, &fixture.email).await;
+        let proof = Some(app.proof(&fixture.user_id).await);
+        for (proof, replayed) in [(proof, false), (None, true)] {
+            let deleted = delete(DELETION, &fixture.email, proof).await;
             assert_eq!(deleted.status, StatusCode::OK, "{}", deleted.body);
             assert_eq!(
                 deleted.headers.contains_key("idempotency-replayed"),
@@ -1160,7 +1144,7 @@ async fn auth_session_management_and_account_deletion_flow() {
             let delete_session = app.issue_session(&fixture.user_id).await;
             let rotated_session = app.issue_session(&fixture.user_id).await;
             let wrong_confirm = app
-                .api_json(
+                .api_json_proved(
                     Method::DELETE,
                     "/api/v1/users/me",
                     Some(json!({ "confirmEmail": "wrong@example.com" })),
@@ -1188,7 +1172,7 @@ async fn auth_session_management_and_account_deletion_flow() {
                 .await
                 .expect("email state change should succeed");
             let wrong_confirm_replay = app
-                .api_json(
+                .api_json_proved(
                     Method::DELETE,
                     "/api/v1/users/me",
                     Some(json!({ "confirmEmail": "wrong@example.com" })),
@@ -1214,7 +1198,7 @@ async fn auth_session_management_and_account_deletion_flow() {
                 .expect("email fixture restoration should succeed");
 
             let delete_account = app
-                .api_json(
+                .api_json_proved(
                     Method::DELETE,
                     "/api/v1/users/me",
                     Some(json!({ "confirmEmail": fixture.email })),
@@ -1238,7 +1222,7 @@ async fn auth_session_management_and_account_deletion_flow() {
             );
 
             let delete_replay = app
-                .api_json(
+                .api_json_proved(
                     Method::DELETE,
                     "/api/v1/users/me",
                     Some(json!({ "confirmEmail": fixture.email })),
@@ -1258,7 +1242,7 @@ async fn auth_session_management_and_account_deletion_flow() {
             assert_eq!(delete_replay.headers["idempotency-replayed"], "true");
 
             let rotated_proof = app
-                .api_json(
+                .api_json_proved(
                     Method::DELETE,
                     "/api/v1/users/me",
                     Some(json!({ "confirmEmail": fixture.email })),
@@ -1273,7 +1257,7 @@ async fn auth_session_management_and_account_deletion_flow() {
             assert_eq!(rotated_proof.body["code"], json!("UNAUTHORIZED"));
 
             let changed_fingerprint = app
-                .api_json(
+                .api_json_proved(
                     Method::DELETE,
                     "/api/v1/users/me",
                     Some(json!({ "confirmEmail": "other@example.com" })),
@@ -1292,7 +1276,7 @@ async fn auth_session_management_and_account_deletion_flow() {
             assert_eq!(changed_fingerprint.body["code"], json!("UNAUTHORIZED"));
 
             let different_id_after_deletion = app
-                .api_json(
+                .api_json_proved(
                     Method::DELETE,
                     "/api/v1/users/me",
                     Some(json!({ "confirmEmail": fixture.email })),
@@ -1426,7 +1410,7 @@ async fn account_deletion_removes_populated_personal_ownership_and_replays() {
         let session = app.issue_session(user).await;
         let request = "018f05c4-7b6a-4a89-9237-2e612fa96d01";
         let response = app
-            .api_json(
+            .api_json_proved(
                 Method::DELETE,
                 "/api/v1/users/me",
                 Some(json!({"confirmEmail":email})),
@@ -1491,7 +1475,7 @@ async fn account_deletion_removes_populated_personal_ownership_and_replays() {
             "unrelated-ciphertext"
         );
         let replay = app
-            .api_json(
+            .api_json_proved(
                 Method::DELETE,
                 "/api/v1/users/me",
                 Some(json!({"confirmEmail":email})),
@@ -1508,7 +1492,7 @@ async fn account_deletion_removes_populated_personal_ownership_and_replays() {
 async fn delete_account(app: &ApiTestApp, user_id: &str, request_id: &'static str) -> StatusCode {
     let session = app.issue_session(user_id).await;
     let response = app
-        .api_json(
+        .api_json_proved(
             Method::DELETE,
             "/api/v1/users/me",
             Some(json!({ "confirmEmail": format!("{user_id}@example.com") })),
@@ -1787,7 +1771,7 @@ async fn whoever_manages_the_server_stays_as_long_as_others_have_an_account() {
             let headers =
                 account_deletion_headers(&session.token, &uuid::Uuid::new_v4().to_string());
             let answer = app
-                .api_json(Method::DELETE, "/api/v1/users/me", body, headers)
+                .api_json_proved(Method::DELETE, "/api/v1/users/me", body, headers)
                 .await;
             (answer.status, answer.body["code"].clone())
         };
@@ -1838,7 +1822,7 @@ async fn account_deletion_block_is_retained_across_team_state_changes() {
         let body = Some(json!({ "confirmEmail": "owner@example.com" }));
 
         let blocked = app
-            .api_json(
+            .api_json_proved(
                 Method::DELETE,
                 "/api/v1/users/me",
                 body.clone(),
@@ -1850,7 +1834,7 @@ async fn account_deletion_block_is_retained_across_team_state_changes() {
         assert_eq!(blocked.body["code"], json!("ACCOUNT_DELETION_BLOCKED"));
 
         let foreign_proof = app
-            .api_json(
+            .api_json_proved(
                 Method::DELETE,
                 "/api/v1/users/me",
                 body.clone(),
@@ -1868,7 +1852,7 @@ async fn account_deletion_block_is_retained_across_team_state_changes() {
             .await
             .expect("team ownership transfer should succeed");
         let replay = app
-            .api_json(
+            .api_json_proved(
                 Method::DELETE,
                 "/api/v1/users/me",
                 body.clone(),
@@ -1885,7 +1869,7 @@ async fn account_deletion_block_is_retained_across_team_state_changes() {
             .await
             .expect("the former owner should leave the Team");
         let corrected = app
-            .api_json(
+            .api_json_proved(
                 Method::DELETE,
                 "/api/v1/users/me",
                 body,
@@ -1935,7 +1919,7 @@ async fn account_deletion_outcome_and_cascade_roll_back_together() {
 
         let request_id = "018f05c4-7b6a-4a89-9237-2e612fa96c41";
         let response = app
-            .api_json(
+            .api_json_proved(
                 Method::DELETE,
                 "/api/v1/users/me",
                 Some(json!({ "confirmEmail": "rollback@example.com" })),
@@ -1989,6 +1973,9 @@ async fn concurrent_exact_account_deletion_rereads_retained_outcome_after_lock()
         let request_id = "018f05c4-7b6a-4a89-9237-2e612fa96c51";
         let control = pause_account_deletion(AccountDeletionPoint::BeforeCommit, request_id);
 
+        // The network delivers one request twice.
+        let first_body = json!({ "confirmEmail": "concurrent@example.com", "proof": app.proof("usr_delete_concurrent").await });
+        let second_body = first_body.clone();
         let first_app = app.clone();
         let first_token = session.token.clone();
         let first = tokio::spawn(async move {
@@ -1996,7 +1983,7 @@ async fn concurrent_exact_account_deletion_rereads_retained_outcome_after_lock()
                 .api_json(
                     Method::DELETE,
                     "/api/v1/users/me",
-                    Some(json!({ "confirmEmail": "concurrent@example.com" })),
+                    Some(first_body),
                     account_deletion_headers(&first_token, request_id),
                 )
                 .await
@@ -2010,7 +1997,7 @@ async fn concurrent_exact_account_deletion_rereads_retained_outcome_after_lock()
                 .api_json(
                     Method::DELETE,
                     "/api/v1/users/me",
-                    Some(json!({ "confirmEmail": "concurrent@example.com" })),
+                    Some(second_body),
                     account_deletion_headers(&second_token, request_id),
                 )
                 .await
@@ -2052,6 +2039,9 @@ async fn concurrent_conflicting_body_rereads_retained_outcome_after_request_lock
             let request_id = "018f05c4-7b6a-4a89-9237-2e612fa96c52";
             let control = pause_account_deletion(AccountDeletionPoint::BeforeCommit, request_id);
 
+            // Both proofs are ready before the first request is.
+            let first_body = json!({ "confirmEmail": "conflicting@example.com", "proof": app.proof("usr_delete_conflicting").await });
+            let second_body = json!({ "confirmEmail": "changed@example.com", "proof": app.proof("usr_delete_conflicting").await });
             let first_app = app.clone();
             let first_token = session.token.clone();
             let first = tokio::spawn(async move {
@@ -2059,7 +2049,7 @@ async fn concurrent_conflicting_body_rereads_retained_outcome_after_request_lock
                     .api_json(
                         Method::DELETE,
                         "/api/v1/users/me",
-                        Some(json!({ "confirmEmail": "conflicting@example.com" })),
+                        Some(first_body),
                         account_deletion_headers(&first_token, request_id),
                     )
                     .await
@@ -2073,7 +2063,7 @@ async fn concurrent_conflicting_body_rereads_retained_outcome_after_request_lock
                     .api_json(
                         Method::DELETE,
                         "/api/v1/users/me",
-                        Some(json!({ "confirmEmail": "changed@example.com" })),
+                        Some(second_body),
                         account_deletion_headers(&second_token, request_id),
                     )
                     .await
@@ -2113,6 +2103,9 @@ async fn concurrent_different_uuid_waits_for_its_turn_and_retains_no_loser() {
             let loser_id = "018f05c4-7b6a-4a89-9237-2e612fa96c54";
             let control = pause_account_deletion(AccountDeletionPoint::BeforeCommit, winner_id);
 
+            // Both proofs are ready before the first request is.
+            let first_body = json!({ "confirmEmail": "different-uuid@example.com", "proof": app.proof("usr_delete_different_uuid").await });
+            let second_body = json!({ "confirmEmail": "different-uuid@example.com", "proof": app.proof("usr_delete_different_uuid").await });
             let first_app = app.clone();
             let first_token = session.token.clone();
             let first = tokio::spawn(async move {
@@ -2120,7 +2113,7 @@ async fn concurrent_different_uuid_waits_for_its_turn_and_retains_no_loser() {
                     .api_json(
                         Method::DELETE,
                         "/api/v1/users/me",
-                        Some(json!({ "confirmEmail": "different-uuid@example.com" })),
+                        Some(first_body),
                         account_deletion_headers(&first_token, winner_id),
                     )
                     .await
@@ -2134,7 +2127,7 @@ async fn concurrent_different_uuid_waits_for_its_turn_and_retains_no_loser() {
                     .api_json(
                         Method::DELETE,
                         "/api/v1/users/me",
-                        Some(json!({ "confirmEmail": "different-uuid@example.com" })),
+                        Some(second_body),
                         account_deletion_headers(&second_token, loser_id),
                     )
                     .await
@@ -2208,7 +2201,7 @@ async fn account_deletion_snapshot_excludes_a_concurrent_team_join() {
         let deletion_token = owner_session.token.clone();
         let deletion = tokio::spawn(async move {
             deletion_app
-                .api_json(
+                .api_json_proved(
                     Method::DELETE,
                     "/api/v1/users/me",
                     Some(json!({ "confirmEmail": "snapshot-owner@example.com" })),
@@ -2301,7 +2294,7 @@ async fn account_deletion_snapshot_serializes_a_concurrent_team_vault_delete() {
         let deletion_token = owner_session.token.clone();
         let deletion = tokio::spawn(async move {
             deletion_app
-                .api_json(
+                .api_json_proved(
                     Method::DELETE,
                     "/api/v1/users/me",
                     Some(json!({ "confirmEmail": "vault-owner@example.com" })),
@@ -2362,7 +2355,7 @@ async fn a_reused_account_deletion_id_is_refused_for_another_session_or_body() {
         let request_id = "018f05c4-7b6a-4a89-9237-2e612fa96c65";
 
         let retained = app
-            .api_json(
+            .api_json_proved(
                 Method::DELETE,
                 "/api/v1/users/me",
                 Some(json!({ "confirmEmail": "wrong@example.com" })),
@@ -2372,7 +2365,7 @@ async fn a_reused_account_deletion_id_is_refused_for_another_session_or_body() {
         assert_eq!(retained.status, StatusCode::BAD_REQUEST);
 
         let foreign_proof = app
-            .api_json(
+            .api_json_proved(
                 Method::DELETE,
                 "/api/v1/users/me",
                 Some(json!({ "confirmEmail": "wrong@example.com" })),
@@ -2383,7 +2376,7 @@ async fn a_reused_account_deletion_id_is_refused_for_another_session_or_body() {
         assert_eq!(foreign_proof.body["code"], json!("UNAUTHORIZED"));
 
         let changed_body = app
-            .api_json(
+            .api_json_proved(
                 Method::DELETE,
                 "/api/v1/users/me",
                 Some(json!({ "confirmEmail": "another@example.com" })),
@@ -2414,7 +2407,7 @@ async fn a_competing_deleted_proof_fails_the_deletion_closed() {
         let token = session.token.clone();
         let request = tokio::spawn(async move {
             request_app
-                .api_json(
+                .api_json_proved(
                     Method::DELETE,
                     "/api/v1/users/me",
                     Some(json!({ "confirmEmail": "proof-collision@example.com" })),
@@ -2878,7 +2871,7 @@ async fn an_address_in_another_spelling_is_taken_as_well() {
             });
             let headers = authenticated_json_headers(&session.token);
             let path = "/api/v1/users/me/email-changes";
-            let refused = app.api_json(Method::POST, path, Some(change), headers).await;
+            let refused = app.api_json_proved(Method::POST, path, Some(change), headers).await;
             assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{spelling}");
         }
         let addresses: Vec<String> = query_scalar("SELECT email FROM \"user\" ORDER BY email")
@@ -2913,6 +2906,7 @@ pub(super) fn build_auth_crypto_fixture(label: &str, auth_password: &str) -> Aut
     let srp_verifier = client
         .derive_verifier(&private_key)
         .expect("verifier should derive");
+    remember_sign_in(&srp_verifier, &private_key);
 
     AuthCryptoFixture {
         auth_password: auth_password.to_string(),
@@ -3306,7 +3300,8 @@ async fn recovery_verification_code_is_stored_hashed_and_still_verifies() {
         .expect("recovery verification row should load");
 
         assert_ne!(stored, code, "the raw code must not be persisted");
-        assert_eq!(stored, hash_token(&code));
+        // There are only a million codes, so a digest that anybody can calculate hides none.
+        assert_ne!(stored, hash_token(&code));
 
         let replayed = app
             .api_json(Method::POST, "/api/v1/auth/recovery-verifications/verify", Some(json!({ "email": fixture.email, "code": stored })), unauthenticated_json_headers())
@@ -3317,6 +3312,32 @@ async fn recovery_verification_code_is_stored_hashed_and_still_verifies() {
             .api_json(Method::POST, "/api/v1/auth/recovery-verifications/verify", Some(json!({ "email": fixture.email, "code": code })), unauthenticated_json_headers())
             .await;
         assert_eq!(verified.body["success"], json!(true));
+    })
+    .await;
+}
+
+/// What is stored for a code belongs to one address and one purpose.
+#[tokio::test]
+async fn the_stored_code_of_one_person_is_worth_nothing_for_another() {
+    with_api_test_app("recovery_code_bound", |app| async move {
+        let kim = build_seeded_auth_account_fixture(&app.pool, "kim").await;
+        let robin = build_seeded_auth_account_fixture(&app.pool, "robin").await;
+        for person in [&kim, &robin] {
+            let body = json!({ "email": person.email });
+            let path = "/api/v1/auth/recovery-verifications";
+            let headers = unauthenticated_json_headers();
+            app.api_json(Method::POST, path, Some(body), headers).await;
+        }
+        let code = latest_recovery_code(&app.pool, &kim.email).await;
+        query("UPDATE verification_code SET code_hash = (SELECT code_hash FROM verification_code WHERE email = $1) WHERE email = $2")
+            .bind(&kim.email)
+            .bind(&robin.email)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+
+        assert_eq!(enter(&app, &robin.email, &code).await.body["success"], json!(false));
+        assert_eq!(enter(&app, &kim.email, &code).await.body["success"], json!(true));
     })
     .await;
 }
@@ -3486,6 +3507,59 @@ async fn many_refused_sign_ins_at_once_are_no_more_than_one_after_the_other() {
             assert_eq!(looked_at.count(), 3, "{answers:?}");
         },
     )
+    .await;
+}
+
+/// Strangers can use up the number for one email from everywhere. A device that is signed in goes on.
+#[tokio::test]
+async fn strangers_do_not_keep_a_signed_in_device_from_unlocking() {
+    let limits = &[("RATE_LIMIT_LOGIN_EMAIL", "3")];
+    with_rate_limit_test_app("rate_limit_signed_in_device", limits, |app| async move {
+        let (person, crypto) = seed_sign_in(&app, "signed_in_device").await;
+        seed_user(&app.pool, "other", "Other", "other@example.com").await;
+        query("INSERT INTO rate_limit_state (scope, key, count, window_start_at) VALUES ('auth_login_email', $1, 100, now())")
+            .bind(hash_token(&normalize_email(&person.email)))
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        let unlock = async |from: &str, token: Option<&str>, is_right: bool| {
+            let (attempt, mut proof) = prove_login(&app, &person.email, &crypto).await;
+            if !is_right {
+                proof["clientProof"] = json!(WRONG_PROOF);
+            }
+            let mut headers = headers_with_ip(from);
+            if let Some(token) = token {
+                headers.insert(AUTHORIZATION, format!("Bearer {token}").parse().unwrap());
+            }
+            let path = format!("/api/v1/auth/login-attempts/{attempt}/finish");
+            let answer = app.api_json(Method::POST, &path, Some(proof), headers).await;
+            answer.status
+        };
+        let own = app.issue_session(&person.user_id).await.token;
+        let ended = app.issue_session(&person.user_id).await;
+        app.state.sessions.delete_session(&ended.session_id).await.unwrap();
+        let foreign = app.issue_session("other").await.token;
+
+        let (home, elsewhere) = ("198.51.100.7", "203.0.113.10");
+        for token in [None, Some(&*ended.token), Some(&*foreign)] {
+            let stopped = unlock(home, token, true).await;
+            assert_eq!(stopped, StatusCode::TOO_MANY_REQUESTS);
+        }
+        assert_eq!(unlock(home, Some(&own), true).await, StatusCode::OK);
+        let kit = json!({ "encryptedMasterKey": "sealed", "recoveryKeyHint": "R1", "recoveryKeyProof": "ab".repeat(32) });
+        let path = "/api/v1/users/me/recovery-key";
+        let headers = authenticated_json_headers(&own);
+        let changed = app.api_json_proved(Method::PUT, path, Some(kit), headers).await;
+        assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
+
+        // Whoever has the token still gets only so many tries from one address.
+        let mut answers = Vec::new();
+        for _ in 0..4 {
+            answers.push(unlock(elsewhere, Some(&own), false).await);
+        }
+        let refused = StatusCode::UNAUTHORIZED;
+        assert_eq!(answers, [refused, refused, refused, StatusCode::TOO_MANY_REQUESTS]);
+    })
     .await;
 }
 
@@ -3844,6 +3918,86 @@ async fn a_login_starts_with_the_same_form_whether_there_is_an_account_or_not() 
 }
 
 #[tokio::test]
+async fn what_is_no_email_address_gets_the_same_refusal_everywhere() {
+    with_api_test_app("sign_in_no_address", |app| async move {
+        let ephemeral = build_login_ephemeral_fixture();
+        for no_address in ["", "alice", "@example.com", "alice@", "a b@example.com"] {
+            for (path, body) in [
+                ("login-attempts", json!({ "email": no_address, "clientPublicKey": ephemeral.public_key, "serverName": TEST_SERVER_NAME })),
+                ("email-checks", json!({ "email": no_address })),
+            ] {
+                let path = format!("/api/v1/auth/{path}");
+                let headers = unauthenticated_json_headers();
+                let answer = app.api_json(Method::POST, &path, Some(body), headers).await;
+                answer.assert_contract_status();
+                assert_problem(&answer.body, "BAD_REQUEST", "Invalid email address");
+            }
+        }
+        // Nobody can sign up with something that no sign-in takes.
+        let crypto = build_auth_crypto_fixture("no-address", "password");
+        let signup = post_signup(&app, signup_params(&crypto, "alice")).await;
+        assert_problem(&signup.body, "BAD_REQUEST", "Invalid email address");
+    })
+    .await;
+}
+
+/// Two answers that were made up with one secret must not explain each other.
+#[tokio::test]
+async fn a_made_up_salt_says_nothing_about_a_made_up_hint() {
+    with_api_test_app("made_up_answers", |app| async move {
+        let salt = start_login_ok(&app, ":nobody@example.com").await["salt"].clone();
+        let body = json!({ "email": "nobody@example.com" });
+        let path = "/api/v1/auth/email-checks";
+        let headers = unauthenticated_json_headers();
+        let hint = app.api_json(Method::POST, path, Some(body), headers).await;
+        let salt = hex::decode(salt.as_str().unwrap()).unwrap();
+        let letters = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        let of_the_salt = salt.iter().take(6);
+        let of_the_salt = of_the_salt.map(|byte| char::from(letters[usize::from(byte % 32)]));
+        let of_the_salt = format!("A3-{}", of_the_salt.collect::<String>());
+        assert_ne!(hint.body["secretKeyHint"], json!(of_the_salt));
+    })
+    .await;
+}
+
+/// The Server calculates with it for everybody, so it takes as long as with a real one.
+#[test]
+fn the_made_up_verifier_is_as_long_as_a_real_one() {
+    let real = build_auth_crypto_fixture("length", "password").srp_verifier;
+    assert_eq!(super::login::FAKE_SRP_VERIFIER.len(), real.len());
+}
+
+/// A copy of the database must not be enough to sign in as somebody who is just doing it.
+#[tokio::test]
+async fn the_database_does_not_have_the_secret_of_a_sign_in() {
+    with_api_test_app("sign_in_secret", |app| async move {
+        start_login_ok(&app, "somebody@example.com").await;
+        let row: serde_json::Value =
+            query_scalar::<_, String>("SELECT row_to_json(login_attempt)::text FROM login_attempt")
+                .fetch_one(&app.pool)
+                .await
+                .unwrap()
+                .parse()
+                .unwrap();
+        let mut columns: Vec<_> = row.as_object().unwrap().keys().cloned().collect();
+        columns.sort();
+        assert_eq!(
+            columns,
+            [
+                "client_public_key",
+                "created_at",
+                "expires_at",
+                "id",
+                "normalized_email_hash",
+                "server_name",
+                "user_id"
+            ]
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn start_login_unknown_email_returns_stable_default_kdf_params() {
     with_api_test_app("start_login_unknown_kdf", |app| async move {
         let first = start_login_ok(&app, "ghost-kdf@example.com").await;
@@ -4122,7 +4276,7 @@ async fn verifier_mutations_reject_every_noncurrent_kdf_profile() {
 
             for (path, payload) in mutations {
                 let response = app
-                    .api_json(
+                    .api_json_proved(
                         Method::POST,
                         path,
                         Some(payload),
@@ -4152,7 +4306,7 @@ pub(super) async fn email_change_code(
 ) -> Option<String> {
     let session = app.issue_session(user_id).await;
     let answer = app
-        .api_json(
+        .api_json_proved(
             Method::POST,
             "/api/v1/users/me/email-change-codes",
             Some(json!({ "newEmail": new_email })),
@@ -4207,6 +4361,7 @@ pub(super) async fn credential_change(
     if change == "secret-key-rotations" {
         body["secretKeyHint"] = json!(next.secret_key_hint);
     }
+    body["proof"] = app.proof(&fixture.user_id).await;
     let session = app.issue_session(&fixture.user_id).await;
     (
         format!("/api/v1/users/me/{change}"),
@@ -4288,7 +4443,7 @@ async fn a_change_that_leaves_an_own_vault_key_behind_is_refused() {
             body["encryptedVaultKeys"].as_array_mut().unwrap().push(
                 json!({ "vaultId": "created_vault", "encryptedVaultKey": own_vault_key("created_vault", &fixture.user_id, 1), "vaultKeyVersion": 1 }),
             );
-            let complete = app.api_json(Method::POST, &path, Some(body), headers).await;
+            let complete = app.api_json_proved(Method::POST, &path, Some(body), headers).await;
 
             assert_eq!(complete.status, StatusCode::OK, "{change}: {}", complete.body);
             let keys: Vec<String> = query_scalar(
@@ -4324,6 +4479,10 @@ async fn requests_that_wait_behind_a_credential_change_are_refused() {
         for (late_path, late_body) in late_requests.clone() {
             with_api_test_app("credential_change_waiting", |app| async move {
                 let fixture = build_seeded_auth_account_fixture(&app.pool, "waiting").await;
+                let mut late_body = late_body;
+                if late_path.ends_with("recovery-key") {
+                    late_body["proof"] = app.proof(&fixture.user_id).await;
+                }
                 let (path, body, headers) = credential_change(&app, &fixture, change).await;
                 let mut late_headers =
                     authenticated_json_headers(&app.issue_session(&fixture.user_id).await.token);
@@ -4504,7 +4663,7 @@ async fn a_credential_change_ends_the_session_of_a_sign_in_ahead_of_it() {
                         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
                     }
                     assert!(waits, "{change} should wait for the sign-in");
-                    query("INSERT INTO session (id, user_id, expires_at, created_at, last_active_at) VALUES ('ahead', $1, now() + interval '1 day', now(), now())")
+                    query("INSERT INTO session (id, token_hash, user_id, expires_at, created_at, last_active_at) VALUES ('ahead', 'ahead', $1, now() + interval '1 day', now(), now())")
                         .bind(&fixture.user_id)
                         .execute(&mut *sign_in)
                         .await
@@ -4539,7 +4698,8 @@ async fn whatever_ends_a_session_closes_its_live_connection_at_once() {
                     let mut headers = authenticated_json_headers(&live.token);
                     let request_id = "4a1f3c52-9d1e-4f0a-8a55-0d6f8f1f7f10";
                     headers.insert("idempotency-key", HeaderValue::from_static(request_id));
-                    let body = json!({ "confirmEmail": fixture.email });
+                    let proof = app.proof(&fixture.user_id).await;
+                    let body = json!({ "confirmEmail": fixture.email, "proof": proof });
                     (Method::DELETE, "/api/v1/users/me".to_owned(), body, headers)
                 }
                 "sign-in-of-the-same-tab" => {
@@ -4609,7 +4769,7 @@ async fn a_credential_change_ends_the_sessions_of_every_tab_also_while_they_rene
 
             // Whoever comes first stops while it holds the Sessions.
             let hold = if renewed_first {
-                "CREATE TRIGGER test_hold BEFORE UPDATE ON session FOR EACH ROW WHEN (OLD.id IS DISTINCT FROM NEW.id) EXECUTE FUNCTION test_hold()"
+                "CREATE TRIGGER test_hold BEFORE UPDATE ON session FOR EACH ROW WHEN (OLD.token_hash IS DISTINCT FROM NEW.token_hash) EXECUTE FUNCTION test_hold()"
             } else {
                 "CREATE TRIGGER test_hold BEFORE UPDATE ON vault_key FOR EACH ROW EXECUTE FUNCTION test_hold()"
             };
@@ -4806,7 +4966,7 @@ async fn change_password_rolls_back_credentials_and_vault_keys_after_late_failur
         let session = app.issue_session("kdf_rollback_user").await;
         let next = build_auth_crypto_fixture("kdf-rollback-next", "next-pass");
         let response = app
-            .api_json(Method::POST, "/api/v1/users/me/password-changes", Some(json!({
+            .api_json_proved(Method::POST, "/api/v1/users/me/password-changes", Some(json!({
                     "srpSalt": next.srp_salt,
                     "srpVerifier": next.srp_verifier,
                     "encryptedPrivateKey": next.encrypted_private_key,

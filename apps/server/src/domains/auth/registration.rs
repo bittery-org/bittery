@@ -1,12 +1,11 @@
 use super::{
-    enforce_window_limit, hash_normalized_email, recovery_key_proof_hash, request_ip_key,
-    require_current_kdf, require_own_name, validate_hex_string, validate_own_keys,
-    validate_resource_id, validated_name, EmailCheckResponse, RegistrationStatusResponse,
-    SignupInput,
+    credentials::validated_email, enforce_window_limit, hash_normalized_email,
+    recovery_key_proof_hash, request_ip_key, require_current_kdf, require_own_name,
+    validate_hex_string, validate_own_keys, validate_resource_id, validated_name,
+    EmailCheckResponse, RegistrationStatusResponse, SignupInput,
 };
-use crate::shared::validate_token;
+use crate::shared::{keyed_digest, validate_token};
 use bittery_crypto_core::{is_public_key, normalize_email};
-use sha2::{Digest, Sha256};
 use sqlx::{query, query_as, query_scalar, PgConnection, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 
@@ -30,7 +29,8 @@ use crate::{
 /// for the same address each time.
 pub(super) fn deterministic_fake_hint(jwt_secret: &str, email: &str) -> String {
     const LETTERS: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-    let digest = Sha256::digest(format!("{jwt_secret}:{}", normalize_email(email)).as_bytes());
+    let email = normalize_email(email);
+    let digest = keyed_digest(jwt_secret, "bittery-made-up-secret-key-hint-v1", &[&email]);
     let letters = digest.iter().take(6);
     let letters = letters.map(|byte| char::from(LETTERS[usize::from(byte % 32)]));
     format!("A3-{}", letters.collect::<String>())
@@ -45,7 +45,7 @@ pub(crate) async fn signup(
     validate_signup_input(&input)?;
     require_own_name(app_state, &input.server_name)?;
     input.name = validated_name(&input.name)?.to_owned();
-    input.email = normalize_email(&input.email);
+    input.email = validated_email(&input.email)?;
     let pool = &app_state.db_pool;
     let limits = &app_state.config.rate_limit;
     let ip = request_ip_key(request);
@@ -132,7 +132,7 @@ pub(crate) async fn check_email(
         generic_ip_limit(&app_state.config.rate_limit),
     )
     .await?;
-    let normalized_email = normalize_email(email);
+    let normalized_email = validated_email(email)?;
     let secret_key_hint = query_as::<_, DbCheckEmailRow>(
         "SELECT secret_key_hint FROM \"user\" WHERE email = $1 LIMIT 1",
     )

@@ -155,7 +155,7 @@ Caddy nimmt die Anfragen an deine Domain entgegen und leitet sie je nach Pfad we
 | `/healthz` | Statusprüfung des Servers |
 | Alle anderen Pfade | Web-App |
 
-> **Wichtig:** Docker Compose setzt `TRUST_PROXY_MODE=forwarded`. Der mitgelieferte Caddy überschreibt `X-Forwarded-For` bei jeder Anfrage. Ein [eigener Proxy](/de/docs/self-hosting/address#eigener-proxy) muss das ebenfalls tun. Sonst lassen sich die Limits für Anmeldeversuche umgehen.
+> **Wichtig:** Docker Compose setzt `TRUST_PROXY_MODE=forwarded`. Der mitgelieferte Caddy überschreibt `X-Forwarded-For` bei jeder Anfrage. Ein [eigener Proxy](/de/docs/self-hosting/address#eigener-proxy) muss die Adresse des Besuchers dort ebenfalls eintragen, allein oder am Ende. Sonst lassen sich die Limits für Anmeldeversuche umgehen.
 
 Öffentlich erreichbare Dienste brauchen HTTPS. Zwischen Caddy, Server und Speicher im privaten Docker-Netz darf HTTP laufen.
 

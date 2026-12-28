@@ -21,6 +21,9 @@ export type MailPurpose =
 	| "share_email"
 	| "email_change"
 	| "email_changed_notice"
+	| "password_changed_notice"
+	| "secret_key_changed_notice"
+	| "recovery_key_changed_notice"
 	| "account_recovered_notice"
 	| "test_mail";
 
