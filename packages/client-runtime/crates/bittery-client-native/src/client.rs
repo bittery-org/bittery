@@ -318,7 +318,7 @@ async fn restored_server_with_native_pinning() {
         .tls_backend_preconfigured(crate::tls::config(pin).unwrap())
         .build()
         .unwrap();
-    *client.network.pinned.lock().unwrap() = Some((pin, resolved));
+    *client.network.pinned.lock().unwrap() = Some((pin, false, resolved));
     let (name, door) = server.header().unwrap();
     let url = server.url.join("/api/v1/auth/registration-status").unwrap();
     let request = client
