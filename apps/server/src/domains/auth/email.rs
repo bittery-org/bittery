@@ -63,6 +63,63 @@ pub(crate) fn deliver_email_changed_notice(config: &Config, old_email: &str, lan
     deliver_notice(config, KIND, old_email, subject, body);
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum NewCredential {
+    MasterPassword,
+    SecretKey,
+    RecoveryKey,
+}
+
+/// Whoever made the new one may not be the person.
+pub(crate) fn deliver_new_credential_notice(
+    config: &Config,
+    email: &str,
+    new: NewCredential,
+    language: Language,
+) {
+    let kind = match new {
+        NewCredential::MasterPassword => "password_changed_notice",
+        NewCredential::SecretKey => "secret_key_changed_notice",
+        NewCredential::RecoveryKey => "recovery_key_changed_notice",
+    };
+    let (subject, what_follows) = match (language, new) {
+        (Language::En, NewCredential::MasterPassword) => (
+            "The master password of your Bittery account was changed",
+            "Your account now has a new master password, and all your devices are signed out. The Recovery Key on your Emergency Kit no longer works.",
+        ),
+        (Language::En, NewCredential::SecretKey) => (
+            "Your Bittery account has a new Secret Key",
+            "Your old Emergency Kit no longer works, and all your other devices are signed out.",
+        ),
+        (Language::En, NewCredential::RecoveryKey) => (
+            "Your Bittery account has a new Recovery Key",
+            "If you had a Recovery Key before, it no longer works. Keep the new Emergency Kit.",
+        ),
+        (Language::De, NewCredential::MasterPassword) => (
+            "Das Master-Passwort deines Bittery-Kontos wurde geändert",
+            "Dein Konto hat jetzt ein neues Master-Passwort, und alle deine Geräte sind abgemeldet. Der Recovery Key auf deinem Notfall-Kit gilt nicht mehr.",
+        ),
+        (Language::De, NewCredential::SecretKey) => (
+            "Dein Bittery-Konto hat einen neuen Secret Key",
+            "Dein altes Notfall-Kit gilt nicht mehr, und alle deine anderen Geräte sind abgemeldet.",
+        ),
+        (Language::De, NewCredential::RecoveryKey) => (
+            "Dein Bittery-Konto hat einen neuen Recovery Key",
+            "Hattest du schon einen Recovery Key, gilt er nicht mehr. Bewahre das neue Notfall-Kit auf.",
+        ),
+    };
+    let if_not_you = match language {
+        Language::En => {
+            "If that was not you, contact whoever runs your Bittery server at once."
+        }
+        Language::De => {
+            "Warst du das nicht? Dann wende dich sofort an die Person, die euren Bittery-Server betreibt."
+        }
+    };
+    let body = format!("{what_follows}\n\n{if_not_you}\n");
+    deliver_notice(config, kind, email, subject, &body);
+}
+
 /// Tells the person that somebody got into the Account with the Recovery Key.
 pub(crate) fn deliver_recovered_notice(config: &Config, email: &str, language: Language) {
     const KIND: &str = "account_recovered_notice";

@@ -467,6 +467,7 @@ mod tests {
             normalized_server_url: "https://vault.example.com".into(),
             door: None,
             kdf_profile: bittery_crypto_core::current_kdf_profile(),
+            auth_key: Zeroizing::new([5; 32]),
             master_unlock_key: Zeroizing::new(MUK),
             token: Zeroizing::new("session-token".into()),
             session_id: "session-id".into(),

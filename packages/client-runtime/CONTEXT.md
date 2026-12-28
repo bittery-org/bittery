@@ -97,13 +97,14 @@ with the two new ones, the person saves them, and `RecoverAccount` makes them co
 nothing from then on, so one of the two sheets always opens the Account.
 
 Changing the master password, the email, the Secret Key or the Recovery Key runs in
-`runtime/credential_change.rs`. A sign-in with the current credentials proves the master password and
-delivers the keys to seal again, and the new credentials are signed in with afterwards, so the Account
-stays open. A new key is shown before it counts: `PrepareAccountKey` creates it, and only
+`runtime/credential_change.rs`. A sign-in with the current credentials delivers the keys to seal again, and
+the new credentials are signed in with afterwards, so the Account stays open. The Server takes no change from
+a Session alone: every request proves the master password itself, once, with the auth key that the sign-in
+has derived already. A new key is shown before it counts: `PrepareAccountKey` creates it, and only
 `ChangeCredentials` sends anything.
 
-Deleting the Account runs in `runtime/account_deletion.rs`: sign in, delete at the Server, remove the
-Account from the Device. A request without an answer is noted at the stored Session. The next Quick
+Deleting the Account runs in `runtime/account_deletion.rs`: sign in, delete at the Server with a proof of the
+master password, remove the Account from the Device. A request without an answer is noted at the stored Session. The next Quick
 unlock or deletion then learns from the Server whether the Account still exists.
 
 Generated Server types are a recursively closed allowlist sourced from the checked-in OpenAPI
@@ -166,7 +167,7 @@ change, or wait for a sign-in. A refresh never asks for another refresh. An Item
 named in the `Items` observation (`unreadable`) and stops nothing.
 
 `runtime/renewal.rs` renews the Session when half of its time is over. The Server accepts the replaced
-token for one more minute, so a lost reply costs nobody the Session. Only a 401 for the newest token
+token for one more minute, so a lost reply costs nobody the Session. The new one renews nothing until then. Only a 401 for the newest token
 asks for the master password, and everything local goes on until then.
 
 The Server raises the version of an Item by one with every change. So a change can be accepted on top of

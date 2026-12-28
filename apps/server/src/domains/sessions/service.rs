@@ -9,12 +9,13 @@ use serde::Serialize;
 use sqlx::{query, query_as, query_scalar, FromRow, PgPool, Postgres, Transaction};
 use time::{Duration, OffsetDateTime};
 use utoipa::ToSchema;
+use uuid::Uuid;
 
 use crate::{
     db::events::{hash_token, insert_audit_event},
     domains::auth::sign_in_log,
     error::AppError,
-    shared::{language::Language, transaction::database_error},
+    shared::{language::Language, rate_limit::rate_limited_error, transaction::database_error},
 };
 
 use super::control::{
@@ -48,8 +49,6 @@ pub struct VerifiedSession {
     pub expires_at: OffsetDateTime,
     pub platform: String,
     pub client_id: Option<String>,
-    /// Set by a sign-in. Renewing the Session keeps it.
-    pub password_proved_at: Option<OffsetDateTime>,
 }
 
 #[derive(Clone, Debug, FromRow)]
@@ -67,9 +66,6 @@ struct DbSessionRecord {
     browser_version: Option<String>,
     os_name: Option<String>,
     os_version: Option<String>,
-    /// Only the queries that verify or renew a Session read it.
-    #[sqlx(default)]
-    password_proved_at: Option<OffsetDateTime>,
 }
 
 #[derive(Clone)]
@@ -140,7 +136,6 @@ async fn store_session(
     mut transaction: Transaction<'_, Postgres>,
     user_id: &str,
     request: &RequestMetadata,
-    password_proved_at: Option<OffsetDateTime>,
     logged_as: Option<&str>,
 ) -> Result<CreatedSession, AppError> {
     let platform = normalize_session_platform(request.app_platform.as_deref());
@@ -149,7 +144,7 @@ async fn store_session(
     let issued_at = OffsetDateTime::now_utc();
     let expires_at = issued_at + session_duration_for_platform(&platform);
     let token = generate_opaque_session_token();
-    let session_id = hash_token(&token);
+    let session_id = Uuid::new_v4().to_string();
 
     // Another tab of the same browser keeps its Session. The name belongs to the browser.
     let mut before = None;
@@ -197,7 +192,7 @@ async fn store_session(
 				last_active_at,
 				user_id,
 				client_tab,
-				password_proved_at
+				token_hash
 			) VALUES (
 				$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $3, $12, $13, $14
 			)
@@ -224,7 +219,7 @@ async fn store_session(
     .bind(device_info.as_ref().and_then(|d| d.os_version.as_deref()))
     .bind(user_id)
     .bind(client_tab.as_deref())
-    .bind(password_proved_at)
+    .bind(hash_token(&token))
     .execute(transaction.as_mut())
     .await
     .map_err(|error| database_error(error, "Session store is unavailable"))?;
@@ -274,14 +269,7 @@ impl SessionService {
         require_current_verifier(&mut transaction, user_id, proved_verifier).await?;
         // After the password, so that nobody else learns it. Locking waits for the row that is held here.
         require_unlocked_account(&mut transaction, user_id).await?;
-        store_session(
-            transaction,
-            user_id,
-            request,
-            Some(OffsetDateTime::now_utc()),
-            logged_as,
-        )
-        .await
+        store_session(transaction, user_id, request, logged_as).await
     }
 
     async fn begin(&self) -> Result<Transaction<'_, Postgres>, AppError> {
@@ -292,7 +280,6 @@ impl SessionService {
     }
 
     pub async fn verify_token(&self, token: &str) -> Result<Option<VerifiedSession>, AppError> {
-        let hashed_id = hash_token(token);
         let session = sqlx::query_as::<_, DbSessionRecord>(
             r#"
 			SELECT
@@ -308,15 +295,14 @@ impl SessionService {
 				browser_name,
 				browser_version,
 				os_name,
-				os_version,
-				password_proved_at
+				os_version
 			FROM session
 			WHERE expires_at > NOW()
-				AND (id = $1 OR (replaced_id = $1 AND replaced_id_expires_at > NOW()))
+				AND (token_hash = $1 OR (replaced_token_hash = $1 AND replaced_token_expires_at > NOW()))
 			LIMIT 1
 			"#,
         )
-        .bind(hashed_id)
+        .bind(hash_token(token))
         .fetch_optional(&self.pool)
         .await
         .map_err(|error| database_error(error, "Session store is unavailable"))?;
@@ -328,35 +314,63 @@ impl SessionService {
             expires_at: row.expires_at,
             platform: normalize_session_platform(row.platform.as_deref()),
             client_id: normalized_session_client_id(row.client_id),
-            password_proved_at: row.password_proved_at,
         }))
     }
 
-    /// Replaces the token of this one Session. Other tabs of the browser keep theirs. The presented
+    /// Replaces the token of this one Session, which keeps its ID. Other tabs of the browser keep theirs. The presented
     /// token stays valid for a minute, so whoever did not get the reply asks again. Asking again does
-    /// not start another minute.
+    /// not start another minute, and until it is over the new token renews nothing.
     pub async fn refresh_session(
         &self,
         current_session: &VerifiedSession,
     ) -> Result<RefreshSessionResponse, AppError> {
+        let failed = |error| database_error(error, "Session store is unavailable");
         let token = generate_opaque_session_token();
-        let session_id = hash_token(&token);
+        let presented = hash_token(&current_session.token);
+        let session_id = current_session.session_id.clone();
         let issued_at = OffsetDateTime::now_utc();
         let expires_at = issued_at + session_duration_for_platform(&current_session.platform);
         let renewed = query(
-            "UPDATE session SET id = $1, expires_at = $2, created_at = $3, last_active_at = $3, replaced_id = $4, replaced_id_expires_at = CASE WHEN replaced_id = $4 THEN replaced_id_expires_at ELSE $5 END WHERE id = $6 AND expires_at > NOW()",
+            r#"
+			UPDATE session SET
+				token_hash = $1,
+				expires_at = $2,
+				created_at = $3,
+				last_active_at = $3,
+				replaced_token_hash = $4,
+				replaced_token_expires_at = CASE WHEN replaced_token_hash = $4 THEN replaced_token_expires_at ELSE $5 END
+			WHERE id = $6 AND expires_at > NOW()
+				AND CASE
+					WHEN replaced_token_expires_at > NOW() THEN replaced_token_hash = $4
+					ELSE token_hash = $4
+				END
+			"#,
         )
-        .bind(&session_id)
+        .bind(hash_token(&token))
         .bind(expires_at)
         .bind(issued_at)
-        .bind(hash_token(&current_session.token))
+        .bind(&presented)
         .bind(issued_at + REPLACED_TOKEN_LIFETIME)
-        .bind(&current_session.session_id)
+        .bind(&session_id)
         .execute(&self.pool)
         .await
-        .map_err(|error| database_error(error, "Session store is unavailable"))?;
+        .map_err(failed)?;
         if renewed.rows_affected() == 0 {
-            return Err(AppError::unauthorized("Session expired"));
+            let renewed_until: Option<OffsetDateTime> = query_scalar(
+                "SELECT replaced_token_expires_at FROM session WHERE id = $1 AND token_hash = $2 AND expires_at > NOW()",
+            )
+            .bind(&session_id)
+            .bind(&presented)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(failed)?
+            .flatten();
+            return Err(match renewed_until {
+                Some(until) => {
+                    rate_limited_error((until - issued_at).try_into().unwrap_or_default())
+                }
+                None => AppError::unauthorized("Session expired"),
+            });
         }
 
         Ok(RefreshSessionResponse {
@@ -366,15 +380,12 @@ impl SessionService {
         })
     }
 
-    /// Also finds the Session when it was renewed since the caller looked.
     pub async fn delete_session(&self, session_id: &str) -> Result<Vec<String>, AppError> {
-        query_scalar::<_, String>(
-            "DELETE FROM session WHERE id = $1 OR replaced_id = $1 RETURNING id",
-        )
-        .bind(session_id)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|error| database_error(error, "Session store is unavailable"))
+        query_scalar::<_, String>("DELETE FROM session WHERE id = $1 RETURNING id")
+            .bind(session_id)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|error| database_error(error, "Session store is unavailable"))
     }
 
     pub async fn list_devices(
@@ -437,7 +448,7 @@ impl SessionService {
 				os_name,
 				os_version
 			FROM session
-			WHERE (id = $1 OR replaced_id = $1) AND user_id = $2
+			WHERE id = $1 AND user_id = $2
 			LIMIT 1
 			"#,
         )

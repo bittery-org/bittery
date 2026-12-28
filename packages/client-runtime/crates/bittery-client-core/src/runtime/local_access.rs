@@ -177,11 +177,13 @@ impl Runtime {
         let quick_unlock = quick_unlock.await?.ok_or_else(sign_in_required)?;
         let http = self.account_http(&metadata)?;
         let email = bittery_crypto_core::normalize_email(&metadata.email);
+        let session = self.stored_session(account_id, incarnation).await?;
         let input = AuthenticationInput {
             email: &email,
             master_password,
             secret_key: &quick_unlock.secret_key,
             pinned_kdf_profile: Some(&metadata.pinned_kdf_profile),
+            session: session.as_ref().map(|session| &*session.token),
         };
         let timer = &*self.device_timer;
         let signed_in = authenticate(&http, input, cancellation.clone());

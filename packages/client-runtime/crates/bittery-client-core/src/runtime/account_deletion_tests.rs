@@ -80,10 +80,8 @@ async fn a_deletion_proves_the_password_and_leaves_nothing_on_the_device() {
         .await;
 
     assert_eq!(answer.unwrap(), deleted());
-    assert_eq!(
-        server.sent("DELETE users/me").last().unwrap(),
-        &json!({ "confirmEmail": EMAIL })
-    );
+    let sent = server.sent("DELETE users/me");
+    assert_eq!(sent.last().unwrap()["confirmEmail"], EMAIL);
     assert!(!device.holds(&account_id));
 }
 
@@ -231,6 +229,27 @@ async fn a_deletion_that_never_arrived_is_not_sent_again_by_an_unlock() {
     assert_eq!(server.user().name, "Alice");
     let again = device.delete(&account_id, PASSWORD, EMAIL).await;
     assert_eq!(again.unwrap(), deleted());
+}
+
+/// Somebody has changed the password elsewhere. What became of the deletion is another question.
+#[tokio::test]
+async fn a_refused_password_opens_nothing_while_a_deletion_is_unanswered() {
+    let (server, device, account_id) = open_account().await;
+    server.next_submission(Fate::NeverArrivedThenOffline);
+    let unknown = device.delete(&account_id, PASSWORD, EMAIL).await;
+    assert_eq!(unknown.unwrap_err().code, RuntimeErrorCode::OutcomeUnknown);
+    device.lock(&account_id).await;
+    {
+        let mut state = server.state.lock().unwrap();
+        state.offline = false;
+        state.users.get_mut(EMAIL).unwrap().srp_verifier = "12".into();
+        state.silent = Some("users/me");
+    }
+    assert_eq!(
+        device.unlock(&account_id, PASSWORD).await,
+        Some(RuntimeErrorCode::CredentialsRejected)
+    );
+    assert_eq!(device.access(), [AccountAccessState::Locked]);
 }
 
 #[tokio::test]

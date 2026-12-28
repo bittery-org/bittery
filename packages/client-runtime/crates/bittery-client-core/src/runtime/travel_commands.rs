@@ -86,6 +86,8 @@ impl Runtime {
                 master_password: &master_password,
                 secret_key: &quick.secret_key,
                 pinned_kdf_profile: Some(&flow.metadata.pinned_kdf_profile),
+                // The request that turns it off names the Session.
+                session: None,
             },
             cancellation.clone(),
         )

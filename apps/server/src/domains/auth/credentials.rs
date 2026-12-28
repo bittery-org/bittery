@@ -1,5 +1,5 @@
 use super::{
-    email::deliver_email_changed_notice,
+    email::{deliver_email_changed_notice, deliver_new_credential_notice, NewCredential},
     enforce_window_limit, hash_normalized_email, recovery_key_proof_hash, require_current_kdf,
     validate_hex_string, validate_own_keys, validate_resource_id, validated_name,
     verification_code::{
@@ -10,13 +10,12 @@ use super::{
 use bittery_crypto_core::normalize_email;
 use serde_json::{json, Value};
 use sqlx::{query, query_as, query_scalar, PgPool, Postgres, Transaction};
-use time::{Duration, OffsetDateTime};
 
 use crate::{
     db::events::{begin_sync_event_transaction, insert_audit_event},
     domains::{
         sessions::{
-            control::{end_sessions, require_session},
+            control::{end_sessions, require_current_verifier, require_session},
             service::VerifiedSession,
         },
         vaults::{
@@ -37,19 +36,6 @@ use crate::{
     AppState,
 };
 
-/// How old the last sign-in of a Session may be for a credential change.
-const RECENT_SIGN_IN: Duration = Duration::minutes(10);
-
-/// Renewing a Session is no sign-in.
-pub(super) fn require_recent_sign_in(
-    password_proved_at: Option<OffsetDateTime>,
-) -> Result<(), AppError> {
-    match password_proved_at {
-        Some(at) if OffsetDateTime::now_utc() - at <= RECENT_SIGN_IN => Ok(()),
-        _ => Err(AppError::recent_sign_in_required()),
-    }
-}
-
 /// Sends a code to the new address and answers whether the change needs one.
 ///
 /// Whether another Account uses the address stays unknown: that Account's address gets no code, but the
@@ -60,7 +46,6 @@ pub(crate) async fn request_email_change_code(
     new_email: &str,
     language: Language,
 ) -> Result<bool, AppError> {
-    require_recent_sign_in(session.password_proved_at)?;
     if !app_state.config.sends_mail() {
         return Ok(false);
     }
@@ -99,10 +84,10 @@ pub(crate) async fn request_email_change_code(
 pub(crate) async fn update_email(
     app_state: &AppState,
     session: &VerifiedSession,
+    proved_verifier: &str,
     input: UpdateEmailInput,
     language: Language,
 ) -> Result<(), AppError> {
-    require_recent_sign_in(session.password_proved_at)?;
     enforce_account_mutation_limit(app_state, session, SCOPE_UPDATE_EMAIL_USER).await?;
     validate_credentials(&input.credentials)?;
     let new_email = validated_email(&input.new_email)?;
@@ -116,6 +101,7 @@ pub(crate) async fn update_email(
     let old_email = update_user_email_data(
         app_state,
         session,
+        proved_verifier,
         &new_email,
         verification_id.as_deref(),
         &input,
@@ -175,24 +161,30 @@ async fn check_email_change_code(
     }
 }
 
+/// `proved_verifier` is what the proof of this request fits, here and below. A Session alone changes nothing of this.
 pub(crate) async fn change_password(
     app_state: &AppState,
     session: &VerifiedSession,
+    proved_verifier: &str,
     input: CredentialsInput,
+    language: Language,
 ) -> Result<(), AppError> {
-    require_recent_sign_in(session.password_proved_at)?;
     enforce_account_mutation_limit(app_state, session, SCOPE_CHANGE_PASSWORD_USER).await?;
     validate_credentials(&input)?;
 
-    let mut transaction = begin_credential_change(&app_state.db_pool, session).await?;
+    let mut transaction = begin_proved_change(&app_state.db_pool, session, proved_verifier).await?;
     replace_credentials(&mut transaction, session, &input, None).await?;
-    query("UPDATE \"user\" SET password_changed_at = now() WHERE id = $1")
-        .bind(&session.user_id)
-        .execute(transaction.as_mut())
-        .await
-        .map_err(|error| database_error(error, "Failed to date the password"))?;
+    let email: String = query_scalar(
+        "UPDATE \"user\" SET password_changed_at = now() WHERE id = $1 RETURNING email",
+    )
+    .bind(&session.user_id)
+    .fetch_one(transaction.as_mut())
+    .await
+    .map_err(|error| database_error(error, "Failed to date the password"))?;
     log_change(&mut transaction, session, "password_changed", None).await?;
     commit_change(transaction).await?;
+    let new = NewCredential::MasterPassword;
+    deliver_new_credential_notice(&app_state.config, &email, new, language);
     app_state.notify_sessions_ended(&session.user_id);
     Ok(())
 }
@@ -200,25 +192,33 @@ pub(crate) async fn change_password(
 pub(crate) async fn regenerate_secret_key(
     app_state: &AppState,
     session: &VerifiedSession,
+    proved_verifier: &str,
     secret_key_hint: &str,
     input: CredentialsInput,
+    language: Language,
 ) -> Result<(), AppError> {
-    require_recent_sign_in(session.password_proved_at)?;
     enforce_account_mutation_limit(app_state, session, SCOPE_REGENERATE_SECRET_KEY_USER).await?;
     validate_own_keys(&[], &[secret_key_hint])?;
     validate_credentials(&input)?;
 
-    let mut transaction = begin_credential_change(&app_state.db_pool, session).await?;
+    let mut transaction = begin_proved_change(&app_state.db_pool, session, proved_verifier).await?;
     let kept = Some(session.session_id.as_str());
     replace_credentials(&mut transaction, session, &input, kept).await?;
-    query("UPDATE \"user\" SET secret_key_hint = $1 WHERE id = $2")
-        .bind(secret_key_hint)
-        .bind(&session.user_id)
-        .execute(transaction.as_mut())
-        .await
-        .map_err(|error| database_error(error, "Failed to update the Secret Key hint"))?;
+    let email: String =
+        query_scalar("UPDATE \"user\" SET secret_key_hint = $1 WHERE id = $2 RETURNING email")
+            .bind(secret_key_hint)
+            .bind(&session.user_id)
+            .fetch_one(transaction.as_mut())
+            .await
+            .map_err(|error| database_error(error, "Failed to update the Secret Key hint"))?;
     log_change(&mut transaction, session, "secret_key_regenerated", None).await?;
     commit_change(transaction).await?;
+    deliver_new_credential_notice(
+        &app_state.config,
+        &email,
+        NewCredential::SecretKey,
+        language,
+    );
     app_state.notify_sessions_ended(&session.user_id);
     Ok(())
 }
@@ -226,11 +226,19 @@ pub(crate) async fn regenerate_secret_key(
 pub(crate) async fn store_recovery_key(
     app_state: &AppState,
     session: &VerifiedSession,
+    proved_verifier: &str,
     input: StoreRecoveryKeyInput,
+    language: Language,
 ) -> Result<(), AppError> {
-    require_recent_sign_in(session.password_proved_at)?;
     validate_own_keys(&[&input.encrypted_master_key], &[&input.recovery_key_hint])?;
-    store_recovery_key_data(&app_state.db_pool, session, &input).await?;
+    let pool = &app_state.db_pool;
+    let email = store_recovery_key_data(pool, session, proved_verifier, &input).await?;
+    deliver_new_credential_notice(
+        &app_state.config,
+        &email,
+        NewCredential::RecoveryKey,
+        language,
+    );
     Ok(())
 }
 
@@ -312,6 +320,17 @@ async fn begin_credential_change<'pool>(
     Ok(transaction)
 }
 
+/// The same for a change that needs the master password. The proof has to fit until the change takes effect.
+async fn begin_proved_change<'pool>(
+    pool: &'pool PgPool,
+    session: &VerifiedSession,
+    proved_verifier: &str,
+) -> Result<Transaction<'pool, Postgres>, AppError> {
+    let mut transaction = begin_credential_change(pool, session).await?;
+    require_current_verifier(&mut transaction, &session.user_id, proved_verifier).await?;
+    Ok(transaction)
+}
+
 /// In the transaction of the change, so there is never one without the other.
 async fn log_change(
     transaction: &mut Transaction<'_, Postgres>,
@@ -370,11 +389,12 @@ async fn commit_change(transaction: Transaction<'_, Postgres>) -> Result<(), App
 async fn update_user_email_data(
     app_state: &AppState,
     session: &VerifiedSession,
+    proved_verifier: &str,
     new_email: &str,
     verification_id: Option<&str>,
     input: &UpdateEmailInput,
 ) -> Result<String, AppError> {
-    let mut transaction = begin_credential_change(&app_state.db_pool, session).await?;
+    let mut transaction = begin_proved_change(&app_state.db_pool, session, proved_verifier).await?;
     if let Some(verification_id) = verification_id {
         let is_used_now = verification_codes(app_state)
             .consume(&mut *transaction, verification_id)
@@ -412,24 +432,26 @@ async fn update_user_email_data(
     Ok(old_email)
 }
 
+/// Answers the address of the User.
 async fn store_recovery_key_data(
     pool: &PgPool,
     session: &VerifiedSession,
+    proved_verifier: &str,
     input: &StoreRecoveryKeyInput,
-) -> Result<(), AppError> {
-    let mut transaction = begin_credential_change(pool, session).await?;
+) -> Result<String, AppError> {
+    let mut transaction = begin_proved_change(pool, session, proved_verifier).await?;
     let had_recovery_key: bool =
         query_scalar("SELECT encrypted_master_key IS NOT NULL FROM \"user\" WHERE id = $1")
             .bind(&session.user_id)
             .fetch_one(&mut *transaction)
             .await
             .map_err(|error| database_error(error, "Failed to load user"))?;
-    query("UPDATE \"user\" SET encrypted_master_key = $1, recovery_key_hint = $2, recovery_key_proof_hash = $3, recovery_key_created_at = now(), kit_checked_at = NULL WHERE id = $4")
+    let email = query_scalar("UPDATE \"user\" SET encrypted_master_key = $1, recovery_key_hint = $2, recovery_key_proof_hash = $3, recovery_key_created_at = now(), kit_checked_at = NULL WHERE id = $4 RETURNING email")
         .bind(&input.encrypted_master_key)
         .bind(&input.recovery_key_hint)
         .bind(recovery_key_proof_hash(&input.recovery_key_proof)?)
         .bind(&session.user_id)
-        .execute(transaction.as_mut())
+        .fetch_one(transaction.as_mut())
         .await
         .map_err(|error| database_error(error, "Failed to store recovery key"))?;
     let action = if had_recovery_key {
@@ -438,10 +460,8 @@ async fn store_recovery_key_data(
         "recovery_key_setup"
     };
     log_change(&mut transaction, session, action, None).await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| database_error(error, "Failed to commit recovery key"))
+    commit_change(transaction).await?;
+    Ok(email)
 }
 
 /// Stores the User's Vault keys as the new master unlock key wraps them, and refuses the change if one

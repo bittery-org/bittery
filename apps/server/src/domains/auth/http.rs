@@ -108,8 +108,18 @@ request_dto!(ResetPasswordRequest {
     encrypted_vault_keys: Vec<EncryptedVaultKeyRequest>,
     kdf_params: KdfParamsRequest,
 });
-request_dto!(EmailChangeCodeRequest { new_email: String });
+request_dto!(PasswordProofRequest {
+    /// Of `startLogin`. It proves the master password once, here or in `finishLogin`.
+    attempt_id: String,
+    client_public_key: String,
+    client_proof: String,
+});
+request_dto!(EmailChangeCodeRequest {
+    proof: PasswordProofRequest,
+    new_email: String,
+});
 request_dto!(EmailChangeRequest {
+    proof: PasswordProofRequest,
     new_email: String,
     /// From the mail to the new address. A Server that sends no mail asks for none.
     code: Option<String>,
@@ -121,6 +131,7 @@ request_dto!(EmailChangeRequest {
     kdf_params: KdfParamsRequest,
 });
 request_dto!(PasswordChangeRequest {
+    proof: PasswordProofRequest,
     srp_salt: String,
     srp_verifier: String,
     encrypted_private_key: String,
@@ -129,6 +140,7 @@ request_dto!(PasswordChangeRequest {
     kdf_params: KdfParamsRequest,
 });
 request_dto!(SecretKeyRotationRequest {
+    proof: PasswordProofRequest,
     secret_key_hint: String,
     srp_salt: String,
     srp_verifier: String,
@@ -138,6 +150,7 @@ request_dto!(SecretKeyRotationRequest {
     kdf_params: KdfParamsRequest,
 });
 request_dto!(RecoveryKeyRequest {
+    proof: PasswordProofRequest,
     encrypted_master_key: String,
     recovery_key_hint: String,
     recovery_key_proof: String,
@@ -148,6 +161,8 @@ request_dto!(ChangeNameRequest {
 });
 request_dto!(DeleteAccountRequest {
     confirm_email: String,
+    /// Can be left out to hear again what became of an earlier request.
+    proof: Option<PasswordProofRequest>,
 });
 request_dto!(RenameSessionRequest {
     device_name: String,
@@ -201,6 +216,28 @@ impl From<KdfParamsRequest> for KdfProfile {
             parallelism: value.parallelism,
         }
     }
+}
+
+impl From<PasswordProofRequest> for auth::FinishLoginInput {
+    fn from(value: PasswordProofRequest) -> Self {
+        Self {
+            attempt_id: value.attempt_id,
+            client_public_key: value.client_public_key,
+            client_proof: value.client_proof,
+        }
+    }
+}
+
+/// Whoever has this Session has to know the master password as well. Answers the verifier that the proof fits.
+async fn require_password(
+    state: &AppState,
+    request: &AuthenticatedRequest,
+    proof: PasswordProofRequest,
+) -> Result<String, ApiError> {
+    let user_id = &request.session.user_id;
+    let proof = proof.into();
+    let proved = auth::verify_login_proof_for_user(state, &request.metadata, user_id, &proof);
+    Ok(proved.await?)
 }
 
 fn encrypted_vault_keys(
@@ -475,6 +512,7 @@ async fn request_email_change_code(
     request: AuthenticatedRequest,
     ApiJson(input): ApiJson<EmailChangeCodeRequest>,
 ) -> Result<Json<EmailChangeCodeResponse>, ApiError> {
+    require_password(&state, &request, input.proof).await?;
     let code_required = auth::request_email_change_code(
         &state,
         &request.session,
@@ -491,9 +529,11 @@ async fn update_email(
     request: AuthenticatedRequest,
     ApiJson(input): ApiJson<EmailChangeRequest>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
+    let proved_verifier = require_password(&state, &request, input.proof).await?;
     auth::update_email(
         &state,
         &request.session,
+        &proved_verifier,
         auth::UpdateEmailInput {
             new_email: input.new_email,
             code: input.code,
@@ -518,9 +558,11 @@ async fn change_password(
     request: AuthenticatedRequest,
     ApiJson(input): ApiJson<PasswordChangeRequest>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
+    let proved_verifier = require_password(&state, &request, input.proof).await?;
     auth::change_password(
         &state,
         &request.session,
+        &proved_verifier,
         auth::CredentialsInput {
             srp_salt: input.srp_salt,
             srp_verifier: input.srp_verifier,
@@ -528,6 +570,7 @@ async fn change_password(
             encrypted_vault_keys: encrypted_vault_keys(input.encrypted_vault_keys),
             kdf_params: input.kdf_params.into(),
         },
+        request.metadata.language,
     )
     .await?;
     Ok(Json(SuccessResponse { success: true }))
@@ -539,9 +582,11 @@ async fn regenerate_secret_key(
     request: AuthenticatedRequest,
     ApiJson(input): ApiJson<SecretKeyRotationRequest>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
+    let proved_verifier = require_password(&state, &request, input.proof).await?;
     auth::regenerate_secret_key(
         &state,
         &request.session,
+        &proved_verifier,
         &input.secret_key_hint,
         auth::CredentialsInput {
             srp_salt: input.srp_salt,
@@ -550,6 +595,7 @@ async fn regenerate_secret_key(
             encrypted_vault_keys: encrypted_vault_keys(input.encrypted_vault_keys),
             kdf_params: input.kdf_params.into(),
         },
+        request.metadata.language,
     )
     .await?;
     Ok(Json(SuccessResponse { success: true }))
@@ -561,14 +607,17 @@ async fn store_recovery_key(
     request: AuthenticatedRequest,
     ApiJson(input): ApiJson<RecoveryKeyRequest>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
+    let proved_verifier = require_password(&state, &request, input.proof).await?;
     auth::store_recovery_key(
         &state,
         &request.session,
+        &proved_verifier,
         auth::StoreRecoveryKeyInput {
             encrypted_master_key: input.encrypted_master_key,
             recovery_key_hint: input.recovery_key_hint,
             recovery_key_proof: input.recovery_key_proof,
         },
+        request.metadata.language,
     )
     .await?;
     Ok(Json(SuccessResponse { success: true }))
@@ -587,9 +636,10 @@ async fn delete_account(
         .unwrap_or_default();
     let answer = auth::delete_server_account(
         &state,
-        request.metadata.auth_token.as_deref(),
+        &request.metadata,
         request_id,
         &input.confirm_email,
+        input.proof.map(Into::into),
     )
     .await?;
     let mut response = match answer.outcome {

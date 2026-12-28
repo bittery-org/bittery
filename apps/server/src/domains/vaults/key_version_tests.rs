@@ -167,7 +167,8 @@ impl Write {
             headers.insert("if-match", HeaderValue::from_static("\"1\""));
         }
         let (method, path, body) = self.request(key_version, grant);
-        app.api_json(method, &path, Some(body), headers).await
+        app.api_json_proved(method, &path, Some(body), headers)
+            .await
     }
 }
 

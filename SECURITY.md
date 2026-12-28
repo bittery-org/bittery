@@ -222,7 +222,8 @@ The client bounds come from `packages/crypto/kdf-policy.json`, which the crypto 
 - **Session token**: 256 random bits without any content. The server stores the SHA-256 hash and looks it up on every request, so a copy of the database holds no usable token
 - **Session duration**: 24 hours on the web and 30 days in the apps for desktop and phones. An app that is in use renews its session when half of that is over
 - **Device tracking**: Each session records platform, browser, system, device name and IP address. You see your devices in the settings
-- **Revocation**: You can sign out each of your other devices. A new master password or email address ends every session, and a new Secret Key every other one
+- **Revocation**: You can sign out each of your other devices, however often they have renewed their sessions. A new master password or email address ends every session, and a new Secret Key every other one
+- **A session alone changes no credentials.** Whoever sets a new master password, email address, Secret Key or Recovery Key, or deletes the account, proves the current master password in the same request. You get an email about each new one, if the server sends any
 
 ### Signing Out a Device
 
@@ -277,7 +278,7 @@ Only refused sign-ins count, so nobody runs into a limit by signing in. The numb
 - **One address**: 20 refused sign-ins in 15 minutes, for all emails together, and 200 that are only started
 - **One email from everywhere**: 100 refused sign-ins in an hour
 
-The last number is high on purpose. Everybody who knows your email address can use it up, and until the hour is over the server refuses you too. A device that is signed in already is not affected. Guessing gains nothing from it, because every try needs the Secret Key as well.
+The last number is high on purpose. Everybody who knows your email address can use it up, and until the hour is over the server refuses a new device of yours too. A device that is still signed in is not affected: it shows its session when you unlock it, and then only the first two numbers count. A browser has a session only as long as its tab is open. Guessing gains nothing from all this, because every try needs the Secret Key as well.
 
 A sign-in counts as refused before the server looks at it, and is taken back if it was right. So many tries at the same moment are no more than one after the other. An IPv6 address counts together with all others of its /64 network. The server stores the email address as a SHA-256 hash for this, and the IP address as it is. It deletes both two days after the last try.
 

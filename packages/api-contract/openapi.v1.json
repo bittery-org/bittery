@@ -6835,6 +6835,17 @@
         "properties": {
           "confirmEmail": {
             "type": "string"
+          },
+          "proof": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PasswordProofRequest",
+                "description": "Can be left out to hear again what became of an earlier request."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -6897,11 +6908,15 @@
       "EmailChangeCodeRequest": {
         "type": "object",
         "required": [
+          "proof",
           "newEmail"
         ],
         "properties": {
           "newEmail": {
             "type": "string"
+          },
+          "proof": {
+            "$ref": "#/components/schemas/PasswordProofRequest"
           }
         },
         "additionalProperties": false
@@ -6921,6 +6936,7 @@
       "EmailChangeRequest": {
         "type": "object",
         "required": [
+          "proof",
           "newEmail",
           "srpSalt",
           "srpVerifier",
@@ -6951,6 +6967,9 @@
           },
           "newEmail": {
             "type": "string"
+          },
+          "proof": {
+            "$ref": "#/components/schemas/PasswordProofRequest"
           },
           "srpSalt": {
             "type": "string"
@@ -7096,7 +7115,6 @@
           "OPERATION_OUTCOME_NOT_FOUND",
           "VAULT_KEY_SUPERSEDED",
           "ALREADY_VAULT_MEMBER",
-          "RECENT_SIGN_IN_REQUIRED",
           "ACCOUNT_LOCKED"
         ]
       },
@@ -8350,6 +8368,7 @@
       "PasswordChangeRequest": {
         "type": "object",
         "required": [
+          "proof",
           "srpSalt",
           "srpVerifier",
           "encryptedPrivateKey",
@@ -8370,10 +8389,34 @@
           "kdfParams": {
             "$ref": "#/components/schemas/KdfParamsRequest"
           },
+          "proof": {
+            "$ref": "#/components/schemas/PasswordProofRequest"
+          },
           "srpSalt": {
             "type": "string"
           },
           "srpVerifier": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PasswordProofRequest": {
+        "type": "object",
+        "required": [
+          "attemptId",
+          "clientPublicKey",
+          "clientProof"
+        ],
+        "properties": {
+          "attemptId": {
+            "type": "string",
+            "description": "Of `startLogin`. It proves the master password once, here or in `finishLogin`."
+          },
+          "clientProof": {
+            "type": "string"
+          },
+          "clientPublicKey": {
             "type": "string"
           }
         },
@@ -8596,6 +8639,7 @@
       "RecoveryKeyRequest": {
         "type": "object",
         "required": [
+          "proof",
           "encryptedMasterKey",
           "recoveryKeyHint",
           "recoveryKeyProof"
@@ -8603,6 +8647,9 @@
         "properties": {
           "encryptedMasterKey": {
             "type": "string"
+          },
+          "proof": {
+            "$ref": "#/components/schemas/PasswordProofRequest"
           },
           "recoveryKeyHint": {
             "type": "string"
@@ -8868,6 +8915,7 @@
       "SecretKeyRotationRequest": {
         "type": "object",
         "required": [
+          "proof",
           "secretKeyHint",
           "srpSalt",
           "srpVerifier",
@@ -8888,6 +8936,9 @@
           },
           "kdfParams": {
             "$ref": "#/components/schemas/KdfParamsRequest"
+          },
+          "proof": {
+            "$ref": "#/components/schemas/PasswordProofRequest"
           },
           "secretKeyHint": {
             "type": "string"

@@ -4,6 +4,7 @@ use serde_json::json;
 use sqlx::query;
 
 use crate::{
+    db::events::hash_token,
     domains::sessions::service::VerifiedSession,
     jobs::sql::cleanup_expired_sessions,
     test_support::{
@@ -94,6 +95,84 @@ async fn a_device_that_somebody_signed_out_hears_it_until_its_session_would_have
     .await;
 }
 
+async fn renew(app: &ApiTestApp, token: &str) -> (StatusCode, String) {
+    let headers = authenticated_json_headers(token);
+    let path = "/api/v1/sessions/current/refresh";
+    let answer = app.api_json(Method::POST, path, None, headers).await;
+    answer.assert_contract_status();
+    let token = answer.body["token"].as_str().unwrap_or_default();
+    (answer.status, token.to_owned())
+}
+
+/// So that a Session can be renewed again.
+async fn a_minute_passes(app: &ApiTestApp) {
+    query("UPDATE session SET replaced_token_expires_at = now()")
+        .execute(&app.pool)
+        .await
+        .unwrap();
+}
+
+/// Whoever has a lost device may renew its Session as often as they like.
+#[tokio::test]
+async fn a_device_is_signed_out_however_often_it_has_renewed_its_session() {
+    with_api_test_app("signed_out_renewed", |app| async move {
+        seed(&app).await;
+        let here = app.issue_session("alice").await;
+        let lost = app.issue_session("alice").await;
+        let devices = async || {
+            let headers = authenticated_json_headers(&here.token);
+            let path = "/api/v1/sessions";
+            let answer = app.api_json(Method::GET, path, None, headers).await;
+            let devices = answer.body["items"].as_array().unwrap().clone();
+            let other = devices.iter().find(|it| it["isCurrentSession"] == false);
+            other.unwrap()["id"].as_str().unwrap().to_owned()
+        };
+        let listed = devices().await;
+        let mut token = lost.token.clone();
+        for _ in 0..3 {
+            let (status, next) = renew(&app, &token).await;
+            assert_eq!(status, StatusCode::OK);
+            token = next;
+            a_minute_passes(&app).await;
+        }
+        assert_eq!(devices().await, listed);
+        assert_ne!(listed, hash_token(&token));
+        assert_ne!(listed, hash_token(&lost.token));
+
+        delete(&app, &here, &format!("sessions/{listed}")).await;
+
+        assert_eq!(hears(&app, &token).await, "DEVICE_SIGNED_OUT");
+        let headers = authenticated_json_headers(&here.token);
+        for unknown in [&*listed, "somebody_elses_session"] {
+            let path = format!("/api/v1/sessions/{unknown}");
+            let nothing = app.api_json(Method::DELETE, &path, None, headers.clone());
+            assert_eq!(nothing.await.status, StatusCode::NOT_FOUND, "{unknown}");
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_session_is_not_renewed_twice_within_a_minute() {
+    with_api_test_app("session_renewed_twice", |app| async move {
+        seed(&app).await;
+        let first = app.issue_session("alice").await.token;
+        let (_, lost_reply) = renew(&app, &first).await;
+        let too_soon = StatusCode::TOO_MANY_REQUESTS;
+        assert_eq!(renew(&app, &lost_reply).await.0, too_soon);
+
+        // Whoever did not get the reply has only the replaced token, and asks again with that one.
+        let (status, second) = renew(&app, &first).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(renew(&app, &second).await.0, too_soon);
+
+        a_minute_passes(&app).await;
+        assert_eq!(renew(&app, &second).await.0, StatusCode::OK);
+        assert_eq!(renew(&app, &first).await.0, StatusCode::UNAUTHORIZED);
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn a_removal_from_the_team_is_said_and_leaving_is_not() {
     with_api_test_app("signed_out_team", |app| async move {
@@ -127,7 +206,7 @@ async fn every_device_hears_that_the_account_was_deleted() {
         headers.insert("idempotency-key", request.parse().unwrap());
         let confirmed = Some(json!({ "confirmEmail": "dora@example.com" }));
         let answer = app
-            .api_json(Method::DELETE, "/api/v1/users/me", confirmed, headers)
+            .api_json_proved(Method::DELETE, "/api/v1/users/me", confirmed, headers)
             .await;
         assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
 
@@ -135,7 +214,7 @@ async fn every_device_hears_that_the_account_was_deleted() {
             assert_eq!(hears(&app, token).await, "ACCOUNT_DELETED");
         }
         let bobs = authenticated_json_headers(&bob.token);
-        let bobs = app.api_json(Method::GET, "/api/v1/sync/changes", None, bobs);
+        let bobs = app.api_json_proved(Method::GET, "/api/v1/sync/changes", None, bobs);
         assert_eq!(bobs.await.status, StatusCode::OK);
         let kept: Vec<String> =
             sqlx::query_scalar("SELECT row_to_json(ended_session)::text FROM ended_session")

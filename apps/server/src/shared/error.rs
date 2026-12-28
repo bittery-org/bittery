@@ -87,13 +87,6 @@ impl AppError {
         )
     }
 
-    pub(crate) fn recent_sign_in_required() -> Self {
-        Self::new(
-            ErrorCode::RecentSignInRequired,
-            "Sign in again before you change how your account is opened.".to_owned(),
-        )
-    }
-
     pub(crate) fn too_many_requests(
         message: impl Into<String>,
         again_in: Option<Duration>,
