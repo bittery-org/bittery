@@ -88,7 +88,9 @@ An interrupted or failed portable restore stays staged and prevents service unti
 If an ordinary recovery cannot finish, keep that installation offline and restore an older good
 file into a separate empty volume or Desktop profile. Never discard a staged move.
 Only an unfinished export can be redirected with `move --to DIR`, after ruling out an earlier
-transfer. Success removes the pending file. If the handoff is then lost before import, it
+transfer. Keep the original file until a successful import. Use a complete original in
+preference to a retry, even if the source never displayed a success message.
+Success removes the pending file. If the handoff is then lost before import, it
 cannot be reissued. Keep the source off and recover from an ordinary backup with a new identity.
 Changes since that backup may be lost.
 Only explicit move mode accepts this handoff. Its recipient must keep the old Server off and transfer

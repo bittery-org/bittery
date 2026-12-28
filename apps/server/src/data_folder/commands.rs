@@ -56,9 +56,9 @@ pub async fn run(arguments: &[String]) -> Result<(), Failure> {
             }
             let folder = own_folder()?;
             let warning = if replacement.is_some() {
-                "Only redirect an unfinished export if no other Server received it. Destroy any earlier copy. Never restore twice."
+                "Only redirect an unfinished export if no other Server received it. Keep the original until the new Server is verified. Use a complete original if available. Never restore twice."
             } else {
-                "Sync every Device and resolve pending changes first. This permanently stops the old Server. Transfer to ONE new computer only."
+                "Sync every Device and resolve pending changes. Keep a fresh ordinary backup on a different drive. This permanently stops the old Server. Transfer to ONE new computer only."
             };
             confirm(options.contains(&"--yes"), warning)?;
             let key = read_key(options.contains(&"--key-stdin"))?;
@@ -115,9 +115,17 @@ async fn address() -> Result<(), Failure> {
 /// A restore replaces the door and TLS key together under the work lock.
 /// Release it between attempts so a concurrent first start can create both.
 async fn config_of_a_start(folder: &DataFolder) -> Result<Config, Failure> {
-    for _ in 0..300 {
+    for attempt in 0..300 {
+        if attempt != 0 {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
         if folder.path().try_exists()? {
-            let _alone = folder.work_alone_async().await?;
+            let lock = std::fs::File::create(folder.work_lock())?;
+            match lock.try_lock() {
+                Ok(()) => {}
+                Err(std::fs::TryLockError::WouldBlock) => continue,
+                Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
+            }
             if folder.restore().try_exists()? {
                 return Err("Finish the pending restore before showing the address.".into());
             }
@@ -135,7 +143,6 @@ async fn config_of_a_start(folder: &DataFolder) -> Result<Config, Failure> {
                 }
             }
         }
-        tokio::time::sleep(Duration::from_millis(200)).await;
     }
     Err("The Server address is not ready. Check the Server log.".into())
 }
@@ -292,4 +299,14 @@ async fn restore(folder: &DataFolder, file: &Path, options: &[&str]) -> Result<(
         "The backup is restored. Review people removed since the backup before opening access."
     );
     Ok(())
+}
+
+#[cfg(test)]
+#[tokio::test(start_paused = true)]
+async fn pairing_stops_waiting_for_a_busy_backup_drive() {
+    let folder = super::tests::TestFolder::ready();
+    let busy = folder.work_alone().unwrap();
+    let read = tokio::time::timeout(Duration::from_secs(65), config_of_a_start(&folder)).await;
+    drop(busy);
+    assert!(matches!(read, Ok(Err(_))));
 }

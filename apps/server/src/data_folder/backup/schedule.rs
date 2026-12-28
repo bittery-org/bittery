@@ -543,6 +543,35 @@ mod tests {
     use super::*;
     use crate::data_folder::{backup, tests::TestFolder};
 
+    #[tokio::test(flavor = "current_thread")]
+    async fn cancellation_keeps_the_work_lock_until_the_drive_returns() {
+        let folder = TestFolder::ready();
+        let alone = folder.work_alone().unwrap();
+        let (entered, started) = tokio::sync::oneshot::channel();
+        let (resume, blocked) = std::sync::mpsc::channel();
+        let (done, finished) = tokio::sync::oneshot::channel();
+        let task = tokio::spawn(async move {
+            on_drive(&alone, move || {
+                entered.send(()).unwrap();
+                blocked.recv_timeout(std::time::Duration::from_secs(5))?;
+                let _ = done.send(());
+                Ok(())
+            })
+            .await
+        });
+        started.await.unwrap();
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+        let observer = File::create(folder.work_lock()).unwrap();
+        assert!(matches!(
+            observer.try_lock(),
+            Err(fs::TryLockError::WouldBlock)
+        ));
+        resume.send(()).unwrap();
+        finished.await.unwrap();
+        drop(folder.work_alone_async().await.unwrap());
+    }
+
     #[cfg(unix)]
     #[tokio::test(flavor = "current_thread")]
     async fn scheduled_and_manual_saves_share_one_worker() {
