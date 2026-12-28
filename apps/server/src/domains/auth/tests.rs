@@ -544,7 +544,7 @@ async fn auth_recovery_flow_verifies_codes_returns_data_and_resets_password() {
             );
 
             // Its key is wrapped for the public key, so a new master password does not touch it.
-            seed_vault(&app.pool, "shared", "Shared", "team", &fixture.user_id, None).await;
+            seed_vault(&app.pool, "shared", "Shared", "personal", &fixture.user_id, None).await;
             let shared = vault_key_for_member("shared");
             seed_vault_key(&app.pool, "shared-key", "shared", &fixture.user_id, &shared, "member").await;
             let recovery_data = app

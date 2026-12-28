@@ -14,7 +14,7 @@ The web app connects to the server at the address it loaded from, so it needs no
 |---|---|
 | `DOMAIN` | In Docker Compose, enter your domain without `https://`. Caddy uses it to get a TLS certificate. |
 | `BITTERY_RELEASE` | In Docker Compose, pin both images to an exact release, such as `0.6.0`. |
-| `DATABASE_URL` | PostgreSQL connection string. For the built-in database, Compose uses `postgresql://bittery:${DB_PASSWORD}@postgres:5432/bittery`. |
+| `DATABASE_URL` | PostgreSQL connection string. For the built-in database, Compose uses `postgresql://bittery:${DB_PASSWORD}@postgres:5432/bittery`. If the database runs somewhere else, add `?sslmode=verify-full`. Every other mode accepts an unencrypted connection or an unchecked certificate, and the server warns about it when it starts. If the provider has its own certificate authority, also add `&sslrootcert=/path/to/ca.pem`. |
 | `JWT_SECRET` | Key for signing short-lived tokens, including those for account recovery and uploads. Generate it with `openssl rand -hex 32`. |
 | `BITTERY_DOOR_KEY` | [Secret part of the server address](/docs/self-hosting/address). Use 20 characters from `23456789abcdefghjkmnpqrstuvwxyz`. Hyphens separate groups of characters for readability. |
 | `WEB_APP_URL` | Public address of the web app. Share links point here unless you configure [a separate address](/docs/self-hosting/share-links). Compose sets it to `https://${DOMAIN}`. Leave out the secret part. |
@@ -154,7 +154,20 @@ Set the first four variables together or leave them all unset.
 
 A single file can be up to 100 MB. It counts toward the limit of the person who uploaded it, even in a shared vault or while its item is in the trash. After you delete a file for good, it can take 15 minutes to free up the space. For files uploaded less than two hours ago, it can take longer.
 
-The limit uses the size of a file before encryption. In storage, it takes up almost twice as much space.
+The limit uses the size of a file before encryption. In storage, it takes up almost twice as much space. Pictures of vaults and the team count toward the same limit.
+
+## Fixed limits
+
+These limits keep one person from filling the disk for everyone. They are far above what people need and cannot be changed.
+
+| What | Limit |
+|---|---|
+| Items in one vault, including the trash | 20,000 items and 200 MB |
+| Items in all vaults that one person owns | 50,000 items and 1 GB |
+| Vaults that one person owns | 1,000 |
+| Changes by one person in an hour, where each imported item counts as one | 20,000 |
+
+Anything that doesn’t fit stays on the device under “Not saved”. After too many changes in an hour, the app waits and then continues by itself.
 
 ## Built-in PostgreSQL
 

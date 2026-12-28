@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 /** What is in the picture of a service, and how a tile shows it best. */
 export interface PictureLook {
 	/**
@@ -18,28 +20,72 @@ export interface PictureLook {
 	brightness: number;
 }
 
+/** What a page needs to show a picture. */
+export interface ReadPicture {
+	/** The picture itself, so that no row asks the Server for it again. */
+	src: string;
+	/** Nothing if hardly anything of it can be seen. */
+	look: PictureLook | null;
+}
+
 const SIDE = 48;
 /** The largest tile that a small picture still fills without getting blurred. */
 const SHOWN_AT = 28;
+/** Larger than any place that shows one, also on a sharp screen. */
+const LONGEST_SIDE = 256;
 
-const looks = new Map<string, Promise<PictureLook | null>>();
-const known = new Map<string, PictureLook | null>();
-
-/** The look if it is known already, so that a row that comes back does not blink. */
-export const knownPicture = (url: string) => known.get(url);
+/**
+ * Only here, in the memory of the page. The addresses name the websites that somebody has a login for, so the
+ * Server forbids the browser to write them down.
+ */
+const pictures = new Map<string, Promise<ReadPicture | null>>();
+const known = new Map<string, ReadPicture | null>();
 
 /** Loads and reads a picture once. `null` means there is none, or nobody may look at it. */
-export function readPicture(url: string): Promise<PictureLook | null> {
-	let look = looks.get(url);
-	if (!look) {
-		look = load(url)
-			.then(lookOf)
-			.catch(() => null);
-		looks.set(url, look);
-		void look.then((result) => known.set(url, result));
-	}
-	return look;
+function readPicture(url: string): Promise<ReadPicture | null> {
+	const before = pictures.get(url);
+	if (before) return before;
+	const picture = load(url)
+		.then((image) => ({ src: contentOf(image), look: lookOf(image) }))
+		// Another website may have it and not let anybody look at it. It can still be shown.
+		.catch(() => (isElsewhere(url) ? { src: url, look: null } : null));
+	pictures.set(url, picture);
+	void picture.then((read) => {
+		// It may have been forgotten while it was on its way.
+		if (pictures.get(url) === picture) known.set(url, read);
+	});
+	return picture;
 }
+
+/** After a Lock nothing here tells any more which websites were in the list. */
+export function forgetPictures(): void {
+	pictures.clear();
+	known.clear();
+}
+
+/** A picture that is known already is there at once, so that a row that comes back does not blink. */
+export function usePicture(url: string | null | undefined): ReadPicture | null {
+	const [read, setRead] = useState<{
+		url: string;
+		picture: ReadPicture | null;
+	}>();
+	const isKnown = !url || known.has(url);
+	useEffect(() => {
+		if (!url || isKnown) return;
+		let isShown = true;
+		void readPicture(url).then(
+			(picture) => isShown && setRead({ url, picture }),
+		);
+		return () => {
+			isShown = false;
+		};
+	}, [url, isKnown]);
+	if (!url) return null;
+	return known.get(url) ?? (read?.url === url ? read.picture : null);
+}
+
+const isElsewhere = (url: string) =>
+	url.startsWith("https:") && new URL(url).origin !== location.origin;
 
 function load(url: string): Promise<HTMLImageElement> {
 	return new Promise((resolve, reject) => {
@@ -49,6 +95,20 @@ function load(url: string): Promise<HTMLImageElement> {
 		image.onerror = reject;
 		image.src = url;
 	});
+}
+
+function contentOf(image: HTMLImageElement): string {
+	// A drawing can come without a size of its own.
+	const width = image.naturalWidth || LONGEST_SIDE;
+	const height = image.naturalHeight || LONGEST_SIDE;
+	const scale = Math.min(1, LONGEST_SIDE / Math.max(width, height));
+	const canvas = document.createElement("canvas");
+	canvas.width = Math.max(1, Math.round(width * scale));
+	canvas.height = Math.max(1, Math.round(height * scale));
+	const context = canvas.getContext("2d");
+	if (!context) throw new Error("Nothing can be drawn here.");
+	context.drawImage(image, 0, 0, canvas.width, canvas.height);
+	return canvas.toDataURL();
 }
 
 function lookOf(image: HTMLImageElement): PictureLook | null {

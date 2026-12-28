@@ -454,6 +454,7 @@ async fn every_rejection_ends_the_operation_and_never_shows_a_vault() {
     for (code, expected) in [
         ("vault_id_conflict", Code::VaultIdConflict),
         ("team_membership_required", Code::TeamMembershipRequired),
+        ("limit_reached", Code::LimitReached),
     ] {
         let (harness, runtime, _, operation_id) = accepted_with(VaultServer {
             rejection: Some(code),

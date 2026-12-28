@@ -1817,7 +1817,7 @@ async fn build_share_actor_fixture(pool: &PgPool) -> ShareActorFixture {
         pool,
         &vault_id,
         "Personal Vault",
-        "personal",
+        "team",
         &user_id,
         Some(&team_id),
     )
@@ -2365,6 +2365,44 @@ async fn refusals_of_a_link_are_one_entry_with_their_number() {
             .unwrap();
         assert_eq!(count, 3);
         drop(fixture);
+    })
+    .await;
+}
+
+/// Whoever has the link and not the address asks for a code first.
+#[tokio::test]
+async fn an_address_that_gets_no_code_is_in_the_log_of_the_link() {
+    with_api_test_app("share_code_refused", |app| async move {
+        let actor = build_share_actor_fixture(&app.pool).await;
+        let session = app.issue_session(&actor.user_id).await;
+        let made = app
+            .api_json(
+                Method::POST,
+                &format!("/api/v1/items/{}/share-links", actor.item_id),
+                Some(json!({
+                    "tokenHash": hash_token(FIXTURE_RAW_SHARE_TOKEN), "accessMode": "email-restricted",
+                    "allowedEmail": "guest@example.com", "isOneTimeUse": false, "expiresIn": "1day",
+                    "encryptedItemData": "data", "encryptionIv": "iv"
+                })),
+                share_operation_headers(&session.token, "restricted"),
+            )
+            .await;
+        let link = made.body["result"]["shareLinkId"].as_str().expect("a link").to_owned();
+        for email in ["one@example.com", "two@example.com"] {
+            let path = format!("/api/v1/public/share-links/{FIXTURE_RAW_SHARE_TOKEN}/email-verifications");
+            let mut headers = HeaderMap::new();
+            headers.insert("content-type", HeaderValue::from_static("application/json"));
+            let asked = app.api_json(Method::POST, &path, Some(json!({ "email": email })), headers).await;
+            assert_eq!(asked.status, StatusCode::FORBIDDEN, "{}", asked.body);
+        }
+        let entries: Vec<(String, Option<String>, Option<String>, i32)> = sqlx::query_as(
+            "SELECT share_link_id, accessed_by_email, failure_reason, tries FROM share_access_log",
+        )
+        .fetch_all(&app.pool)
+        .await
+        .unwrap();
+        let reason = "Email not authorized for this link".to_owned();
+        assert_eq!(entries, [(link, Some("two@example.com".to_owned()), Some(reason), 2)]);
     })
     .await;
 }

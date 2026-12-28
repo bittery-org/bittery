@@ -1,4 +1,5 @@
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
+import { usePicture } from "../lib/read-picture";
 import { cn, getInitials } from "../lib/utils";
 
 /** A person or a team: a picture if there is one, else the initials. A sign if it is nobody. */
@@ -13,7 +14,7 @@ export function Avatar({
 	sign?: ReactNode;
 	className?: string;
 }) {
-	const [broken, setBroken] = useState<string | null>(null);
+	const read = usePicture(picture);
 	return (
 		<span
 			aria-hidden
@@ -23,13 +24,8 @@ export function Avatar({
 				className,
 			)}
 		>
-			{picture && picture !== broken ? (
-				<img
-					src={picture}
-					alt=""
-					onError={() => setBroken(picture)}
-					className="size-full object-cover"
-				/>
+			{read ? (
+				<img src={read.src} alt="" className="size-full object-cover" />
 			) : (
 				(sign ?? getInitials(name))
 			)}

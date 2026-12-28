@@ -6114,7 +6114,8 @@
         "type": "string",
         "enum": [
           "vault_id_conflict",
-          "team_membership_required"
+          "team_membership_required",
+          "limit_reached"
         ]
       },
       "CreateVaultOperationResult": {
@@ -7192,7 +7193,8 @@
           "vault_access_denied",
           "vault_read_only",
           "item_id_conflict",
-          "vault_key_superseded"
+          "vault_key_superseded",
+          "limit_reached"
         ]
       },
       "ImportItemsOperationResult": {
@@ -8314,7 +8316,8 @@
           "target_vault_access_denied",
           "target_vault_read_only",
           "attachment_state_conflict",
-          "vault_key_superseded"
+          "vault_key_superseded",
+          "limit_reached"
         ]
       },
       "PageCursor": {

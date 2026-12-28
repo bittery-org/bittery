@@ -34,7 +34,7 @@ export function Events({
 	people: readonly TeamPerson[];
 }) {
 	const { m } = useI18n();
-	const known = useKnownNames(people);
+	const known = useKnownNames(people, events);
 	const days = useMemo(() => {
 		/** Everybody with this name, here and in the Team. */
 		const namesakes = new Map<string, Set<string>>();
@@ -149,7 +149,10 @@ function DeedRow({ deed: { events, who, address, what } }: { deed: Deed }) {
 	);
 }
 
-function useKnownNames(people: readonly TeamPerson[]): KnownNames {
+function useKnownNames(
+	people: readonly TeamPerson[],
+	events: readonly AuditLogEvent[],
+): KnownNames {
 	const { items, trashedItems, vaultById } = useItems();
 	return useMemo(() => {
 		/** The first name is enough as long as nobody else has it, and then the whole one. */
@@ -165,6 +168,10 @@ function useKnownNames(people: readonly TeamPerson[]): KnownNames {
 				return [userId, word];
 			}),
 		);
+		// Whoever has left is not in the Team, but the log names them wherever they did something.
+		for (const { actor } of events)
+			if (actor.userId && actor.name && !names.has(actor.userId))
+				names.set(actor.userId, actor.name);
 		const known = new Map(
 			[...items, ...trashedItems].map((item) => [item.id, item]),
 		);
@@ -173,7 +180,7 @@ function useKnownNames(people: readonly TeamPerson[]): KnownNames {
 			vault: (vaultId) => vaultById.get(vaultId)?.name,
 			item: (itemId) => known.get(itemId),
 		};
-	}, [people, items, trashedItems, vaultById]);
+	}, [people, events, items, trashedItems, vaultById]);
 }
 
 /** The heading says the day of what is new. What is older needs its date. */

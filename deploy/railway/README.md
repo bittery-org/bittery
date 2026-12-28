@@ -27,7 +27,7 @@ Only a real project can prove these. Make one from the unpublished template:
 - [ ] The first person signs up. Desktop signs in with the whole address.
 - [ ] A file goes up and comes back in Web and in Desktop, and so does the picture of a Team. If Web cannot send it, look at
       **Browser access (CORS)** in the settings of the bucket: it has to allow `GET` and `PUT` from any website with the
-      headers `Content-Type` and `x-amz-checksum-sha256`. If a template cannot bring that along, it belongs into the guide.
+      headers `Content-Type`, `If-None-Match` and `x-amz-checksum-sha256`. If a template cannot bring that along, it belongs into the guide.
 - [ ] The credentials of the bucket say that its URL style is virtual-hosted, as `BITTERY_STORAGE_URL_STYLE` has it.
 - [ ] A share link opens in a private window.
 - [ ] **The Server sees real visitors.** Sign in from two connections, for example a computer and a phone without Wi-Fi.

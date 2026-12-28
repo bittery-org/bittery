@@ -75,6 +75,8 @@ pub(crate) enum UploadError {
     NotWhole,
     /// The same file is on its way already.
     Twice,
+    /// It is here already.
+    Stored,
     Disk(io::Error),
 }
 
@@ -182,6 +184,10 @@ impl FolderStorage {
         let key = path.strip_prefix(FILES_PATH).unwrap_or_default();
         let target = self.known_place(key)?;
         let _arriving = self.announce(key).ok_or(UploadError::Twice)?;
+        // The address holds longer than the upload takes, also after somebody has registered the file.
+        if fs::try_exists(&target).await? {
+            return Err(UploadError::Stored);
+        }
         let length: u64 = header(headers, CONTENT_LENGTH.as_str())
             .and_then(|length| length.parse().ok())
             .ok_or(UploadError::NotWhole)?;

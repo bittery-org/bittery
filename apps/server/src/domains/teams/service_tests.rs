@@ -132,7 +132,7 @@ async fn build_team_router_fixture(pool: &PgPool) -> TeamRouterFixture {
         pool,
         &accessible_vault_id,
         "Accessible Vault",
-        "personal",
+        "team",
         &owner_user_id,
         Some(&team_id),
     )

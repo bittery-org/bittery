@@ -146,7 +146,7 @@ async fn set_image(
     team::set_team_image(
         &state.db_pool,
         state.object_storage.as_ref(),
-        &request.session.user_id,
+        state.room_of(&request.session.user_id),
         &team_id,
         picture,
     )

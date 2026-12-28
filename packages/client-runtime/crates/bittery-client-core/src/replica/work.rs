@@ -160,6 +160,8 @@ pub(crate) enum RejectionCode {
     /// There is more in it than the person has confirmed, so it was not deleted.
     VaultHasChanged,
     TeamMembershipRequired,
+    /// The Vault or its owner has as much as fits, or the person has as many Vaults.
+    LimitReached,
     /// Not from the Server: it only has an older version than this Device, or none any more.
     ServerIsOlder,
     /// Not from the Server and not final: the Vault has a new key, and the change waits until the person

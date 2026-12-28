@@ -125,7 +125,7 @@ pub(super) async fn set_image(
     vault::set_vault_image(
         &state.db_pool,
         state.object_storage.as_ref(),
-        &auth.session.user_id,
+        state.room_of(&auth.session.user_id),
         &vault_id,
         picture,
     )

@@ -1,9 +1,5 @@
-import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
-import {
-	knownPicture,
-	type PictureLook,
-	readPicture,
-} from "../lib/read-picture";
+import type { CSSProperties, ReactNode } from "react";
+import { usePicture } from "../lib/read-picture";
 import { cn } from "../lib/utils";
 
 const HUES = [18, 48, 84, 150, 196, 236, 262, 330];
@@ -29,7 +25,8 @@ interface TileProps {
 
 /** The picture of an Item: the mark of the service, else a sign, else the first letter. */
 export function Tile({ name, picture, sign, className }: TileProps) {
-	const look = usePicture(picture);
+	const read = usePicture(picture);
+	const look = read?.look;
 	const kind = look
 		? look.isPale
 			? "pale"
@@ -53,11 +50,10 @@ export function Tile({ name, picture, sign, className }: TileProps) {
 				} as CSSProperties
 			}
 		>
-			{look && picture ? (
+			{read && look ? (
 				<img
-					src={picture}
+					src={read.src}
 					alt=""
-					crossOrigin="anonymous"
 					className="absolute aspect-square max-w-none"
 					style={{
 						width: percent(look.size),
@@ -70,19 +66,4 @@ export function Tile({ name, picture, sign, className }: TileProps) {
 			)}
 		</span>
 	);
-}
-
-function usePicture(url: string | null | undefined): PictureLook | null {
-	const [read, setRead] = useState<{ url: string; look: PictureLook | null }>();
-	const isKnown = !url || knownPicture(url) !== undefined;
-	useEffect(() => {
-		if (!url || isKnown) return;
-		let isShown = true;
-		void readPicture(url).then((look) => isShown && setRead({ url, look }));
-		return () => {
-			isShown = false;
-		};
-	}, [url, isKnown]);
-	if (!url) return null;
-	return knownPicture(url) ?? (read?.url === url ? read.look : null);
 }

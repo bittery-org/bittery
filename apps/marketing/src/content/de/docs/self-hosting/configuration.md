@@ -14,7 +14,7 @@ Die Web-App verbindet sich mit dem Server unter derselben Adresse. Sie braucht k
 |---|---|
 | `DOMAIN` | Bei Docker Compose die Domain ohne `https://`. Caddy braucht sie für das TLS-Zertifikat. |
 | `BITTERY_RELEASE` | Bei Docker Compose die genaue Version für beide Images, etwa `0.6.0`. |
-| `DATABASE_URL` | Verbindung zu PostgreSQL. Für die eingebaute Datenbank setzt Compose `postgresql://bittery:${DB_PASSWORD}@postgres:5432/bittery` ein. |
+| `DATABASE_URL` | Verbindung zu PostgreSQL. Für die eingebaute Datenbank setzt Compose `postgresql://bittery:${DB_PASSWORD}@postgres:5432/bittery` ein. Läuft die Datenbank woanders, ergänze `?sslmode=verify-full`. Jeder andere Modus nimmt auch eine unverschlüsselte Verbindung oder ein ungeprüftes Zertifikat an, und der Server warnt dich beim Start davor. Hat der Anbieter eine eigene Zertifizierungsstelle, ergänze zusätzlich `&sslrootcert=/pfad/zu/ca.pem`. |
 | `JWT_SECRET` | Geheimer Schlüssel für kurzlebige Tokens, etwa für die Wiederherstellung und für Uploads. Erzeuge ihn mit `openssl rand -hex 32`. |
 | `BITTERY_DOOR_KEY` | [Geheimer Teil der Serveradresse](/de/docs/self-hosting/address). Er besteht aus 20 Zeichen aus `23456789abcdefghjkmnpqrstuvwxyz`. Bindestriche trennen die Gruppen der lesbaren Adresse. |
 | `WEB_APP_URL` | Adresse der Web-App. Freigabelinks führen hierhin, solange du keine [eigene Adresse](/de/docs/self-hosting/share-links) einrichtest. Compose setzt `https://${DOMAIN}` ein. Lass den geheimen Teil weg. |
@@ -154,7 +154,20 @@ Setze die ersten vier Variablen gemeinsam oder lass alle vier weg.
 
 Eine einzelne Datei darf bis zu 100 MB groß sein. Sie zählt bei der Person, die sie hochgeladen hat, auch in einem geteilten Tresor und solange ihr Eintrag im Papierkorb liegt. Nach dem endgültigen Löschen kann es 15 Minuten dauern, bis der Platz wieder frei ist. Bei Dateien, die vor weniger als zwei Stunden hochgeladen wurden, kann es länger dauern.
 
-Für die Grenze zählt die Größe vor dem Verschlüsseln. Im Speicher belegt eine Datei fast doppelt so viel Platz.
+Für die Grenze zählt die Größe vor dem Verschlüsseln. Im Speicher belegt eine Datei fast doppelt so viel Platz. Bilder von Tresoren und vom Team zählen mit.
+
+## Feste Grenzen
+
+Diese Grenzen verhindern, dass eine einzelne Person die Festplatte für alle füllt. Sie liegen weit über dem, was jemand braucht, und lassen sich nicht ändern.
+
+| Was | Grenze |
+|---|---|
+| Einträge in einem Tresor, auch im Papierkorb | 20.000 Einträge und 200 MB |
+| Einträge in allen Tresoren, die einer Person gehören | 50.000 Einträge und 1 GB |
+| Tresore, die einer Person gehören | 1.000 |
+| Änderungen einer Person in einer Stunde, jeder importierte Eintrag zählt als eine | 20.000 |
+
+Was nicht mehr passt, bleibt unter „Nicht gespeichert“ auf dem Gerät. Nach zu vielen Änderungen in einer Stunde wartet die App und macht dann von selbst weiter.
 
 ## Eingebautes PostgreSQL
 

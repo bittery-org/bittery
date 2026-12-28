@@ -109,6 +109,13 @@ describe("web container health probe", () => {
 	// ever genuinely required, add the listener from an entrypoint script that
 	// checks /proc/net/if_inet6 first (as the base image does) rather than
 	// hardcoding it here.
+	// The path of a share link has its token, and the log would keep that with the address of the visitor.
+	test("the web container writes no requests down", () => {
+		const outside = nginxTemplate.replace(/location[^{]*\{[^}]*\}/g, "");
+		expect(outside).toMatch(/^\s*access_log off;$/m);
+		expect(nginxTemplate).not.toMatch(/access_log\s+(?!off;)/);
+	});
+
 	test("nginx.conf does not hardcode an IPv6 listener", () => {
 		expect(nginxTemplate).not.toMatch(/listen\s+\[::\]/);
 	});

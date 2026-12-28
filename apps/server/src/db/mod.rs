@@ -1,8 +1,8 @@
-use std::error::Error;
+use std::{error::Error, net::IpAddr};
 
 use sqlx::{
     migrate::{MigrateError, Migrator},
-    postgres::PgPoolOptions,
+    postgres::{PgConnectOptions, PgPoolOptions, PgSslMode},
     PgPool,
 };
 
@@ -29,6 +29,22 @@ pub(crate) async fn connect_with_config(config: &DatabaseConfig) -> Result<PgPoo
         .acquire_timeout(config.acquire_timeout)
         .connect(&config.url)
         .await
+}
+
+/// Whether somebody between this Server and its database could read along or answer in its place. Only
+/// `verify-full` rules that out: every other mode takes no encryption or any certificate. A database on this computer,
+/// in a container beside this one or in the private network of a host needs none.
+pub(crate) fn may_be_read_on_the_way(database_url: &str) -> bool {
+    let Ok(options) = database_url.parse::<PgConnectOptions>() else {
+        return false;
+    };
+    let host = options.get_host().trim_matches(['[', ']']);
+    let is_near = options.get_socket().is_some()
+        || match host.parse::<IpAddr>() {
+            Ok(address) => address.to_canonical().is_loopback(),
+            Err(_) => !host.contains('.') || host.starts_with('/') || host.ends_with(".internal"),
+        };
+    !is_near && !matches!(options.get_ssl_mode(), PgSslMode::VerifyFull)
 }
 
 pub(crate) static MIGRATIONS: Migrator = sqlx::migrate!();
@@ -179,5 +195,32 @@ mod tests {
             assert_eq!(histories, 1);
         })
         .await;
+    }
+
+    #[test]
+    fn a_database_far_away_needs_a_certificate_that_is_checked() {
+        let may = |rest: &str| may_be_read_on_the_way(&format!("postgres://user:secret@{rest}"));
+        for open in [
+            "db.example.com/bittery",
+            "db.example.com/bittery?sslmode=disable",
+            "db.example.com/bittery?sslmode=prefer",
+            "db.example.com/bittery?sslmode=require",
+            "db.example.com/bittery?sslmode=verify-ca",
+            "192.168.1.20:5432/bittery",
+            "[2001:db8::1]/bittery",
+        ] {
+            assert!(may(open), "{open}");
+        }
+        for fine in [
+            "db.example.com/bittery?sslmode=verify-full",
+            "localhost:5432/bittery",
+            "127.0.0.1/bittery?sslmode=disable",
+            "[::1]/bittery",
+            "postgres:5432/bittery",
+            "postgres.railway.internal:5432/railway",
+            "localhost/bittery?host=/var/run/postgresql",
+        ] {
+            assert!(!may(fine), "{fine}");
+        }
     }
 }

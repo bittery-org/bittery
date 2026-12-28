@@ -4,10 +4,12 @@ import type {
 	RuntimeVaultOption,
 } from "@bittery/client-runtime/presentation";
 import { useRuntimeItemsView } from "@bittery/client-runtime/react";
+import { forgetPictures } from "@bittery/ui";
 import {
 	createContext,
 	type ReactNode,
 	useContext,
+	useEffect,
 	useMemo,
 	useState,
 } from "react";
@@ -44,6 +46,8 @@ const ItemsContext = createContext<Items | null>(null);
 export function ItemsProvider({ children }: { children: ReactNode }) {
 	const view = useRuntimeItemsView();
 	const [tagAddresses] = useState(() => new TagAddresses());
+	// This goes with a Lock, a Sign-out and the change to another Account.
+	useEffect(() => forgetPictures, []);
 	const items = useMemo((): Items => {
 		const tags = rankTags(view.items);
 		const countIn = new Map<string, number>();

@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -14,16 +12,12 @@ use super::admin::authorize_team_admin;
 pub(crate) mod routes;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
-struct TeamMemberRow {
-    id: String,
-    name: Option<String>,
-    email: Option<String>,
-}
-
-#[derive(Debug, Clone, sqlx::FromRow)]
 struct AuditEventRow {
     id: String,
     user_id: String,
+    name: Option<String>,
+    /// Only of somebody who is in the Team.
+    email: Option<String>,
     action: String,
     entity_type: Option<String>,
     entity_id: Option<String>,
@@ -39,6 +33,8 @@ struct ShareAccessEventRow {
     id: String,
     share_link_id: String,
     created_by_id: String,
+    created_by_name: Option<String>,
+    created_by_email: Option<String>,
     accessed_by_email: Option<String>,
     success: bool,
     failure_reason: Option<String>,
@@ -51,7 +47,7 @@ struct ShareAccessEventRow {
 struct AuditEventFilter<'a> {
     /// Who reads the log. While they travel, they hear of nothing that does not stay with them.
     reader_id: &'a str,
-    member_ids: &'a [String],
+    team_id: &'a str,
     actor_user_id: Option<&'a str>,
     from: Option<OffsetDateTime>,
     to: Option<OffsetDateTime>,
@@ -70,15 +66,8 @@ struct Place {
     id: String,
 }
 
-async fn load_team_members(pool: &PgPool, team_id: &str) -> Result<Vec<TeamMemberRow>, AppError> {
-    query_as::<_, TeamMemberRow>("SELECT id, name, email FROM \"user\" WHERE team_id = $1")
-        .bind(team_id)
-        .fetch_all(pool)
-        .await
-        .map_err(|error| database_error(error, "Failed to load team members"))
-}
-
-/// What a Member did before they joined is not the Team's to see.
+/// Everything that happened in the Team, also what somebody did who has left it since. Whoever is still there
+/// has their present name.
 async fn load_audit_events(
     pool: &PgPool,
     filter: &AuditEventFilter<'_>,
@@ -86,17 +75,17 @@ async fn load_audit_events(
     result_filter: &str,
 ) -> Result<Vec<AuditEventRow>, AppError> {
     query_as::<_, AuditEventRow>(
-		"SELECT *
+		"SELECT event.*, COALESCE(member.name, event.user_name) AS name, member.email
 		 FROM (
-		   SELECT id, user_id, action, entity_type, entity_id, ip_address, user_agent, metadata, created_at,
+		   SELECT *,
 		     action LIKE '%\\_rejected' OR action LIKE '%\\_failed' OR action = 'recovery_verification_locked' AS failed
 		   FROM audit_log
+		   WHERE team_id = $1
 		 ) AS event
-		 WHERE user_id = ANY($1)
-		   AND created_at >= (SELECT u.team_joined_at FROM \"user\" u WHERE u.id = event.user_id)
-		   AND ($2::text IS NULL OR user_id = $2)
-		   AND ($3::timestamptz IS NULL OR created_at >= $3)
-		   AND ($4::timestamptz IS NULL OR created_at <= $4)
+		 LEFT JOIN \"user\" member ON member.id = event.user_id AND member.team_id = $1
+		 WHERE ($2::text IS NULL OR user_id = $2)
+		   AND ($3::timestamptz IS NULL OR event.created_at >= $3)
+		   AND ($4::timestamptz IS NULL OR event.created_at <= $4)
 		   AND (
 		     $5::text IS NULL
 		     OR action ILIKE $5
@@ -115,7 +104,7 @@ async fn load_audit_events(
 		     OR ($6::text = 'auth' AND action = ANY($7))
 		   )
 		   AND ($8::text = 'all' OR failed = ($8::text = 'failure'))
-		   AND ($9::timestamptz IS NULL OR created_at < $9 OR (created_at = $9 AND $10 AND id COLLATE \"C\" < $11))
+		   AND ($9::timestamptz IS NULL OR event.created_at < $9 OR (event.created_at = $9 AND $10 AND event.id COLLATE \"C\" < $11))
 		   AND (
 		     NOT EXISTS (SELECT 1 FROM user_travel_mode WHERE user_id = $12)
 		     OR CASE entity_type
@@ -125,10 +114,10 @@ async fn load_audit_events(
 		       ELSE metadata IS NULL OR stays_with($12, metadata::jsonb->>'vaultId')
 		     END
 		   )
-		 ORDER BY created_at DESC, id COLLATE \"C\" DESC
+		 ORDER BY event.created_at DESC, event.id COLLATE \"C\" DESC
 		 LIMIT $13",
 	)
-	.bind(filter.member_ids)
+	.bind(filter.team_id)
 	.bind(filter.actor_user_id)
 	.bind(filter.from)
 	.bind(filter.to)
@@ -152,13 +141,12 @@ async fn load_share_access_events(
     result_filter: &str,
 ) -> Result<Vec<ShareAccessEventRow>, AppError> {
     query_as::<_, ShareAccessEventRow>(
-		"SELECT sal.id, sal.share_link_id, sl.created_by_id, sal.accessed_by_email, sal.success, sal.failure_reason, sal.tries, sal.accessed_at
+		"SELECT sal.id, sal.share_link_id, sl.created_by_id, maker.name AS created_by_name, CASE WHEN maker.team_id = $1 THEN maker.email END AS created_by_email, sal.accessed_by_email, sal.success, sal.failure_reason, sal.tries, sal.accessed_at
 		 FROM share_access_log sal
 		 INNER JOIN share_link sl ON sal.share_link_id = sl.id
 		 INNER JOIN item i ON i.id = sl.item_id
-		 INNER JOIN vault v ON v.id = i.vault_id AND v.team_id = (SELECT team_id FROM \"user\" WHERE id = $10)
-		 WHERE sl.created_by_id = ANY($1)
-		   AND sl.created_at >= (SELECT u.team_joined_at FROM \"user\" u WHERE u.id = sl.created_by_id)
+		 LEFT JOIN \"user\" maker ON maker.id = sl.created_by_id
+		 WHERE sal.team_id = $1
 		   AND ($2::text IS NULL OR sl.created_by_id = $2)
 		   AND ($3::timestamptz IS NULL OR sal.accessed_at >= $3)
 		   AND ($4::timestamptz IS NULL OR sal.accessed_at <= $4)
@@ -178,7 +166,7 @@ async fn load_share_access_events(
 		 ORDER BY sal.accessed_at DESC, sal.id COLLATE \"C\" DESC
 		 LIMIT $11",
 	)
-	.bind(filter.member_ids)
+	.bind(filter.team_id)
 	.bind(filter.actor_user_id)
 	.bind(filter.from)
 	.bind(filter.to)
@@ -340,33 +328,9 @@ pub(crate) async fn get_team_events(
 ) -> Result<AuditEventsResponse, AppError> {
     let team_id = authorize_team_admin(pool, user_id).await?.team_id;
 
-    let members = load_team_members(pool, &team_id).await?;
-    let member_map = HashMap::<String, TeamMemberRow>::from_iter(
-        members
-            .iter()
-            .cloned()
-            .map(|member| (member.id.clone(), member)),
-    );
-    let member_ids: Vec<String> = members.iter().map(|member| member.id.clone()).collect();
-    if member_ids.is_empty() {
-        return Ok(AuditEventsResponse {
-            events: Vec::new(),
-            next_cursor: None,
-        });
-    }
-
-    if let Some(actor_user_id) = input.actor_user_id.as_ref() {
-        if !member_map.contains_key(actor_user_id) {
-            return Ok(AuditEventsResponse {
-                events: Vec::new(),
-                next_cursor: None,
-            });
-        }
-    }
-
     let normalized = normalize_input(&input)?;
     let filter = AuditEventFilter {
-        member_ids: &member_ids,
+        team_id: &team_id,
         actor_user_id: normalized.actor_user_id.as_deref(),
         from: normalized.from,
         to: normalized.to,
@@ -401,7 +365,7 @@ pub(crate) async fn get_team_events(
             source: EventSource::AuditLog,
             id: row.id.clone(),
         };
-        events.push((place, to_audit_event(row, &member_map)));
+        events.push((place, to_audit_event(row)));
     }
     for row in share_rows {
         let place = Place {
@@ -409,7 +373,7 @@ pub(crate) async fn get_team_events(
             source: EventSource::ShareAccessLog,
             id: row.id.clone(),
         };
-        events.push((place, to_share_access_event(row, &member_map)));
+        events.push((place, to_share_access_event(row)));
     }
     events.sort_by(|(one, _), (other, _)| newest_first(one, other));
 
@@ -487,8 +451,7 @@ fn encode_cursor(place: &Place) -> String {
         .encode(serde_json::to_vec(&payload).expect("cursor serialization should succeed"))
 }
 
-fn to_audit_event(row: AuditEventRow, member_map: &HashMap<String, TeamMemberRow>) -> TeamEvent {
-    let actor = member_map.get(&row.user_id);
+fn to_audit_event(row: AuditEventRow) -> TeamEvent {
     TeamEvent {
         id: row.id,
         timestamp: row
@@ -500,8 +463,8 @@ fn to_audit_event(row: AuditEventRow, member_map: &HashMap<String, TeamMemberRow
         action: row.action,
         actor: TeamEventActor {
             user_id: Some(row.user_id),
-            name: actor.and_then(|entry| entry.name.clone()),
-            email: actor.and_then(|entry| entry.email.clone()),
+            name: row.name,
+            email: row.email,
         },
         entity: TeamEventEntity {
             entity_type: row.entity_type,
@@ -522,11 +485,7 @@ fn to_audit_event(row: AuditEventRow, member_map: &HashMap<String, TeamMemberRow
     }
 }
 
-fn to_share_access_event(
-    row: ShareAccessEventRow,
-    member_map: &HashMap<String, TeamMemberRow>,
-) -> TeamEvent {
-    let created_by = member_map.get(&row.created_by_id);
+fn to_share_access_event(row: ShareAccessEventRow) -> TeamEvent {
     TeamEvent {
         id: row.id,
         timestamp: row
@@ -559,8 +518,8 @@ fn to_share_access_event(
             "failureReason": row.failure_reason,
             "tries": row.tries,
             "createdByUserId": row.created_by_id,
-            "createdByName": created_by.and_then(|entry| entry.name.clone()),
-            "createdByEmail": created_by.and_then(|entry| entry.email.clone()),
+            "createdByName": row.created_by_name,
+            "createdByEmail": row.created_by_email,
         })),
     }
 }
@@ -681,3 +640,7 @@ impl AuditResultFilter {
 #[cfg(test)]
 #[path = "audit_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "trail_tests.rs"]
+mod trail_tests;
