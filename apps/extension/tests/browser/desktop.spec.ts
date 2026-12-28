@@ -43,19 +43,21 @@ const shortcut = () =>
 		};
 		onCommand.dispatch("fill-in", tab);
 	});
+const popups = () =>
+	helper.evaluate(() => chrome.extension.getViews({ type: "popup" }).length);
 const open = async () => {
 	// The page can see a fill before Chrome has closed the old popup.
-	await expect
-		.poll(() =>
-			helper.evaluate(
-				() => chrome.extension.getViews({ type: "popup" }).length,
-			),
-		)
-		.toBe(0);
-	// On Linux without a desktop, Chrome has no active window for a moment after a popup has closed.
+	await expect.poll(popups).toBe(0);
 	await expect(async () => {
-		await page.bringToFront();
-		await helper.evaluate(() => chrome.action.openPopup());
+		// An attempt can fail and still have opened it.
+		if ((await popups()) > 0) return;
+		try {
+			await helper.evaluate(() => chrome.action.openPopup());
+		} catch (error) {
+			// After a popup has closed, Chrome can be left without an active window.
+			await page.bringToFront();
+			throw error;
+		}
 	}).toPass({ timeout: 10_000 });
 };
 const text = () =>
