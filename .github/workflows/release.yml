@@ -303,7 +303,7 @@ jobs:
           push-to-registry: true
 
   build-desktop:
-    needs: validate-release
+    needs: build-wasm
     strategy:
       fail-fast: false
       matrix:
@@ -350,6 +350,12 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      # The separate recipient page loads the same decryption code as Web.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wasm
+          path: packages/crypto/wasm/generated
 
       # Finish compiling and testing everything before the certificates for signing are there.
       - name: Build desktop app

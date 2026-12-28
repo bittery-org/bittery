@@ -83,6 +83,7 @@ export type LinkProblem =
 	| "broken"
 	| "offline"
 	| "lost"
+	| "disabled"
 	| "noMail";
 
 /** What helps then: trying again, or asking for another link. Nothing helps if the end is missing. */
@@ -137,6 +138,11 @@ export function BrokenLink({
 			m.share_page_offline_text(),
 		],
 		lost: [IconOffline, m.share_page_lost_title(), m.share_page_lost_text()],
+		disabled: [
+			IconLink,
+			m.share_page_disabled_title(),
+			m.share_page_disabled_text(),
+		],
 		noMail: [
 			IconMail,
 			m.share_page_no_mail_title(),

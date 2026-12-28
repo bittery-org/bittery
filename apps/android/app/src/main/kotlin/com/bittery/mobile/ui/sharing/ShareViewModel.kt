@@ -16,6 +16,7 @@ import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.answer
 import com.bittery.mobile.core.observeOpen
 import com.bittery.mobile.core.protocol.CreateShareDraft
+import com.bittery.mobile.core.protocol.ErrorCode
 import com.bittery.mobile.core.protocol.ItemCategory
 import com.bittery.mobile.core.protocol.ObservationRequest
 import com.bittery.mobile.core.protocol.OpenedItem
@@ -235,7 +236,8 @@ class ShareViewModel(private val core: CoreClient, private val accountId: String
 					else -> not(R.string.mobile_error_unexpected)
 				}
 			is RuntimeOutcome.Failed ->
-				when (val code = outcome.value.code) {
+				if (outcome.value.teamPageProblem?.code == ErrorCode.ShareLinksDisabled) not(R.string.share_admin_disabled)
+				else when (val code = outcome.value.code) {
 					RuntimeErrorCode.NotApplied -> not(R.string.share_change_refused)
 					// Core has asked three times by then. The Server may have made a link that nobody has now.
 					RuntimeErrorCode.OutcomeUnknown, RuntimeErrorCode.ConnectionRequired -> not(R.string.share_needs_server)

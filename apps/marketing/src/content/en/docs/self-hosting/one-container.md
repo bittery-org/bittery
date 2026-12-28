@@ -85,7 +85,7 @@ Use this command on its own. [Your reverse proxy](#with-a-reverse-proxy) or opti
 
 ## With Tailscale
 
-[Tailscale](https://tailscale.com) connects your devices in a private network. Outsiders can’t reach your server at all. Everyone who uses Bittery needs Tailscale on their devices, and share links only work inside this network.
+[Tailscale](https://tailscale.com) connects your devices in a private network. Outsiders can’t reach your server at all. Everyone who uses Bittery needs Tailscale on their devices, and share links stay inside this network unless you enable [links for people outside](/docs/self-hosting/share-links).
 
 1. **Install Tailscale** on the server and on your devices, and sign in.
 2. **Turn on HTTPS for Bittery.** The command shows your address, such as `https://nas.tail1234.ts.net`. If it shows a link first, open it, allow HTTPS, and run the command again.

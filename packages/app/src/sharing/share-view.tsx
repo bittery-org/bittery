@@ -22,6 +22,7 @@ import { useLoss } from "../frame/leaving";
 import { useItemActions } from "../items/item-actions";
 import { type Item, useItems } from "../items/items-provider";
 import { MoveChooser } from "../items/move-chooser";
+import { isLocalServer } from "../local-server";
 import { usePlatform } from "../platform";
 import { useRuntimeShareHistory } from "../runtime/use-runtime-share-history";
 import { useServerSendsMail } from "../runtime/use-server-meta";
@@ -66,7 +67,10 @@ function LinkForm({ item }: { item: Item }) {
 	const { closeView } = useItemActions();
 	const { create, draftOf, changeDraft } = useCreatedLinks();
 	const { publicApi, serverUrl } = usePlatform();
-	const sendsMail = useServerSendsMail(publicApi, serverUrl) !== false;
+	const local = isLocalServer(serverUrl);
+	const sendsMail =
+		useServerSendsMail(publicApi, serverUrl) !== false && !local;
+	const history = useRuntimeShareHistory(item.accountId, item.id, true);
 	const draft = draftOf(item);
 	const { who, duration, isOnce, isNamed, hasCode, isCreating, problem } =
 		draft;
@@ -75,6 +79,33 @@ function LinkForm({ item }: { item: Item }) {
 	const count = who === "people" ? people.addresses.length : 1;
 	const { offline } = useRuntimeSession();
 	const validMs = DURATIONS[duration].ms;
+
+	if (history.baseShareUrl === "" || (local && !history.baseShareUrl))
+		return (
+			<div className={formLook}>
+				{history.failed ? (
+					<div role="alert">
+						<p className="mb-3 text-pretty text-ink-soft">
+							{offline ? m.share_offline() : m.share_links_failed()}
+						</p>
+						<Button onClick={history.retry}>{m.try_again()}</Button>
+					</div>
+				) : (
+					<p className="text-pretty text-ink-soft" role="status">
+						{history.isLoading
+							? m.share_links_loading()
+							: local
+								? m.outside_links_needed()
+								: m.share_admin_disabled()}
+					</p>
+				)}
+				<OpenLinks item={item} history={history} />
+				<DialogFooter>
+					<ShareWithTeam item={item} />
+					<Button onClick={closeView}>{m.done()}</Button>
+				</DialogFooter>
+			</div>
+		);
 
 	const submit = () => {
 		if (isCreating) return;
@@ -105,7 +136,7 @@ function LinkForm({ item }: { item: Item }) {
 			<p className="mb-1 max-w-xl text-pretty text-ink-soft">
 				{m.share_intro()}
 			</p>
-			<OpenLinks item={item} />
+			<OpenLinks item={item} history={history} />
 			<Still isStill={isCreating}>
 				<FieldGroup
 					label={m.share_who()}
@@ -246,10 +277,16 @@ function ShareWithTeam({ item }: { item: Item }) {
 }
 
 /** Whoever makes another link should know about the ones that are open. */
-function OpenLinks({ item }: { item: Item }) {
+function OpenLinks({
+	item,
+	history,
+}: {
+	item: Item;
+	history: ReturnType<typeof useRuntimeShareHistory>;
+}) {
 	const { m } = useI18n();
 	const { show } = useItemActions();
-	const history = useRuntimeShareHistory(item.accountId, item.id, true);
+
 	const { askToRevoke, question } = useRevoke(({ id }: ShareLinkSummary) =>
 		history.revoke(id),
 	);
@@ -363,12 +400,15 @@ function NewLinks({ share, item }: { share: CreatedShare; item: Item }) {
 				>
 					{m.share_links_all()}
 				</Button>
-				<SharePreview
-					item={share.item}
-					terms={terms}
-					isForOne={first.email !== null}
-					endsAt={made.endsAt}
-				/>
+				{/^https?:\/\//i.test(made.url) && URL.canParse(made.url) && (
+					<SharePreview
+						item={share.item}
+						origin={new URL(made.url).origin}
+						terms={terms}
+						isForOne={first.email !== null}
+						endsAt={made.endsAt}
+					/>
+				)}
 				<Button onClick={closeView} data-testid="share-done-button">
 					{m.done()}
 				</Button>

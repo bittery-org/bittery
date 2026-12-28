@@ -472,6 +472,7 @@ enum ErrorCode: String, Decodable, Hashable, Sendable {
 	case removedFromTeam = "REMOVED_FROM_TEAM"
 	case accountDeleted = "ACCOUNT_DELETED"
 	case serverClosed = "SERVER_CLOSED"
+	case shareLinksDisabled = "SHARE_LINKS_DISABLED"
 	case conflict = "CONFLICT"
 	case rateLimited = "RATE_LIMITED"
 	case payloadTooLarge = "PAYLOAD_TOO_LARGE"

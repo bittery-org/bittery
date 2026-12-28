@@ -4,6 +4,7 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.protocol.CreatedShareLink
+import com.bittery.mobile.core.protocol.ErrorCode
 import com.bittery.mobile.core.protocol.ItemAuthor
 import com.bittery.mobile.core.protocol.ItemCategory
 import com.bittery.mobile.core.protocol.ItemProjection
@@ -22,6 +23,7 @@ import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.core.protocol.SecureNoteItemData
 import com.bittery.mobile.core.protocol.ServerSearch
 import com.bittery.mobile.core.protocol.ShareLinkAccessMode
+import com.bittery.mobile.core.protocol.TeamPageProblem
 import com.bittery.mobile.ui.sharing.Left
 import com.bittery.mobile.ui.sharing.MOST_ADDRESSES
 import com.bittery.mobile.ui.sharing.ShareTime
@@ -50,7 +52,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ShareViewModelTest {
 	/** Makes a link for everybody but the ones in [refused]. */
-	private class Links(private val sendsMail: Boolean = true) : CoreClient {
+	private class Links(private val sendsMail: Boolean = true, private val disabled: Boolean = false) : CoreClient {
 		val refused = mutableMapOf<String?, RuntimeErrorCode>()
 		val asked = mutableListOf<RuntimeRequest.CreateShare>()
 
@@ -71,7 +73,10 @@ class ShareViewModelTest {
 					asked += request
 					answers.await()
 					val email = request.draft.allowedEmail
-					refused[email]?.let { RuntimeOutcome.Failed(RuntimeError(it, "")) }
+					if (disabled) {
+						val problem = TeamPageProblem(ErrorCode.ShareLinksDisabled, message = "", requestId = "", retryAfterSeconds = null, retryable = false, status = 403)
+						RuntimeOutcome.Failed(RuntimeError(RuntimeErrorCode.AccessDenied, "", problem))
+					} else refused[email]?.let { RuntimeOutcome.Failed(RuntimeError(it, "")) }
 						?: RuntimeOutcome.Succeeded(
 							RuntimeResponse.ShareLinkCreated("lena", "item", CreatedShareLink("2026-12-31T10:00:00Z", "https://share/#$email")),
 						)
@@ -172,6 +177,14 @@ class ShareViewModelTest {
 			assertEquals(ShareTime.Day.expires, link.draft.expiresIn)
 		}
 		assertEquals(false, model.terms?.isOnce)
+	}
+
+	@Test
+	fun `disabled links explain why nothing was created`() {
+		val model = open(Links(disabled = true))
+		model.create()
+		assertEquals(R.string.share_admin_disabled, model.problem)
+		assertTrue(model.links.isEmpty())
 	}
 
 	@Test

@@ -4,9 +4,9 @@
 	"version": "0.6.0",
 	"identifier": "com.bittery.desktop",
 	"build": {
-		"beforeDevCommand": "node scripts/prepare-postgres.mjs && pnpm dev:vite",
+		"beforeDevCommand": "node scripts/prepare-postgres.mjs && pnpm build:recipient && pnpm dev:vite",
 		"devUrl": "http://localhost:3002",
-		"beforeBuildCommand": "tsc && vite build && node scripts/prepare-native-host.mjs",
+		"beforeBuildCommand": "tsc && vite build && pnpm build:recipient && node scripts/prepare-native-host.mjs",
 		"frontendDist": "../dist"
 	},
 	"app": {

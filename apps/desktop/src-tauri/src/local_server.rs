@@ -1,6 +1,6 @@
 //! A Server belongs to the app, independently of its window, the renderer and any open Account.
 use bittery_client_native::{NativeHttpClient, NativeRuntime};
-use bittery_server::ServerRuntime;
+use bittery_server::{DesktopShareLinks, ServerRuntime};
 use std::{path::PathBuf, sync::Arc};
 use tauri::{AppHandle, Manager, State};
 use tokio::{
@@ -21,6 +21,7 @@ pub(crate) struct LocalServer {
 struct Running {
     backups: bittery_server::BackupControl,
     address: String,
+    shares: Arc<DesktopShareLinks>,
     stop: oneshot::Sender<()>,
     task: JoinHandle<()>,
 }
@@ -56,7 +57,7 @@ impl LocalServer {
     /// A successful start may have finished a deliberate recovery, including
     /// after a retry. Only then can new local Accounts sign in here again.
     async fn start_for_setup(&self, runtime: &NativeRuntime) -> Result<String, ()> {
-        let address = self.start().await?;
+        let address = self.start(runtime).await?;
         self.guard_retired(runtime);
         Ok(address)
     }
@@ -66,10 +67,10 @@ impl LocalServer {
         if !runtime.core().has_local_account() || bittery_server::is_retired(&self.folder) {
             return Ok(false);
         }
-        self.start().await.map(|_| true)
+        self.start(runtime).await.map(|_| true)
     }
 
-    async fn start(&self) -> Result<String, ()> {
+    async fn start(&self, runtime: &NativeRuntime) -> Result<String, ()> {
         let mut running = self.running.lock().await;
         if *self.quitting.borrow() {
             return Err(());
@@ -84,6 +85,25 @@ impl LocalServer {
             _ = quit.wait_for(|quitting| *quitting) => return Err(()),
         };
         let backups = server.backups().ok_or(())?;
+        let resources = self.bin.parent().and_then(|path| path.parent()).ok_or(())?;
+        let shares = Arc::new(
+            server
+                .desktop_share_links(
+                    resources.join("recipient"),
+                    if cfg!(test) { 57252 } else { 3031 },
+                )
+                .ok_or(())?,
+        );
+        let publication = crate::share_links::Publication(shares.clone());
+        if runtime
+            .core()
+            .install_desktop_publication(Arc::new(publication))
+            .await
+            .is_err()
+        {
+            let _ = server.run_in_desktop(async {}).await;
+            return Err(());
+        };
         let client = self.client.clone();
         client.set_local_server(Some(server.app()));
         let (stop, stopped) = oneshot::channel();
@@ -100,10 +120,21 @@ impl LocalServer {
         *running = Some(Running {
             backups,
             address: address.clone(),
+            shares,
             stop,
             task,
         });
         Ok(address)
+    }
+
+    pub(crate) async fn share_links(&self) -> Result<Arc<DesktopShareLinks>, ()> {
+        self.running
+            .lock()
+            .await
+            .as_ref()
+            .filter(|server| !server.task.is_finished())
+            .map(|server| server.shares.clone())
+            .ok_or(())
     }
 
     pub(crate) async fn stop(&self) {

@@ -20,6 +20,7 @@ export function useRuntimeShareHistory(
 	const [view, setView] = useState<{
 		scope: HistoryScope;
 		links: readonly ShareLinkSummary[];
+		baseShareUrl?: string;
 		loading: boolean;
 		failed: boolean;
 	} | null>(null);
@@ -33,7 +34,13 @@ export function useRuntimeShareHistory(
 					{ signal: scope.controller.signal },
 				);
 				scope.controller.signal.throwIfAborted();
-				setView({ scope, links: result.links, loading: false, failed: false });
+				setView({
+					scope,
+					links: result.links,
+					baseShareUrl: result.baseShareUrl,
+					loading: false,
+					failed: false,
+				});
 			} catch (error) {
 				if (!scope.controller.signal.aborted)
 					setView({ scope, links: [], loading: false, failed: true });
@@ -116,6 +123,7 @@ export function useRuntimeShareHistory(
 			: null;
 	return {
 		links: visible?.links ?? [],
+		baseShareUrl: visible?.baseShareUrl,
 		isLoading: visible?.loading ?? false,
 		failed: visible?.failed ?? false,
 		revoke,
