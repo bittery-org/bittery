@@ -302,7 +302,7 @@ impl SerializedHttpExecutor for NativeHttpExecutor {
         &self,
         origin: &str,
         pin: bittery_client_core::TlsPin,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<Vec<u8>, RuntimeError> {
         self.client.verify_route(origin, pin).await
     }
 

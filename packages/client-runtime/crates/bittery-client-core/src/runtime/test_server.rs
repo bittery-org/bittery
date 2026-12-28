@@ -1952,9 +1952,19 @@ fn received(request: &Value) -> Received {
 
 #[async_trait]
 impl SerializedHttpExecutor for TestServer {
-    async fn verify_route(&self, origin: &str, pin: crate::TlsPin) -> Result<(), RuntimeError> {
-        if origin == SAVED_ROUTE && self.state().tls_key == Some(pin) {
-            Ok(())
+    async fn verify_route(
+        &self,
+        origin: &str,
+        pin: crate::TlsPin,
+    ) -> Result<Vec<u8>, RuntimeError> {
+        let state = self.state();
+        if origin == SAVED_ROUTE && state.tls_key == Some(pin) {
+            let metadata = if state.desktop {
+                super::find_server_tests::metadata_with(&["desktop-server"])
+            } else {
+                super::find_server_tests::metadata()
+            };
+            Ok(serde_json::to_vec(&metadata).unwrap())
         } else {
             Err(RuntimeError::new(
                 crate::RuntimeErrorCode::ServerKeyMismatch,

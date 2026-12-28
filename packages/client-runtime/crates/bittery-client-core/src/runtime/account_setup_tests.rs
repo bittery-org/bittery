@@ -530,10 +530,19 @@ fn problem(status: u16, detail: &str) -> Value {
 
 #[async_trait]
 impl SerializedHttpExecutor for SetupServer {
-    async fn verify_route(&self, origin: &str, pin: crate::TlsPin) -> Result<(), RuntimeError> {
+    async fn verify_route(
+        &self,
+        origin: &str,
+        pin: crate::TlsPin,
+    ) -> Result<Vec<u8>, RuntimeError> {
         assert_eq!(origin, super::test_server::SAVED_ROUTE);
         assert_eq!(pin, [0xab; 32]);
-        Ok(())
+        Ok(
+            serde_json::to_vec(&super::find_server_tests::metadata_with(&[
+                "desktop-server",
+            ]))
+            .unwrap(),
+        )
     }
 
     async fn invoke(&self, request_json: Zeroizing<String>) -> Result<String, RuntimeError> {

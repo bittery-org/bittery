@@ -366,9 +366,11 @@ test("a link still needs confirmation before its address appears", async () => {
 	await screen.findByRole("dialog", { name: "home.example.test" });
 	expect(screen.queryByLabelText("Address")).toBeNull();
 	await click("Connect");
-	expect(
-		(await screen.findByLabelText<HTMLInputElement>("Address")).value,
-	).toBe(address);
+	const input = await screen.findByLabelText<HTMLInputElement>("Address");
+	expect(input.value).toBe(address);
+	expect(input.type).toBe("password");
+	fireEvent.change(input, { target: { value: "https://home.example.test" } });
+	expect(input.type).toBe("text");
 	expect(start).not.toHaveBeenCalled();
 	expect(ask).not.toHaveBeenCalled();
 });

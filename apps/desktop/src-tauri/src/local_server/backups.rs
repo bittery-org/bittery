@@ -202,9 +202,13 @@ fn show_result(window: &WebviewWindow, result: Result<PathBuf, ()>) {
 }
 
 /// An interrupted copy is still a retired Server. Finish the same export without reopening it.
-pub(super) async fn resume_move(server: &LocalServer, window: &WebviewWindow) -> bool {
+pub(super) async fn resume_move(
+    server: &LocalServer,
+    runtime: &NativeRuntime,
+    window: &WebviewWindow,
+) -> bool {
     if !bittery_server::move_pending(&server.folder) {
-        if bittery_server::is_retired(&server.folder) {
+        if bittery_server::is_retired(&server.folder) && runtime.core().needs_move_reminder() {
             window
                 .dialog()
                 .message(message!("backup_retired"))

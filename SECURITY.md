@@ -499,7 +499,9 @@ must both match before HTTP. A resolver that cannot use multicast DNS, a firewal
 system DNS listener may make discovery unavailable. The owner can still scan a fresh code.
 
 The pairing code contains the door secret and TLS pin. A manually added address must first pass
-a credential-free HTTPS check. To pair again through a saved or rediscovered address, confirm
+a credential-free HTTPS check. After a move, Core uses the capabilities returned by that
+pinned check to distinguish Desktop from the container. A pasted pairing link is masked
+during setup. To pair again through a saved or rediscovered address, confirm
 any new Server key and sign in. Core checks the User ID and the Account key envelope from the
 previous unlock before using the existing Replica and key history. When saving a route, Core
 also remembers the public key fingerprint derived from the unlocked Account’s private key.

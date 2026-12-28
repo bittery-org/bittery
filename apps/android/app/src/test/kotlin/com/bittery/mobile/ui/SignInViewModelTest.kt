@@ -170,12 +170,21 @@ class SignInViewModelTest {
 	}
 
 	@Test
-	fun `a server code passes the pin to Core and shows only the host`() = runTest {
+	fun `a server code passes the pin to Core and still asks for both secrets`() = runTest {
 		val link = "https://bittery.brandt.example/open#k7qm-x2pd-9rtw-h4vz-c3nb?pin=" + "ab".repeat(32)
 		assertTrue(model.readAddress(link))
 		assertEquals("bittery.brandt.example", model.address.text.toString())
 		model.next()
 		assertEquals(link, core.searched.single())
+		assertEquals(SignInStep.Email, model.steps.last())
+		model.email.setTextAndPlaceCursorAtEnd("lena@brandt.example")
+		model.next()
+		assertEquals(SignInStep.SecretKey, model.steps.last())
+		assertTrue(model.secretKey.text.text.isEmpty())
+		assertTrue(model.secretKey.readCode("lena@brandt.example"))
+		model.next()
+		assertEquals(SignInStep.Password, model.steps.last())
+		assertNull(signedIn)
 	}
 
 	@Test

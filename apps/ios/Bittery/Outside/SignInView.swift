@@ -109,6 +109,7 @@ private struct NextButton: View {
 /// The first question of an app that did not come from a Server: where is it?
 private struct ServerStep: View {
 	@Bindable var model: SignInModel
+	@Environment(\.look) private var look
 	@State private var isScanning = false
 	@State private var isChoosing = false
 
@@ -127,8 +128,8 @@ private struct ServerStep: View {
 	}
 
 	private var page: some View {
-		Step(step: .server, model: model, title: .serverStepTitle, text: .serverStepText) {
-			Field(label: .serverStepAddress, text: $model.address, placeholder: .serverStepPlaceholder, error: model.problem)
+		Step(step: .server, model: model, title: .serverStepTitle, text: .mobileServerStep) {
+			Field(label: .serverStepAddress, text: $model.address, placeholder: .serverStepPlaceholder, error: model.problem, isSecret: model.address.contains("#"))
 				.keyboardType(.URL)
 				.textInputAutocapitalization(.never)
 				.submitLabel(.continue)
@@ -145,6 +146,9 @@ private struct ServerStep: View {
 			}
 			.disabled(model.isWorking)
 			.padding(.top, 4)
+			if model.address.isEmpty {
+				Text(.mobileServerStart).writing(.row).foregroundStyle(look.inkQuiet).padding(.top, 8)
+			}
 		}
 	}
 }
@@ -173,7 +177,7 @@ private struct EmailStep: View {
 	@Environment(\.look) private var look
 
 	var body: some View {
-		Step(step: .email, model: model, title: .signInTitle, text: .signInText) {
+		Step(step: .email, model: model, title: .signInTitle, text: .mobileSignInText) {
 			Field(label: .signInEmail, text: $model.email, error: model.problem)
 				.keyboardType(.emailAddress)
 				.textContentType(.emailAddress)
@@ -182,7 +186,7 @@ private struct EmailStep: View {
 				.onSubmit { Task { await model.next() } }
 			NextButton(text: .outsideContinue, model: model)
 			QuietLink(.serverStepOther, action: model.back).padding(.top, 4)
-			Text(.signInNoAccount).writing(.row).foregroundStyle(look.inkQuiet).padding(.top, 8)
+			Text(.mobileSignInNoAccount).writing(.row).foregroundStyle(look.inkQuiet).padding(.top, 8)
 		}
 	}
 }

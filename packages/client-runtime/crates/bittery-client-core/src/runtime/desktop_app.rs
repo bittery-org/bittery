@@ -74,6 +74,28 @@ impl Runtime {
         self.access().local_accounts().next().is_some()
     }
 
+    /// Reconnecting on the former host leaves the locked copy in place.
+    /// Matching the User ID only dismisses a reminder. It never grants access.
+    pub fn needs_move_reminder(&self) -> bool {
+        let access = self.access();
+        let mut local = access.local_accounts();
+        local.any(|id| {
+            let Some(old) = self.replica.snapshot(id) else {
+                return true;
+            };
+            !access.accounts.iter().any(|(other, account)| {
+                account
+                    .identity
+                    .as_ref()
+                    .is_some_and(|identity| identity.server_url != crate::LOCAL_ORIGIN)
+                    && self
+                        .replica
+                        .snapshot(other)
+                        .is_some_and(|new| new.user_id == old.user_id)
+            })
+        })
+    }
+
     /// Serialize startup with removal. Unlike a window observation this host
     /// stays attached across a Device Wipe and a subsequent new setup.
     pub async fn install_desktop_publication(

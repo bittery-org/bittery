@@ -103,6 +103,9 @@ function Popup({
 				>
 					{m.window_download()}
 				</Button>
+				<p className="mt-3 text-pretty text-ink-soft text-small">
+					{m.window_missing_web()}
+				</p>
 			</Asking>
 		);
 	if (view.type === "connect")

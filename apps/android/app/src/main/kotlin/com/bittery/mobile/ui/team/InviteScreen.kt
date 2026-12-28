@@ -171,6 +171,7 @@ private fun InviteForm(model: InviteViewModel, vaults: List<VaultProjection>) {
 		if (model.isAdmin) Text(stringResource(R.string.invite_role_admin), Modifier.padding(top = 6.dp), look.inkQuiet, style = Type.tiny)
 	}
 	if (vaults.any { it.isShared && it.isManaged }) WishedVaults(model.vaults, vaults) { model.vaults = it }
+	Text(stringResource(R.string.invite_browser), color = look.inkSoft, style = Type.small)
 }
 
 /** What somebody gets as soon as they have joined: which Vaults, and what they may do in each. */

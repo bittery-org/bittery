@@ -180,7 +180,7 @@ pub(crate) async fn resume_local_server(
     server: State<'_, LocalServer>,
     runtime: State<'_, Arc<NativeRuntime>>,
 ) -> Result<(), ()> {
-    if backups::resume_move(&server, &window).await {
+    if backups::resume_move(&server, &runtime, &window).await {
         return Ok(());
     }
     server.resume(&runtime).await.map(|_| ())

@@ -67,6 +67,7 @@ struct InviteSheet: View {
 			if role == .admin { Text(.inviteRoleAdmin).writing(.small).foregroundStyle(look.inkQuiet) }
 		}
 		if !vaults.isEmpty { WishedVaults(wishes: $wishes, vaults: vaults) }
+		Text(.inviteBrowser).writing(.small).foregroundStyle(look.inkSoft)
 		Button { Task { await send() } } label: { Text(.inviteMake) }.bitteryButton(.main, .wide, busy: model.isBusy("invite") ? .inviteSending : nil)
 	}
 

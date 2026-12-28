@@ -154,7 +154,7 @@ private fun ServerStep(
 			AccountWaitingReason.AccountDeleted -> R.string.gone_account_title to R.string.gone_account_text
 			AccountWaitingReason.ServerKeyMismatch -> R.string.server_step_title to R.string.error_server_key_mismatch
 			AccountWaitingReason.ServerClosed -> R.string.closed_title to R.string.closed_text_refused
-			else -> R.string.server_step_title to R.string.server_step_text
+			else -> R.string.server_step_title to R.string.mobile_server_step
 		}
 	var isScanning by rememberSaveable { mutableStateOf(false) }
 	val files = LocalContext.current.contentResolver
@@ -166,6 +166,7 @@ private fun ServerStep(
 			model.address,
 			stringResource(R.string.server_step_address),
 			placeholder = stringResource(R.string.server_step_placeholder),
+			isSecret = '#' in model.address.text,
 			error = now.problem?.let { stringResource(it) },
 			isEnabled = !now.isWorking,
 			keyboard = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
@@ -189,6 +190,8 @@ private fun ServerStep(
 			if (onLeave != null) QuietLink(stringResource(R.string.ui_back), onLeave)
 			if (onOtherAccount != null) QuietLink(stringResource(R.string.unlock_other_account), onOtherAccount)
 		}
+		if (model.address.text.isEmpty())
+			Text(stringResource(R.string.mobile_server_start), Modifier.padding(top = 8.dp), color = look.inkQuiet, style = Type.row)
 	}
 	if (isScanning)
 		CodeScanner(Scanned.Server, onRead = { code -> model.readAddress(code).also { if (it) isScanning = false } }, onLeave = { isScanning = false })
@@ -218,7 +221,7 @@ private fun ServerConsent(isAllowed: Boolean, onChange: (Boolean) -> Unit, keyCh
 
 @Composable
 private fun EmailStep(model: SignInViewModel, now: SignIn) {
-	Step(SignInStep.Email, now, R.string.sign_in_title, stringResource(R.string.sign_in_text)) {
+	Step(SignInStep.Email, now, R.string.sign_in_title, stringResource(R.string.mobile_sign_in_text)) {
 		Field(
 			model.email,
 			stringResource(R.string.sign_in_email),
@@ -229,7 +232,7 @@ private fun EmailStep(model: SignInViewModel, now: SignIn) {
 		MainButton(R.string.outside_continue, model::next, now.isWorking, R.string.outside_waiting)
 		QuietLinks { QuietLink(stringResource(R.string.server_step_other), model::back) }
 		Text(
-			stringResource(R.string.sign_in_no_account),
+			stringResource(R.string.mobile_sign_in_no_account),
 			Modifier.padding(top = 8.dp),
 			color = look.inkQuiet,
 			style = Type.row,

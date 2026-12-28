@@ -271,7 +271,11 @@ pub trait SerializedHttpExecutor: crate::ports::HostPort {
     }
 
     /// Only native TLS can check the pinned leaf at this exact origin.
-    async fn verify_route(&self, _origin: &str, _pin: crate::TlsPin) -> Result<(), RuntimeError> {
+    async fn verify_route(
+        &self,
+        _origin: &str,
+        _pin: crate::TlsPin,
+    ) -> Result<Vec<u8>, RuntimeError> {
         Err(RuntimeError::new(
             RuntimeErrorCode::AccessDenied,
             "native TLS required",
@@ -359,8 +363,14 @@ impl HttpTransport {
         &self,
         origin: &str,
         pin: crate::TlsPin,
-    ) -> Result<(), RuntimeError> {
-        self.executor.verify_route(origin, pin).await
+    ) -> Result<crate::server_contract::ApiMetadata, RuntimeError> {
+        let bytes = self.executor.verify_route(origin, pin).await?;
+        serde_json::from_slice(&bytes).map_err(|_| {
+            RuntimeError::new(
+                RuntimeErrorCode::ConnectionRequired,
+                "invalid Server metadata",
+            )
+        })
     }
 
     /// Measures the deadline of everything that goes over the network.

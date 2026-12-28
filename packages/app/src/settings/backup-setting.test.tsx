@@ -94,7 +94,8 @@ test("a move waits for pending changes in every local Account and setup never se
 	// During Travel mode Core withholds the count for a hidden Operation.
 	// The per-Account counters serve other workflows and must not be added here.
 	await publish("13");
-	await screen.findByText(/Check every Account outside Travel mode/);
+	await screen.findByText(/Cannot confirm that all changes reached the Server/);
+	expect(screen.queryByText(/Travel mode/i)).toBeNull();
 	expect(screen.queryByText(/remaining changes on this computer/)).toBeNull();
 	expect(transfer.disabled).toBe(true);
 	fireEvent.click(transfer);

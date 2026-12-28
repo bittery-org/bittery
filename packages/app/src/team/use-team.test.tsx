@@ -12,6 +12,7 @@ const { ItemsProvider } = await import("../items/items-provider");
 const { useTeam, useTeamPeople } = await import("./use-team");
 const { OwnWait } = await import("./own-wait");
 const { TeamPage } = await import("./team-page");
+const { InviteDialog } = await import("./invite-dialog");
 const { FrameContext } = await import("../frame/frame-context");
 const { LeavingProvider } = await import("../frame/leaving");
 
@@ -100,4 +101,19 @@ test("a person knows themselves by who they are, not by their address", async ()
 	const { runtime } = await open(<Others />);
 	expect(screen.getByRole("status").textContent).toBe("ben");
 	await runtime.close();
+});
+
+test("the browser requirement is visible before creating an invitation", async () => {
+	const account = await open(<InviteDialog isOpen onChange={() => {}} />);
+	const dialog = screen.getByRole("dialog");
+	expect(dialog.textContent).toContain("HTTPS without a certificate warning");
+	expect(dialog.textContent).toContain("Public share links");
+	expect(account.sent("createTeamInvitation")).toHaveLength(0);
+	fireEvent.change(screen.getByRole("textbox"), {
+		target: { value: "lee@example.test" },
+	});
+	fireEvent.click(screen.getByRole("button", { name: "Create invitation" }));
+	await account.wait();
+	expect(account.sent("createTeamInvitation")).toHaveLength(1);
+	await account.runtime.close();
 });

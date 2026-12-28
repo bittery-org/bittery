@@ -150,6 +150,9 @@ function InviteForm({
 				/>
 			</FieldGroup>
 			{canGiveVaults && <WishedVaults wishes={vaults} onChange={setVaults} />}
+			<p className="text-pretty text-ink-soft text-small">
+				{m.invite_browser()}
+			</p>
 			<DialogFooter className="mt-1 phone:mt-auto">
 				<Button onClick={onDone} className="phone:hidden">
 					{m.cancel()}

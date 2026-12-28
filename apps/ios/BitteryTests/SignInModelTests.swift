@@ -13,6 +13,7 @@ struct SignInModelTests {
 			return switch request {
 			case .findServer("bittery.test", _): .succeeded(.serverSearched(answer: .found(sendsMail: false, serverUrl: SignInModelTests.address)))
 			case .findServer(SignInModelTests.address, _): .succeeded(.serverSearched(answer: .found(sendsMail: false, serverUrl: SignInModelTests.address)))
+			case .findServer(SignInModelTests.pairingLink, _): .succeeded(.serverSearched(answer: .found(sendsMail: false, serverUrl: SignInModelTests.pairingLink)))
 			case .findServer("closed.test", _): .succeeded(.serverSearched(answer: .closed(hasSecret: false)))
 			case .findServer("closed.test/open#k7qm", _): .succeeded(.serverSearched(answer: .closed(hasSecret: false)))
 			case .findServer("closed.test/open#aaaa-bbbb-cccc-dddd-eeee", _): .succeeded(.serverSearched(answer: .closed(hasSecret: true)))
@@ -42,6 +43,7 @@ struct SignInModelTests {
 	private nonisolated static let key = "A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2"
 	/// What stands behind the # opens the Server.
 	private nonisolated static let address = "https://bittery.test/open#k7qm-x2pd-9rtw-h4vz-c3nb"
+	private nonisolated static let pairingLink = address + "?pin=" + String(repeating: "ab", count: 32)
 
 	private func model(_ core: OneServer = OneServer(), email: String = "Lena@Brandt.example ", onSignedIn: @escaping (String) -> Void = { _ in }) async -> SignInModel {
 		let model = SignInModel(core: core, known: nil, onSignedIn: onSignedIn)
@@ -101,13 +103,19 @@ struct SignInModelTests {
 		#expect(recovery.who.serverUrl == link)
 	}
 
-	@Test func aServerCodeKeepsThePinForTheFirstRequest() async {
+	@Test func aServerCodeKeepsThePinAndStillAsksForBothSecrets() async {
 		let core = OneServer()
-		let model = SignInModel(core: core, known: nil) { _ in }
-		let link = Self.address + "?pin=" + String(repeating: "ab", count: 32)
-		#expect(await model.readAddress(ofCode: link))
+		let model = SignInModel(core: core, known: nil) { _ in Issue.record("Signed in without a password") }
+		#expect(await model.readAddress(ofCode: Self.pairingLink))
 		#expect(model.address == "bittery.test")
-		#expect(await core.requests.last == .findServer(address: link, insecureTransportConfirmed: false))
+		#expect(await core.requests.last == .findServer(address: Self.pairingLink, insecureTransportConfirmed: false))
+		#expect(model.steps == [.email])
+		model.email = "lena@brandt.example"
+		await model.next()
+		#expect(model.steps.last == .secretKey && model.secretKey.isEmpty)
+		#expect(await model.readCode("kit"))
+		await model.next()
+		#expect(model.steps.last == .password)
 	}
 
 	@Test func aKitBringsTheWholeAddressAndThePageShowsOnlyItsHost() async {
