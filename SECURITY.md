@@ -410,8 +410,11 @@ only that listener. Keep the main Server private.
 
 In Desktop, enabling publication or changing the address requires an unlocked local
 Account and its master password. Core checks both. Locking leaves approved links
-available. Desktop resumes an approved address only while a local Account remains.
-Removing the last one closes the listener and clears the address.
+available. Desktop binds approval to the local installation of the Account that gave it.
+Removing that Account or wiping the Device stops the listener. Even if the saved file cannot
+be removed, signing in again creates a fresh installation and cannot restore this consent.
+Turning the switch off closes the socket first. If the disk cannot record the change,
+remove the saved address before restarting Desktop.
 
 That port has its own router for the share page, its script, styles, fonts and decryption
 module, and four operations under `/api/v1/public/share-links/{token}`. They check the link,

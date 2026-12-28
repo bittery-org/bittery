@@ -44,10 +44,12 @@ By default the [one container](/docs/self-hosting/one-container) uses the privat
 
 Set up the same HTTPS proxy on the laptop, forwarding only to `127.0.0.1:3031`. Desktop listens there only when you enter the HTTPS address in **Settings → Links for people outside** and confirm with the master password of an unlocked local account. The proxy must replace forwarding headers. Keep other local processes you run trustworthy. The switch tells you the local listener is on. Check outside access yourself.
 
-Until then you cannot create links. Keep the computer awake, connected and running Bittery. Locking your Vaults leaves links available. Quitting stops them. Removing the last local account turns off the listener and clears the saved address. Bittery runs no relay and hosts no copy. Links for a specific email address need a mail server. Desktop’s local server sends no mail.
+Until then you cannot create links. Keep the computer awake, connected and running Bittery. Locking your Vaults leaves links available. Quitting stops them. Removing the account that turned links on or wiping the Device ends that approval. Signing in again requires a new approval. Bittery runs no relay and hosts no copy. Links for a specific email address need a mail server. Desktop’s local server sends no mail.
 
 ## Turn off access
 
-Remove the public proxy route and the container’s share settings and port mapping, or turn off the Desktop switch. Existing links still work on the private Web address.
+Remove the public proxy route and the container’s share settings and port mapping, or turn off the Desktop switch. In the container, existing links still work on the private Web address. Desktop alone has no private Web page for recipients. If Desktop cannot save the change, links stop immediately. Remove the saved address before restarting Bittery.
 
-**Administration → Who gets in? → Share links** stops all links on both addresses, even for someone who knows the whole server address. The same expiry, one-time use, revocation and visitor limits apply on both. The share key after `#` stays in the browser. Always send the complete link privately.
+For the one container, administrators can turn off **Administration → Who gets in? → Share links** to stop all links on both addresses, even for someone who knows the whole server address. The local Server in Desktop has no such administration page. Turn off **Links for people outside** there or revoke individual links.
+
+The same expiry, one-time use, revocation and visitor limits apply on both. The share key after `#` stays in the browser. Always send the complete link privately.

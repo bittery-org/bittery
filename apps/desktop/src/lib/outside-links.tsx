@@ -3,6 +3,7 @@ import {
 	SettingForm,
 	SettingRow,
 	SettingText,
+	useAttempt,
 } from "@bittery/app";
 import {
 	useRuntimeAccountIdentity,
@@ -39,6 +40,8 @@ function LocalSetting({ accountId }: { accountId: string }) {
 	const { data, isError, refetch } = useQuery({
 		queryKey,
 		queryFn: outsideLinks,
+		gcTime: 0,
+		refetchOnMount: "always",
 	});
 	const state = data?.listening
 		? m.outside_links_on({ url: data.url ?? "" })
@@ -76,35 +79,36 @@ function Form({
 	const [url, setUrl] = useState(setting.url ?? "");
 	const client = useQueryClient();
 	const [password, setPassword] = useState("");
-	const [pending, setPending] = useState(false);
+	const attempt = useAttempt();
 	const [problem, setProblem] = useState<string | null>(null);
 	const canTurnOn = url.trim() && password;
-	const turn = async (on: boolean) => {
-		if (pending || (on && !canTurnOn)) return;
-		setPending(true);
-		setProblem(null);
-		// Keep the proof out of the query and mutation caches.
-		setPassword("");
-		try {
-			await setOutsideLinks({
-				accountId,
-				url: on ? url.trim() : null,
-				masterPassword: on ? password : null,
-			});
-			announce(
-				on ? m.outside_links_on({ url: url.trim() }) : m.outside_links_off(),
-			);
-		} catch (error) {
-			setProblem(
-				error === "denied"
-					? m.outside_links_denied()
-					: m.outside_links_problem(),
-			);
-		} finally {
-			await client.invalidateQueries({ queryKey });
-			setPending(false);
-		}
-	};
+	const turn = (on: boolean) =>
+		attempt.run(async () => {
+			if (on && !canTurnOn) return;
+			setProblem(null);
+			// Keep the proof out of the query and mutation caches.
+			setPassword("");
+			try {
+				await setOutsideLinks({
+					accountId,
+					url: on ? url.trim() : null,
+					masterPassword: on ? password : null,
+				});
+				announce(
+					on ? m.outside_links_on({ url: url.trim() }) : m.outside_links_off(),
+				);
+			} catch (error) {
+				setProblem(
+					error === "denied"
+						? m.outside_links_denied()
+						: error === "not-saved"
+							? m.outside_links_off_failed()
+							: m.outside_links_problem(),
+				);
+			} finally {
+				await client.invalidateQueries({ queryKey });
+			}
+		});
 	return (
 		<SettingForm
 			onSubmit={() => {}}
@@ -113,7 +117,7 @@ function Form({
 			<SettingText>{m.outside_links_reachable()}</SettingText>
 			<SettingText>{m.outside_links_proxy()}</SettingText>
 			<SettingText>{m.outside_links_existing()}</SettingText>
-			<Still isStill={pending}>
+			<Still isStill={attempt.isRunning}>
 				<Field label={m.outside_links_address()}>
 					<Input
 						type="url"

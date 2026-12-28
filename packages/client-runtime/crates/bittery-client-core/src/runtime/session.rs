@@ -286,6 +286,7 @@ struct Observer {
 #[derive(Default)]
 pub(super) struct Access {
     pub(super) accounts: HashMap<AccountId, AccountAccess>,
+    pub(super) publication: Option<Arc<dyn DesktopPublication>>,
     /// Revoking browser access also invalidates any grant still held by the native host.
     pub(super) browser_generation: u64,
     /// Sign-ins, signups and recoveries. Their Account may not be known yet, so every Lock ends them.

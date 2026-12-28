@@ -181,10 +181,9 @@ async fn recipient_access_is_one_decision_for_both_addresses() {
             user_id: links.owner_user_id.clone(),
             item_id: links.item_id.clone(),
         };
-        assert_eq!(
-            create(&app, &actor, "off").await.status,
-            StatusCode::BAD_REQUEST
-        );
+        let creation = create(&app, &actor, "off").await;
+        assert_eq!(creation.status, StatusCode::FORBIDDEN);
+        assert_eq!(creation.body["code"], "SHARE_LINKS_DISABLED");
         for router in [&private, &public] {
             for action in ["", "/accesses", "/email-accesses", "/email-verifications"] {
                 let (status, error) = ask(router, &active, action).await;

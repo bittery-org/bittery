@@ -83,17 +83,25 @@ function LinkForm({ item }: { item: Item }) {
 	if (history.baseShareUrl === "" || (local && !history.baseShareUrl))
 		return (
 			<div className={formLook}>
-				<p className="text-pretty text-ink-soft" role="status">
-					{history.failed || offline
-						? m.share_offline()
-						: history.isLoading
-							? m.door_checking()
+				{history.failed ? (
+					<div role="alert">
+						<p className="mb-3 text-pretty text-ink-soft">
+							{offline ? m.share_offline() : m.share_links_failed()}
+						</p>
+						<Button onClick={history.retry}>{m.try_again()}</Button>
+					</div>
+				) : (
+					<p className="text-pretty text-ink-soft" role="status">
+						{history.isLoading
+							? m.share_links_loading()
 							: local
 								? m.outside_links_needed()
 								: m.share_admin_disabled()}
-				</p>
+					</p>
+				)}
 				<OpenLinks item={item} history={history} />
 				<DialogFooter>
+					<ShareWithTeam item={item} />
 					<Button onClick={closeView}>{m.done()}</Button>
 				</DialogFooter>
 			</div>

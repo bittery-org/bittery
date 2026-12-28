@@ -156,9 +156,13 @@ async fn create_share_link(
     .is_some();
     if !already_decided {
         // A replay still returns the retained answer for the original address.
-        if base_share_url.is_empty()
-            || !crate::domains::door::are_share_links_open(&state.db_pool).await?
-        {
+        if !crate::domains::door::are_share_links_open(&state.db_pool).await? {
+            return Err(ApiError::new(
+                ErrorCode::ShareLinksDisabled,
+                "Share links are turned off on this server.",
+            ));
+        }
+        if base_share_url.is_empty() {
             return Err(crate::error::AppError::bad_request("Share links are turned off").into());
         }
         let limit = crate::shared::rate_limit::share_create_daily_limit(&state.config.rate_limit);

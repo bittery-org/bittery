@@ -57,18 +57,26 @@ mock.module("../items/item-actions", () => ({
 	useItemActions: () => ({
 		view: card.view,
 		closeView: () => {},
-		canWrite: () => false,
+		canWrite: () => team,
 		show: () => {},
 	}),
 }));
 mock.module("../items/items-provider", () => ({
-	useItems: () => ({ accountId: "account", vaults: [] }),
+	useItems: () => ({
+		accountId: "account",
+		vaults: [{ id: "shared", type: "team", writable: true }],
+	}),
 }));
 mock.module("../items/open-item", () => ({
 	useOpenItem: () => ({ openId: card.openId }),
 }));
-mock.module("../items/move-chooser", () => ({ MoveChooser: () => null }));
+mock.module("../items/move-chooser", () => ({
+	MoveChooser: ({ isOpen }: { isOpen: boolean }) =>
+		isOpen ? <div data-testid="choose-team-vault" /> : null,
+}));
 let local = false;
+let team = false;
+let historyFailed = false;
 let baseShareUrl = "https://private.example/share/";
 mock.module("../platform", () => ({
 	usePlatform: () => ({
@@ -79,7 +87,16 @@ mock.module("../runtime/use-server-meta", () => ({
 	useServerSendsMail: () => true,
 }));
 mock.module("../runtime/use-runtime-share-history", () => ({
-	useRuntimeShareHistory: () => ({ links: [], baseShareUrl }),
+	useRuntimeShareHistory: () => {
+		const [retried, retry] = useState(false);
+		const failed = historyFailed && !retried;
+		return {
+			links: [],
+			baseShareUrl: failed ? undefined : baseShareUrl,
+			failed,
+			retry: () => retry(true),
+		};
+	},
 }));
 mock.module("../frame/leaving", () => ({
 	useLoss: (loss: Loss | (() => Loss)) => {
@@ -105,6 +122,8 @@ afterEach(() => {
 	more = {};
 	offline = null;
 	local = false;
+	team = false;
+	historyFailed = false;
 	baseShareUrl = "https://private.example/share/";
 });
 
@@ -499,4 +518,41 @@ test("an administrator can turn off creation without hiding link history", () =>
 	expect(screen.getByRole("status").textContent).toContain(
 		"share_admin_disabled",
 	);
+});
+
+test("an Item saved before its first Sync can retry the failed history read in place", () => {
+	local = true;
+	historyFailed = true;
+	render(page());
+	expect(screen.queryByTestId("share-create-button")).toBeNull();
+	fireEvent.click(screen.getByRole("button", { name: "try_again" }));
+	expect(screen.getByTestId("share-create-button")).toBeTruthy();
+	expect(createShare).not.toHaveBeenCalled();
+});
+
+test("sharing with the team still opens the Vault chooser when links are disabled", () => {
+	team = true;
+	baseShareUrl = "";
+	render(page());
+	fireEvent.click(screen.getByRole("button", { name: "share_with_team" }));
+	expect(screen.getByTestId("choose-team-vault")).toBeTruthy();
+	expect(screen.queryByTestId("share-create-button")).toBeNull();
+	expect(createShare).not.toHaveBeenCalled();
+});
+
+test("an administrator turning off links while the form is open explains the refusal", async () => {
+	createShare.mockImplementationOnce(async () => {
+		throw new RuntimeRequestError("ACCESS_DENIED", "", {
+			code: "SHARE_LINKS_DISABLED",
+			status: 403,
+			message: "",
+			requestId: "request",
+			retryAfterSeconds: null,
+			retryable: false,
+		});
+	});
+	render(page());
+	submit();
+	await act(async () => {});
+	expect(screen.getByRole("alert").textContent).toBe("share_admin_disabled");
 });

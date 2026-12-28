@@ -287,3 +287,23 @@ async fn invalid_access_controls_and_a_locked_account_never_reach_the_server() {
     assert_eq!(error.code, RuntimeErrorCode::AuthenticationRequired);
     assert_eq!(harness.server.shares(), 0);
 }
+
+#[tokio::test]
+async fn the_administrator_closing_links_is_a_refusal_and_not_a_sign_in_failure() {
+    let harness = seeded_with_share_item(false).await;
+    harness.server.reject_next("SHARE_LINKS_DISABLED");
+    let refusal = create(&harness).await.unwrap_err();
+    assert_eq!(refusal.code, RuntimeErrorCode::AccessDenied);
+    let problem = refusal.team_page_problem.expect("a typed Server refusal");
+    assert_eq!(
+        problem.code,
+        crate::server_contract::ErrorCode::ShareLinksDisabled
+    );
+    assert_eq!(sent(&harness).len(), 1);
+    assert!(harness
+        .server
+        .created_share_links
+        .lock()
+        .unwrap()
+        .is_empty());
+}

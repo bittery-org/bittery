@@ -71,8 +71,12 @@ private Web address, so creating links waits until the person turns this on.
 
 An address controls where every new link opens. In Desktop, Core checks the master
 password of an unlocked local Account before enabling or changing it. Lock and restart
-preserve this choice. Removing the last local Account closes the listener and clears
-the choice. A temporary setup cannot resume publication.
+preserve this choice. The saved approval names the local Account installation that gave it.
+Core withdraws publication during removal of that installation or a Device Wipe. A new
+sign-in after removal has another local Account ID, so a failed unlink cannot give the
+new installation the old approval. A temporary setup cannot resume publication.
+Turning off the switch closes the socket even if saving the change fails. Desktop warns
+the person in that case, because a restart could resume the address.
 
 The operator terminates browser-trusted HTTPS and forwards only to a separate HTTP
 listener. Desktop binds it only on loopback. A pairing code cannot confer browser trust.

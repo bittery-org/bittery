@@ -19,7 +19,6 @@ pub(crate) struct LocalServer {
 struct Running {
     address: String,
     shares: Arc<DesktopShareLinks>,
-    _accounts: Arc<bittery_client_core::ObservationHandle>,
     stop: oneshot::Sender<()>,
     task: JoinHandle<()>,
 }
@@ -76,7 +75,13 @@ impl LocalServer {
                 )
                 .ok_or(())?,
         );
-        let Ok(accounts) = crate::share_links::watch_accounts(runtime, shares.clone()).await else {
+        let publication = crate::share_links::Publication(shares.clone());
+        if runtime
+            .core()
+            .install_desktop_publication(Arc::new(publication))
+            .await
+            .is_err()
+        {
             let _ = server.run_in_desktop(async {}).await;
             return Err(());
         };
@@ -96,7 +101,6 @@ impl LocalServer {
         *running = Some(Running {
             address: address.clone(),
             shares,
-            _accounts: accounts,
             stop,
             task,
         });

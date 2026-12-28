@@ -505,6 +505,8 @@ enum class ErrorCode {
 	AccountDeleted,
 	@SerialName("SERVER_CLOSED")
 	ServerClosed,
+	@SerialName("SHARE_LINKS_DISABLED")
+	ShareLinksDisabled,
 	@SerialName("CONFLICT")
 	Conflict,
 	@SerialName("RATE_LIMITED")

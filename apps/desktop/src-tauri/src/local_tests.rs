@@ -457,9 +457,16 @@ async fn abandoned_local_setup_stops_and_does_not_resume() {
     device.shutdown().await.unwrap();
 }
 
-async fn new_local_account(local: &LocalServer, device: &NativeRuntime) -> AccountId {
+async fn new_local_account(
+    local: &LocalServer,
+    device: &NativeRuntime,
+) -> (AccountId, bittery_client_core::SecretString) {
     let address = local.start(device).await.unwrap();
-    ask(device, RuntimeRequest::PrepareSignup).await;
+    let RuntimeResponse::SignupPrepared { secret_key, .. } =
+        ask(device, RuntimeRequest::PrepareSignup).await
+    else {
+        panic!("no Emergency Kit")
+    };
     let signup = RuntimeRequest::CompleteSignup {
         server_url: address,
         email: EMAIL.into(),
@@ -475,7 +482,7 @@ async fn new_local_account(local: &LocalServer, device: &NativeRuntime) -> Accou
     else {
         panic!("no local Account")
     };
-    id
+    (id, secret_key)
 }
 
 fn publication(id: &AccountId, url: &str) -> crate::tauri_api::SetOutsideLinksArgs {
@@ -493,7 +500,7 @@ async fn recipient_publication_requires_the_person_at_an_unlocked_local_account(
     let root = tempfile::tempdir().unwrap();
     let local = server(root.path());
     let device = open(&local, root.path()).await;
-    let id = new_local_account(&local, &device).await;
+    let (id, _) = new_local_account(&local, &device).await;
     let approved = "https://share.example.test:57253";
     let next = "https://elsewhere.example";
     let links = local.share_links().await.unwrap();
@@ -504,9 +511,12 @@ async fn recipient_publication_requires_the_person_at_an_unlocked_local_account(
     device.core().lock_everything().await.unwrap();
     let locked = change(&local, &device, publication(&id, next)).await;
     let status = links.status().await.unwrap();
+    device.shutdown().await.unwrap();
+    drop(device);
     local.end().await;
     assert!(locked.is_err());
     assert_eq!(status, (Some(approved.into()), true));
+    let device = open(&local, root.path()).await;
     assert!(local.resume(&device).await.unwrap());
     let links = local.share_links().await.unwrap();
     assert_eq!(links.status().await.unwrap(), (Some(approved.into()), true));
@@ -533,12 +543,7 @@ async fn recipient_publication_requires_the_person_at_an_unlocked_local_account(
     assert!(change(&local, &device, wrong).await.is_err());
     assert_eq!(links.status().await.unwrap(), (Some(approved.into()), true));
     ask(&device, RuntimeRequest::RemoveAccount { account_id: id }).await;
-    let forgotten = tokio::time::timeout(Duration::from_secs(5), async {
-        while links.status().await.unwrap() != (None, false) {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await;
+    assert_eq!(links.status().await.unwrap(), (None, false));
     local.end().await;
     assert!(!local.resume(&device).await.unwrap());
     local.start(&device).await.unwrap();
@@ -546,7 +551,6 @@ async fn recipient_publication_requires_the_person_at_an_unlocked_local_account(
     device.shutdown().await.unwrap();
     local.stop().await;
     assert!(!listening);
-    assert!(forgotten.is_ok());
 }
 
 /// Create the link through Desktop's Core. With BITTERY_TEST_RECIPIENT_BROWSER=1
@@ -621,4 +625,113 @@ async fn check_packaged_link(device: &NativeRuntime, id: &AccountId) {
             .unwrap();
         assert!(browser.wait().await.unwrap().success());
     }
+}
+
+async fn add_back(local: &LocalServer, device: &NativeRuntime, secret_key: &str) -> AccountId {
+    let sign_in = RuntimeRequest::SignIn {
+        server_url: local.start(device).await.unwrap(),
+        email: EMAIL.into(),
+        master_password: PASSWORD.into(),
+        secret_key: secret_key.into(),
+        insecure_transport_confirmed: false,
+    };
+    let RuntimeResponse::SignedIn { account_id, .. } = ask(device, sign_in).await else {
+        panic!("could not sign in again")
+    };
+    account_id
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the PostgreSQL and recipient page prepared for Desktop"]
+async fn recipient_wipe_closes_publication_and_subsequent_setup_starts_private() {
+    let root = tempfile::tempdir().unwrap();
+    let local = server(root.path());
+    let device = open(&local, root.path()).await;
+    let (id, key) = new_local_account(&local, &device).await;
+    let links = local.share_links().await.unwrap();
+    let address = "https://approved.example";
+    crate::share_links::change(&local, &device, publication(&id, address))
+        .await
+        .unwrap();
+    assert!(matches!(
+        ask(&device, RuntimeRequest::Wipe).await,
+        RuntimeResponse::Teardown {
+            status: bittery_client_core::TeardownStatus::Complete,
+            ..
+        }
+    ));
+    let after_wipe = links.status().await.unwrap();
+    let socket_closed = tokio::net::TcpStream::connect("127.0.0.1:57252")
+        .await
+        .is_err();
+    let new_id = add_back(&local, &device, &key).await;
+    let after_setup = links.status().await.unwrap();
+    // A replacement Account can approve the address again, and is covered by the same withdrawal rule.
+    crate::share_links::change(&local, &device, publication(&new_id, address))
+        .await
+        .unwrap();
+    ask(
+        &device,
+        RuntimeRequest::RemoveAccount { account_id: new_id },
+    )
+    .await;
+    let after_second = links.status().await.unwrap();
+    device.shutdown().await.unwrap();
+    local.stop().await;
+    assert_eq!(after_wipe, (None, false));
+    assert!(socket_closed);
+    assert_eq!(after_setup, (None, false));
+    assert_eq!(after_second, (None, false));
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the PostgreSQL and recipient page prepared for Desktop"]
+async fn recipient_failed_withdrawal_cannot_republish_after_sign_in_and_restart() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let root = tempfile::tempdir().unwrap();
+    let local = server(root.path());
+    let device = open(&local, root.path()).await;
+    let (id, key) = new_local_account(&local, &device).await;
+    let links = local.share_links().await.unwrap();
+    crate::share_links::change(
+        &local,
+        &device,
+        publication(&id, "https://approved.example"),
+    )
+    .await
+    .unwrap();
+    // Only the Server folder is read-only. Core can still remove the Account.
+    fs::set_permissions(&local.folder, fs::Permissions::from_mode(0o500)).unwrap();
+    let response = ask(
+        &device,
+        RuntimeRequest::RemoveAccount {
+            account_id: id.clone(),
+        },
+    )
+    .await;
+    assert_eq!(links.status().await.unwrap(), (None, false));
+    assert!(matches!(
+        response,
+        RuntimeResponse::Teardown {
+            status: bittery_client_core::TeardownStatus::Complete,
+            ..
+        }
+    ));
+    // Keep unlink unavailable until the new installation is complete.
+    let replacement = add_back(&local, &device, &key).await;
+    fs::set_permissions(&local.folder, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(replacement != id);
+    let same_process = links.status().await.unwrap();
+    device.shutdown().await.unwrap();
+    local.stop().await;
+    drop(device);
+    let second = server(root.path());
+    let device = open(&second, root.path()).await;
+    assert!(second.resume(&device).await.unwrap());
+    let resumed = second.share_links().await.unwrap().status().await.unwrap();
+    device.shutdown().await.unwrap();
+    second.stop().await;
+    assert_eq!(resumed, (None, false));
+    assert_eq!(same_process, (None, false));
 }
