@@ -49,7 +49,7 @@ class Suggestions(private val context: Context, private val screen: Screen, priv
 			// Without encryption somebody has to see that first.
 			for (login in logins.filter { !it.losesEncryption }.take(MOST_LINES))
 				response.addDataset(
-					dataset(FillTask.Fill(login.chosen), forLogin, login.title.ifEmpty { context.getString(R.string.untitled) }, login.userName.ifEmpty { login.vaultName }, R.drawable.lucide_key_round),
+					dataset(FillTask.Fill(login.chosen), forLogin, login.title.ifEmpty { context.getString(R.string.untitled) }, login.note, R.drawable.lucide_key_round),
 				)
 			response.addDataset(dataset(FillTask.Choose, forLogin, context.getString(R.string.mobile_fill_choose), null, R.drawable.lucide_search))
 		}

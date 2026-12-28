@@ -10,6 +10,7 @@ import com.bittery.mobile.autofill.ChosenLogin
 import com.bittery.mobile.autofill.FieldUse
 import com.bittery.mobile.autofill.LoginDesk
 import com.bittery.mobile.autofill.chosen
+import com.bittery.mobile.autofill.savedFor
 import com.bittery.mobile.core.protocol.ListedItem
 import com.bittery.mobile.core.protocol.LoginForPage
 import com.bittery.mobile.core.protocol.LoginsForPage
@@ -39,6 +40,9 @@ class ChooseViewModel(
 		get() = found?.sameHost.orEmpty()
 	val isPortOpen
 		get() = found?.isPortOpen == true
+
+	/** For a Login that somebody finds in the list. It is filled in at once, so its row says it as well. */
+	fun savedFor(accountId: String, item: ListedItem) = fitting.orEmpty().find { it.chosen == ChosenLogin(accountId, item.itemId) }?.savedFor
 
 	/** The page only looks like one that a Login belongs to. */
 	val isSuspicious
