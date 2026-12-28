@@ -28,7 +28,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.bittery.mobile.R
-import com.bittery.mobile.ui.items.LocalDesktopServer
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.observeOpen
 import com.bittery.mobile.core.protocol.ListedItem
@@ -95,8 +94,7 @@ fun LinksScreen(model: LinksViewModel, onNew: () -> Unit, onBack: () -> Unit) {
 						LinkLine(link, links, item?.title.orEmpty())
 					}
 				}
-				if (LocalDesktopServer.current) Text(stringResource(R.string.private_links_unavailable), color = look.inkSoft)
-				else Button(stringResource(R.string.share_new_link), onNew, sign = R.drawable.lucide_link)
+				Button(stringResource(R.string.share_new_link), onNew, sign = R.drawable.lucide_link)
 			}
 		}
 	}

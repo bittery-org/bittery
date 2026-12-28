@@ -10,3 +10,5 @@ pub(crate) mod pagination;
 pub(crate) mod public;
 mod security;
 pub(crate) mod web_app;
+
+pub(crate) mod recipient;

@@ -15,6 +15,7 @@ use crate::{
 #[derive(Clone)]
 pub struct AppState {
     pub(crate) config: Arc<Config>,
+    pub(crate) backups: Option<crate::data_folder::DataFolder>,
     pub db_pool: PgPool,
     pub sessions: SessionService,
     pub sync_pubsub: SyncPubSub,
@@ -28,6 +29,7 @@ impl AppState {
     pub(crate) fn from_pool_with_config(pool: PgPool, config: Arc<Config>) -> Self {
         Self {
             config,
+            backups: None,
             db_pool: pool.clone(),
             sessions: SessionService::from_pool(pool.clone()),
             sync_pubsub: SyncPubSub::new(),

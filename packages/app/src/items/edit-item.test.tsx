@@ -94,9 +94,12 @@ async function openForm(
 }
 
 test("an Item on this computer offers no link that the recipient cannot open", async () => {
-	const account = await openForm(null, items, "http://127.0.0.1:0");
-	expect(screen.getByTestId("item-edit-button")).toBeTruthy();
-	expect(screen.queryByTestId("item-share-button")).toBeNull();
+	const account = await openForm(
+		"item-share-button",
+		items,
+		"http://127.0.0.1:0",
+	);
+	expect(screen.queryByTestId("share-create-button")).toBeNull();
 	await account.runtime.close();
 });
 

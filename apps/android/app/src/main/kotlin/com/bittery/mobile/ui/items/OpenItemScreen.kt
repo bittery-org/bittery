@@ -122,7 +122,7 @@ fun OpenItemScreen(
 			Box(Modifier.weight(1f))
 			if (item != null && item.content.unsaved == null && item.listed.deletedAt == null) {
 				Star(item, actions)
-				if (!LocalDesktopServer.current) SignButton(R.drawable.lucide_share_2, stringResource(R.string.item_share), onShare, tint = look.ink)
+				SignButton(R.drawable.lucide_share_2, stringResource(R.string.item_share), onShare, tint = look.ink)
 				val canWrite = vaults.find { it.vaultId == item.listed.vaultId }?.isWritable == true && item.content.editGuard != null
 				if (canWrite) SignButton(R.drawable.lucide_pencil, stringResource(R.string.item_edit), onEdit, tint = look.ink)
 				MoreButton(item.listed, canWrite, more)

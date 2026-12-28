@@ -10,7 +10,6 @@ struct ItemLinksView: View {
 	@State private var isAway = false
 	@State private var revoked: LinkToRevoke?
 	@Environment(\.dismiss) private var dismiss
-	@Environment(\.usesDesktopServer) private var usesDesktopServer
 	@Environment(\.look) private var look
 
 	var body: some View {
@@ -30,11 +29,7 @@ struct ItemLinksView: View {
 								.overlay(alignment: .top) { if index > 0 { look.line.frame(height: 1) } }
 							}
 						}
-						if usesDesktopServer {
-							Text(.privateLinksUnavailable).writing(.row).foregroundStyle(look.inkSoft)
-						} else {
-							Button(action: onNew) { Label { Text(.shareNewLink) } icon: { Sign(.lucideLink, size: 16) } }.bitteryButton(.normal, .wide)
-						}
+						Button(action: onNew) { Label { Text(.shareNewLink) } icon: { Sign(.lucideLink, size: 16) } }.bitteryButton(.normal, .wide)
 					} else {
 						HStack(spacing: 12) {
 							Spinner()

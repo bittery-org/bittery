@@ -31,7 +31,7 @@ Verschicke eine Einladung über **Team**. Sie enthält die ganze Adresse. Wenn d
 
 Ohne den geheimen Teil kann man keine Passwörter bei der Anmeldung ausprobieren. Der Server lässt nur die Statusprüfung, einige Angaben zum Server und die Anfragen für Freigabelinks zu. Zu den sichtbaren Angaben gehören die Version und die Information, ob der Server E-Mails verschickt.
 
-**Freigabelinks** enthalten den geheimen Teil der Serveradresse nicht. So kannst du einen Eintrag mit jemandem teilen, ohne den Zugang zur Anmeldung weiterzugeben. Schalte unter **Verwaltung → Wer kommt herein?** die Option **Links nach draußen** aus, wenn nur Personen mit der ganzen Serveradresse eure Freigabelinks öffnen dürfen.
+**Freigabelinks** enthalten den geheimen Teil der Serveradresse nicht. So kannst du einen Eintrag mit jemandem teilen, ohne den Zugang zur Anmeldung weiterzugeben. Schalte unter **Verwaltung → Wer kommt herein?** die Option **Links nach draußen** aus, um Links für alle zu schließen, auch für Personen mit der ganzen Serveradresse.
 
 ### Was die Adresse nicht schützt
 
@@ -96,4 +96,4 @@ Du brauchst keine Regeln, die einzelne Pfade öffnen oder sperren. Der Server en
 
 ## Zugang auf ein privates Netz beschränken
 
-In einem privaten Netz mit [Tailscale](https://tailscale.com) oder WireGuard können Außenstehende den Server gar nicht erst erreichen. Dafür müssen alle eine weitere App auf jedem Gerät einrichten. Der geheime Teil der Adresse bleibt auch im privaten Netz nötig. Freigabelinks funktionieren dann nur innerhalb dieses Netzes.
+In einem privaten Netz mit [Tailscale](https://tailscale.com) oder WireGuard können Außenstehende den Server gar nicht erst erreichen. Dafür müssen alle eine weitere App auf jedem Gerät einrichten. Der geheime Teil der Adresse bleibt auch im privaten Netz nötig. Freigabelinks funktionieren innerhalb des Netzes. Du kannst zusätzlich [Links für Außenstehende](/de/docs/self-hosting/share-links) einrichten.

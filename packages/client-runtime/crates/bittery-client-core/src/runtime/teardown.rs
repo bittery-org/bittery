@@ -31,6 +31,7 @@ impl Runtime {
         ended.gone().await;
         let failures = {
             let _catalog = self.catalog().await;
+            self.withdraw_publication(&scope).await;
             // Whatever still changed the storage is done.
             let mut storage = Vec::new();
             for state in self.replica.snapshots() {

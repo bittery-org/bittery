@@ -20,7 +20,9 @@ export type SettingId =
 	| "words"
 	| "devices"
 	| "privateAccess"
+	| "outside-links"
 	| "import"
+	| "backups"
 	| "export"
 	| "travel"
 	| "delete";

@@ -397,6 +397,9 @@ address: string
 shareLinksOpen: boolean
 type: "serverAddress"
 } | {
+status: BackupStatus
+type: "backupStatus"
+} | {
 type: "shareLinksOpenSet"
 } | {
 outcome: TestMailOutcome
@@ -840,7 +843,7 @@ type: "account"
 type: "device"
 })
 export type TeardownStatus = ("complete" | "incomplete")
-export type ErrorCode = ("INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "DEVICE_SIGNED_OUT" | "REMOVED_FROM_TEAM" | "ACCOUNT_DELETED" | "SERVER_CLOSED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "FILE_LIMIT_REACHED" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "VAULT_KEY_SUPERSEDED" | "ALREADY_VAULT_MEMBER" | "RECENT_SIGN_IN_REQUIRED" | "ACCOUNT_LOCKED")
+export type ErrorCode = ("INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "DEVICE_SIGNED_OUT" | "REMOVED_FROM_TEAM" | "ACCOUNT_DELETED" | "SERVER_CLOSED" | "SHARE_LINKS_DISABLED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "FILE_LIMIT_REACHED" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "VAULT_KEY_SUPERSEDED" | "ALREADY_VAULT_MEMBER" | "RECENT_SIGN_IN_REQUIRED" | "ACCOUNT_LOCKED")
 export type RuntimeProjection = ({
 type: "travelMode"
 value: TravelModeProjection
@@ -1078,6 +1081,9 @@ role: VaultRole
 type: "updateVaultMemberRole"
 userId: string
 vaultId: string
+} | {
+accountId: string
+type: "readBackupStatus"
 } | {
 accountId: string
 type: "readServerAddress"
@@ -2579,6 +2585,15 @@ fullUserAgent: (string | null)
 maskedIp: (string | null)
 maskedUserAgent: (string | null)
 }
+export interface BackupStatus {
+enabled: boolean
+externalDatabase: boolean
+externalSecrets: boolean
+externalStorage: boolean
+failed: boolean
+lastBackup: (string | null)
+stale: boolean
+}
 /**
  * Everything in some Vaults in the clear.
  */
@@ -3324,6 +3339,11 @@ export interface RuntimeStatusProjection {
 accountId: (string | null)
 accounts: AccountStatus[]
 closed: boolean
+/**
+ * Device-wide readiness for a local Server move. Only an explicit zero permits moving.
+ * Omit the count if an Account cannot be checked or Travel mode is on.
+ */
+pendingLocalChanges?: (number | null)
 revision: string
 }
 export interface AccountStatus {

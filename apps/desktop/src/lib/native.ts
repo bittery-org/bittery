@@ -9,12 +9,15 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type {
 	AnswerBrowserArgs,
 	AskServerArgs,
+	BackupAccountArgs,
 	BrowserLink,
 	BrowserQuestion,
 	ConnectBrowsersArgs,
 	CopyToClipboardArgs,
+	OutsideLinks,
 	PrivateAccessStatus,
 	PrivateAccessStatusArgs,
+	RestoreBackupArgs,
 	RuntimeBridgeAttachment,
 	RuntimeBridgeCallArgs,
 	RuntimeBridgeCancelArgs,
@@ -22,6 +25,7 @@ import type {
 	RuntimeBridgeMessage,
 	ServerAnswer,
 	ServerLink,
+	SetOutsideLinksArgs,
 	StartPrivateAccessArgs,
 	TellBrowsersArgs,
 } from "../generated/tauri-commands";
@@ -42,12 +46,25 @@ export const requestPrivateNetworks = () =>
 export const startPrivateAccess = (args: StartPrivateAccessArgs) =>
 	invoke<void>("start_private_access", { ...args });
 export const stopPrivateAccess = () => invoke<void>("stop_private_access");
+export const chooseBackupFolder = (args: BackupAccountArgs) =>
+	invoke<boolean>("choose_backup_folder", { args });
+export const backUpNow = (args: BackupAccountArgs) =>
+	invoke<void>("back_up_now", { args });
+export const moveServer = (args: BackupAccountArgs) =>
+	invoke<void>("move_server", { args });
+export const restoreBackup = (args: RestoreBackupArgs) =>
+	invoke<string | null>("restore_backup", { args });
 
 /** Stop a temporary Server when the person goes back before completing signup. */
 export const abandonLocalSetup = () => invoke<void>("abandon_local_setup");
 
 /** Start in the background if Core has a local Account. */
 export const resumeLocalServer = () => invoke<void>("resume_local_server");
+
+/** null means the saved address could not be read and can still be removed. */
+export const outsideLinks = () => invoke<OutsideLinks | null>("outside_links");
+export const setOutsideLinks = (args: SetOutsideLinksArgs) =>
+	invoke<void>("set_outside_links", { ...args });
 
 /** A Server that a link in a browser named, once. Nothing was sent to it yet. */
 export const takeServerLink = () =>

@@ -175,7 +175,7 @@ async fn private_routes_offline_work_and_revoke() {
     let root = tempfile::tempdir().unwrap();
     let home = server(root.path());
     let owner = open(&home, root.path()).await;
-    let local_address = home.start().await.unwrap();
+    let local_address = home.start(&owner).await.unwrap();
     let access = home.private_access().await.unwrap();
     assert!(access.addresses().await.unwrap().is_empty());
     assert!(!owner.core().local_account_is_open());
@@ -237,10 +237,6 @@ async fn private_routes_offline_work_and_revoke() {
             status(device).display_identity.unwrap().uses_desktop_server,
             Some(true)
         );
-        let enable_links = RuntimeRequest::SetShareLinksOpen {
-            account_id: status(device).account_id,
-            open: true,
-        };
         let invitation = RuntimeRequest::CreateTeamInvitation {
             account_id: status(device).account_id,
             team_id: "not-needed".into(),
@@ -248,15 +244,75 @@ async fn private_routes_offline_work_and_revoke() {
             role: bittery_client_core::server_contract::TeamRole::Member,
             vaults: vec![],
         };
-        for unavailable in [enable_links, invitation] {
-            let rejected = device
-                .core()
-                .request(unavailable, RequestCancellation::new())
-                .await
-                .unwrap_err();
-            assert_eq!(rejected.code, RuntimeErrorCode::AccessDenied);
-        }
+        let rejected = device
+            .core()
+            .request(invitation, RequestCancellation::new())
+            .await
+            .unwrap_err();
+        assert_eq!(rejected.code, RuntimeErrorCode::AccessDenied);
     }
+    // Changing the policy on a paired Device cannot publish a listener.
+    ask(
+        &mobile,
+        RuntimeRequest::SetShareLinksOpen {
+            account_id: id.clone(),
+            open: true,
+        },
+    )
+    .await;
+    assert_eq!(
+        home.share_links().await.unwrap().status().await.unwrap(),
+        (None, false)
+    );
+    // Only the owner on the original laptop can turn publishing on. A paired
+    // phone may then create a link, and loses that ability again when it stops.
+    let first = items(&mobile, &id).items[0].item_id.clone();
+    let share = || RuntimeRequest::CreateShare {
+        account_id: id.clone(),
+        item_id: first.clone(),
+        draft: bittery_client_core::CreateShareDraft {
+            access_mode: bittery_client_core::server_contract::ShareLinkAccessMode::Anyone,
+            expires_in: bittery_client_core::ShareExpiration::OneDay,
+            is_one_time_use: true,
+            allowed_email: None,
+            show_sender_name: false,
+            include_one_time_secret: false,
+        },
+    };
+    assert!(mobile
+        .core()
+        .request(share(), RequestCancellation::new())
+        .await
+        .is_err());
+    crate::share_links::change(
+        &home,
+        &owner,
+        publication(&local, "https://share.example.test:57253"),
+    )
+    .await
+    .unwrap();
+    let RuntimeResponse::ShareLinkCreated { link, .. } = ask(&mobile, share()).await else {
+        panic!()
+    };
+    assert!(link
+        .share_url
+        .starts_with("https://share.example.test:57253/share/"));
+    crate::share_links::change(
+        &home,
+        &owner,
+        crate::tauri_api::SetOutsideLinksArgs {
+            account_id: local.as_str().to_owned(),
+            master_password: None,
+            url: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(mobile
+        .core()
+        .request(share(), RequestCancellation::new())
+        .await
+        .is_err());
     ask(&desktop, route(&remote, origin(&vpn))).await;
     ask(&mobile, route(&id, &vpn)).await;
     for value in [

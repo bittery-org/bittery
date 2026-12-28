@@ -506,6 +506,8 @@ enum class ErrorCode {
 	AccountDeleted,
 	@SerialName("SERVER_CLOSED")
 	ServerClosed,
+	@SerialName("SHARE_LINKS_DISABLED")
+	ShareLinksDisabled,
 	@SerialName("CONFLICT")
 	Conflict,
 	@SerialName("RATE_LIMITED")
@@ -3901,6 +3903,7 @@ data class RuntimeStatusProjection(
 	val accountId: String?,
 	val accounts: List<AccountStatus>,
 	val closed: Boolean,
+	val pendingLocalChanges: Long? = null,
 	val revision: String,
 ) {
 	override fun toString() = "RuntimeStatusProjection"

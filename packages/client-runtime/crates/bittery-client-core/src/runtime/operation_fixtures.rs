@@ -493,6 +493,9 @@ impl FakeServer {
         assert!(body["tokenHash"].as_str().is_some());
         assert!(body.get("token").is_none());
         let result = match self.rejections.lock().unwrap().pop_front() {
+            Some("SHARE_LINKS_DISABLED") => {
+                return super::test_server::problem(403, "SHARE_LINKS_DISABLED")
+            }
             Some(code) => StoredResult::ShareRejected { code },
             None => {
                 let share_link_id = format!(

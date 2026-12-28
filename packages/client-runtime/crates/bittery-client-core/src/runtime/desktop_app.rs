@@ -41,14 +41,130 @@ fn denied() -> RuntimeError {
     RuntimeError::new(RuntimeErrorCode::AccessDenied, "Browser action unavailable")
 }
 
+/// The host controls the loopback socket. Core decides which local installations
+/// can resume a saved choice and when it must be withdrawn.
+#[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
+pub trait DesktopPublication: crate::ports::HostPort {
+    async fn resume(&self, local_accounts: &[AccountId]);
+    async fn withdraw(&self, removed: Option<&AccountId>);
+}
+
+impl Access {
+    fn local_accounts(&self) -> impl Iterator<Item = &AccountId> {
+        self.accounts.iter().filter_map(|(id, account)| {
+            let identity = account.identity.as_ref()?;
+            (!account.is_leaving
+                && account.waiting_reason != Some(AccountWaitingReason::AccountDeleted)
+                && identity.server_url == crate::LOCAL_ORIGIN)
+                .then_some(id)
+        })
+    }
+}
+
 impl Runtime {
+    /// Desktop checks retirement before enabling either host and after opening
+    /// a restored Server. The Accounts and their Operations stay on the Device.
+    pub fn set_local_server_retired(&self, retired: bool) {
+        self.access().local_server_retired = retired;
+    }
+
     /// Opening a setup page is not a lasting choice. Only an Account here needs a Server at startup.
     pub fn has_local_account(&self) -> bool {
-        self.access().accounts.values().any(|account| {
-            account
-                .identity
-                .as_ref()
-                .is_some_and(|identity| identity.server_url == crate::LOCAL_ORIGIN)
+        self.access().local_accounts().next().is_some()
+    }
+
+    /// Serialize startup with removal. Unlike a window observation this host
+    /// stays attached across a Device Wipe and a subsequent new setup.
+    pub async fn install_desktop_publication(
+        &self,
+        links: Arc<dyn DesktopPublication>,
+    ) -> Result<(), RuntimeError> {
+        let _catalog = self.catalog().await;
+        self.ensure_open()?;
+        let accounts = {
+            let mut access = self.access();
+            session::require_staying(&access, None)?;
+            access.publication = Some(links.clone());
+            access.local_accounts().cloned().collect::<Vec<_>>()
+        };
+        links.resume(&accounts).await;
+        Ok(())
+    }
+
+    pub(super) async fn withdraw_publication(&self, scope: &TeardownScope) {
+        let links = self.access().publication.clone();
+        if let Some(links) = links {
+            let account = match scope {
+                TeardownScope::Device => None,
+                TeardownScope::Account { account_id } => Some(account_id),
+            };
+            links.withdraw(account).await;
+        }
+    }
+
+    /// Publishing an address changes where every person's links go. Prove presence
+    /// on the named local Account and finish the change within this unlock.
+    pub async fn publish_outside_links<T>(
+        &self,
+        id: &AccountId,
+        password: SecretString,
+        publish: impl std::future::Future<Output = T>,
+    ) -> Result<T, RuntimeError> {
+        self.evaluate_inactivity().await?;
+        let session = self.session(id)?;
+        if !self.access().local_accounts().any(|local| local == id) {
+            return Err(RuntimeError::new(
+                RuntimeErrorCode::AccessDenied,
+                "Choose an Account on this computer",
+            ));
+        }
+        let cancel = RequestCancellation::new();
+        session
+            .alive
+            .run(&cancel, self.require_password(&session, &password))
+            .await?;
+        session
+            .alive
+            .run(&cancel, async { Ok(publish.await) })
+            .await
+    }
+
+    /// Every local Account, including locked Accounts and rejected Operations. Unknown means stop.
+    fn local_accounts_for_move(access: &Access) -> Vec<AccountId> {
+        access
+            .accounts
+            .iter()
+            .filter(|(_, account)| {
+                account
+                    .identity
+                    .as_ref()
+                    .is_some_and(|identity| identity.server_url == crate::LOCAL_ORIGIN)
+            })
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    fn changes_before_move(&self, accounts: &[AccountId]) -> Option<u32> {
+        if accounts.is_empty() {
+            return None;
+        }
+        accounts.iter().try_fold(0_u32, |total, id| {
+            let state = self.replica.snapshot(id)?;
+            // Availability must not reveal whether a hidden Vault has pending work.
+            if state.is_travelling() {
+                return None;
+            }
+            let unresolved = state
+                .operations
+                .values()
+                .filter(|op| !op.applied || op.rejected.is_some())
+                .count();
+            Some(
+                total
+                    .saturating_add(u32::try_from(unresolved).ok()?)
+                    .saturating_add(state.lost_changes),
+            )
         })
     }
 
@@ -62,6 +178,26 @@ impl Runtime {
                 .is_some_and(|identity| identity.server_url == crate::LOCAL_ORIGIN)
                 && access.session(id).is_some()
         })
+    }
+
+    pub fn is_local_account(&self, id: &AccountId) -> bool {
+        Self::local_accounts_for_move(&self.access()).contains(id)
+    }
+
+    pub fn pending_local_changes(&self) -> Option<u32> {
+        self.pending_local_changes_in(&self.access())
+    }
+
+    pub(super) fn pending_local_changes_in(&self, access: &Access) -> Option<u32> {
+        self.changes_before_move(&Self::local_accounts_for_move(access))
+    }
+
+    /// The final check happens *after* the same barrier as Quit. An accepted edit from a
+    /// second window or the browser cannot slip between this check and the last dump.
+    pub async fn close_for_server_move(&self) -> bool {
+        let accounts = Self::local_accounts_for_move(&self.access());
+        self.close().await;
+        self.changes_before_move(&accounts) == Some(0)
     }
 
     pub async fn lock_everything(&self) -> Result<(), RuntimeError> {
@@ -222,6 +358,9 @@ impl Runtime {
         };
         for state in self.replica.snapshots() {
             let id = &state.account_id;
+            if self.access().retired_local_account(id) {
+                continue;
+            }
             let _guard = self.storage_of(id).await?;
             let list = self
                 .platform_storage

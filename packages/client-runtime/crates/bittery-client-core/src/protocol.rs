@@ -329,6 +329,10 @@ pub enum RuntimeRequest {
         user_id: String,
         role: crate::server_contract::VaultRole,
     },
+    /// Online-only, only for Server administrators. Never includes a path or a key.
+    ReadBackupStatus {
+        account_id: AccountId,
+    },
     /// The whole address of the Server, and whether share links open without it. Online-only.
     ReadServerAddress {
         account_id: AccountId,
@@ -1227,6 +1231,7 @@ impl RuntimeRequest {
             | Self::UpdateVaultMemberRole { account_id, .. }
             | Self::UpdateTeamMemberRole { account_id, .. }
             | Self::SendTestMail { account_id }
+            | Self::ReadBackupStatus { account_id }
             | Self::ReadServerAddress { account_id }
             | Self::SetShareLinksOpen { account_id, .. }
             | Self::SetTeamImage { account_id, .. }
@@ -2438,6 +2443,9 @@ pub enum RuntimeResponse {
         address: crate::SecretString,
         share_links_open: bool,
     },
+    BackupStatus {
+        status: crate::server_contract::BackupStatus,
+    },
     ShareLinksOpenSet,
     /// How the test mail went.
     TestMail {
@@ -3591,6 +3599,14 @@ pub struct RuntimeStatusProjection {
     )]
     pub revision: u64,
     pub accounts: Vec<AccountStatus>,
+    /// Device-wide readiness for a local Server move. Only an explicit zero permits moving.
+    /// Omit the count if an Account cannot be checked or Travel mode is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(
+        feature = "generators",
+        schemars(schema_with = "optional_plain_u32_schema")
+    )]
+    pub pending_local_changes: Option<u32>,
     pub closed: bool,
 }
 

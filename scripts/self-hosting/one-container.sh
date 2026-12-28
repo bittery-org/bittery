@@ -8,8 +8,8 @@ set -euo pipefail
 
 image="$1"
 repository="$(cd "$(dirname "$0")/../.." && pwd)"
-name="bittery-one-$$"
-port=18090
+name="bittery-one-$$-$RANDOM"
+port="${BITTERY_TEST_PORT:-18090}"
 place="$(mktemp -d "${TMPDIR:-/tmp}/bittery-one-XXXXXX")"
 step="the start"
 
@@ -21,7 +21,7 @@ leave() {
   docker volume ls -q --filter "name=$name" | xargs docker volume rm &>/dev/null
   docker network rm "$name" &>/dev/null
   # Whoever runs this may not delete what belongs to others.
-  docker run --rm -v "$place:/place" --user 0 --entrypoint sh "$image" -c 'rm -rf /place/data /place/of-root' &>/dev/null
+  docker run --rm -v "$place:/place" --user 0 --entrypoint sh "$image" -c 'rm -rf /place/of-root' &>/dev/null
   rm -rf "$place"
   [[ $status -eq 0 ]] && echo "Everything works." || echo "Failed: $step" >&2
   exit "$status"
@@ -71,7 +71,8 @@ both() {
 
 # No setting at all, and as closed as Docker allows.
 closed=(--read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges)
-start "${closed[@]}" -v "$name:/data"
+start "${closed[@]}" -v "$name:/data" -p "127.0.0.1:18091:3031"
+refused curl -sS --max-time 3 http://127.0.0.1:18091/api/meta
 address="$(bittery address)"
 [[ "$address" =~ ^http://localhost:3000/open#([2-9a-z]{4}-){4}[2-9a-z]{4}$ ]]
 has "$(docker logs "$name" 2>&1)" "$address"
@@ -97,10 +98,20 @@ for text in re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.+?)</script>", sys.stdin.
 while read -r hash; do has "$policy" "'sha256-$hash'"; done <<< "$hashes"
 
 step="a secret of one's own is not in the log"
-docker run -d --name "$name-own" -v "$name-own:/data" -e BITTERY_DOOR_KEY=test-test-test-test-test "$image" > /dev/null
+docker run -d --name "$name-own" -v "$name-own:/data" -e BITTERY_DOOR_KEY=test-test-test-test-test \
+  -e SHARE_LINK_URL=https://share.example.test -p 127.0.0.1:18092:3031 "$image" > /dev/null
 for _ in $(seq 1 100); do [[ "$(docker logs "$name-own" 2>&1)" != *"server listening"* ]] || break; sleep 0.2; done
 has "$(docker logs "$name-own" 2>&1)" "server listening"
 [[ "$(docker logs "$name-own" 2>&1)" != *"/open#"* ]]
+
+step="the packaged recipient page on its own port"
+recipient=http://127.0.0.1:18092
+has "$(curl -fsS "$recipient/share/abcdefghijklmnopqrstuvwxyzABCDEF")" '/recipient/recipient.js'
+for file in recipient.js recipient.css index_bg.wasm InterVariable.woff2 GeistMono-Latin.woff2 GeistMono-LatinExt.woff2; do
+  curl -fsS "$recipient/recipient/$file" -o "$place/asset"
+  [[ -s "$place/asset" ]]
+done
+same "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Bittery-Door: test-test-test-test-test' "$recipient/api/meta")" 404
 same "$(docker exec "$name-own" bittery address)" "http://localhost:3000/open#test-test-test-test-test"
 docker rm -f "$name-own" > /dev/null
 
@@ -142,80 +153,80 @@ has "$(docker logs --tail 3 "$name" 2>&1)" "database system is shut down"
 docker start "$name" > /dev/null
 ready
 
+# Public age test vector, never used for real data. Only stdin carries the test key.
+test_key() { printf '%s\n' 'AGE-SECRET-KEY-PQ-1XX76JRALNLXDMEW0CRK45QMCCH4X06SE84UN3VPM33W6HWDX0H3SK3ZQFR'; }
+protected() { test_key | docker exec -i "$name" bittery "$@" --key-stdin; }
+
 step="a backup"
 before="$(sql "SELECT id FROM sync_history")"
-bittery backup > "$place/said"
-backup="$(grep -oE '/data/backups/[^ ]+\.tar' "$place/said")"
-docker cp "$name:$backup" "$place/backup.tar" > /dev/null
+docker exec "$name" mkdir /tmp/backups
+protected backup setup /tmp/backups > "$place/said"
+backup="$(grep -oE '/tmp/backups/[^ ]+\.bittery' "$place/said")"
+docker exec "$name" cat "$backup" > "$place/backup.bittery"
 same "$(docker exec "$name" stat -c %a "$backup")" 600
 [[ "$(bittery backup)" != *"$backup"* ]]
 person Tom
 
 step="a backup that is damaged changes nothing"
-mkdir "$place/parts"
-tar -xf "$place/backup.tar" -C "$place/parts"
-head -c "$(($(wc -c < "$place/backup.tar") - 4096))" "$place/backup.tar" > "$place/half.tar"
-# This one is as Bittery saved it, but the database does not take it.
-sed -i.before '1,/^CREATE TABLE/s/^CREATE TABLE.*/SELECT nothing FROM nowhere;/' "$place/parts/database.sql"
-rm "$place/parts/database.sql.before"
-python3 - "$place/parts" "$place/wrong.tar" <<'PYTHON'
-import hashlib, json, pathlib, sys, tarfile
-parts = pathlib.Path(sys.argv[1])
-about = json.loads((parts / "about.json").read_text())
-about["contents"]["database.sql"] = hashlib.sha256((parts / "database.sql").read_bytes()).hexdigest()
-(parts / "about.json").write_text(json.dumps(about))
-with tarfile.open(sys.argv[2], "w", format=tarfile.GNU_FORMAT) as tar:
-    for name in [*about["contents"], "about.json"]:
-        tar.add(parts / name, name)
-PYTHON
-for damaged in half:"no backup" wrong:"could not be restored"; do
-  docker exec -i "$name" sh -c 'cat > /data/given.tar' < "$place/${damaged%%:*}.tar"
-  refused bittery restore /data/given.tar --yes
-  has "$(cat "$place/said")" "${damaged#*:}"
-  ready
-  both
-  same "$(sql "SELECT id FROM sync_history")" "$before"
-done
+head -c "$(($(wc -c < "$place/backup.bittery") - 1))" "$place/backup.bittery" |
+  docker exec -i "$name" sh -c 'cat > /data/given.bittery'
+refused protected restore /data/given.bittery --yes
+has "$(cat "$place/said")" "damaged backup"
+ready
+both
+same "$(sql "SELECT id FROM sync_history")" "$before"
 refused bittery restore "$backup"
 has "$(cat "$place/said")" "Nothing was changed"
 
-step="a restore"
-bittery restore "$backup" --yes > "$place/said"
+step="a valid private update snapshot whose SQL cannot be restored"
+bad=/data/backups/update-invalid
+docker exec "$name" mkdir "$bad"
+docker exec "$name" sh -c 'printf "SELECT nothing FROM nowhere;" > "$1/database.sql"' sh "$bad"
+checksum="$(docker exec "$name" sha256sum "$bad/database.sql" | cut -d ' ' -f1)"
+printf '{"purpose":"Update","release":"0.6.0","database":20261226000000,"has_files":true,"contents":{"database.sql":"%s"}}' "$checksum" |
+  docker exec -i "$name" sh -c 'cat > "$1/about.json"' sh "$bad"
+refused bittery restore "$bad" --yes
+has "$(cat "$place/said")" "could not be restored"
 ready
-has "$(cat "$place/said")" "People that you have removed since the backup are back"
+both
+same "$(sql "SELECT id FROM sync_history")" "$before"
+
+step="a restore"
+protected restore "$backup" --yes > "$place/said"
+ready
 only_lena
 [[ "$(sql "SELECT id FROM sync_history")" != "$before" ]]
-same "$(bittery address)" "$address"
+[[ "$(bittery address)" != "$address" ]]
 
 step="a restore that ended right after the database"
 person Tom
 sql "COMMENT ON SCHEMA public IS 'of-this-one'"
 docker exec "$name" sh -c '
-  mkdir /data/unfinished/ready && cd /data/unfinished/ready && tar -xf "$1"
-  printf of-this-one > id && echo "SELECT nothing FROM nowhere;" > database.sql
-  mv /data/unfinished/ready /data/restore' sh "$backup"
+  cp -R "$1" /data/unfinished/ready && cd /data/unfinished/ready
+  mkdir -p files/vaults/vault_Lena
+  echo "a picture of Lena" > files/vaults/vault_Lena/picture
+  printf of-this-one > id
+  mv /data/unfinished/ready /data/restore' sh "$bad"
 for _ in $(seq 1 60); do docker exec "$name" test -e /data/restore || break; sleep 0.25; done
 ready
-# The database stays as it is, and the files come to it.
 same "$(files)" "a picture of Lena"
 has "$(people)" "of Tom"
-bittery restore "$backup" --yes > /dev/null
+protected restore "$backup" --yes > /dev/null
 ready
 only_lena
 
 step="a new computer"
 docker rm -f "$name" > /dev/null
-mkdir "$place/data"
-cp "$place/backup.tar" "$place/data/"
-chmod 777 "$place/data"
-# In a folder of somebody whom the image does not know.
-docker run --rm -v "$place/data:/data" --user 0 --entrypoint chown "$image" -R 4321:4321 /data
-own=(-v "$place/data:/data" --user 4321:4321)
-docker run --rm "${own[@]}" "$image" restore /data/backup.tar --yes > /dev/null
+# Restore as a user unknown to the image. Keep the database on a local Docker
+# volume even on hosts where a bind mount would cross a network filesystem.
+docker run --rm -i -v "$name-recovery:/data" --user 0 --entrypoint sh "$image" \
+  -c 'cat > /data/backup.bittery && chown -R 4321:4321 /data' < "$place/backup.bittery"
+own=(-v "$name-recovery:/data" --user 4321:4321)
+test_key | docker run --rm -i "${own[@]}" "$image" restore /data/backup.bittery --yes --key-stdin > /dev/null
 start "${own[@]}" "${closed[@]}" -e WEB_APP_URL=https://bittery.example.com
 same "$(docker exec "$name" id -u)" 4321
 only_lena
-same "$(bittery address)" "https://bittery.example.com/open#${address#*#}"
+[[ "$(bittery address)" == https://bittery.example.com/open#* && "$(bittery address)" != "https://bittery.example.com/open#${address#*#}" ]]
 
 step="an update that changes the database"
 first="$(find "$repository/apps/server/migrations" -name '*.sql' | sort | head -n 1)"
@@ -282,24 +293,25 @@ s3=(-e BITTERY_STORAGE_ENDPOINT=https://s3.example.com -e BITTERY_STORAGE_BUCKET
 start "${closed[@]}" -v "$name-s3:/data" "${s3[@]}"
 has "$(ask / -D - -o /dev/null)" "connect-src 'self' https://s3.example.com"
 sql "INSERT INTO \"user\" (id, name, email, srp_salt, srp_verifier, kdf_algorithm, kdf_iterations, kdf_schema_version, public_key, encrypted_private_key) VALUES ('user_Lena', 'Lena', 'lena@example.com', 'x', 'x', 'pbkdf2-sha256', 600000, 1, 'x', 'x')"
-bittery backup > "$place/said"
+docker exec "$name" mkdir /tmp/backups
+protected backup setup /tmp/backups > "$place/said"
 has "$(cat "$place/said")" "Attachments and pictures lie with your storage service"
-docker cp "$name:$(grep -oE '/data/backups/[^ ]+\.tar' "$place/said")" "$place/s3.tar" > /dev/null
-[[ "$(tar -tf "$place/s3.tar")" != *files* ]]
+docker exec "$name" cat "$(grep -oE '/tmp/backups/[^ ]+\.bittery' "$place/said")" > "$place/s3.bittery"
+
 # A backup with files in it does not fit here, and this one does not fit to a Bittery with a folder.
-docker exec -i "$name" sh -c 'cat > /data/given.tar' < "$place/backup.tar"
-refused bittery restore /data/given.tar --yes
+docker exec -i "$name" sh -c 'cat > /data/given.bittery' < "$place/backup.bittery"
+refused protected restore /data/given.bittery --yes
 has "$(cat "$place/said")" "This backup has its files in it"
 same "$(sql 'SELECT name FROM "user"')" Lena
 docker rm -f "$name" > /dev/null
 start "${own[@]}"
-docker exec -i "$name" sh -c 'cat > /data/given.tar' < "$place/s3.tar"
-refused bittery restore /data/given.tar --yes
+docker exec -i "$name" sh -c 'cat > /data/given.bittery' < "$place/s3.bittery"
+refused protected restore /data/given.bittery --yes
 has "$(cat "$place/said")" "lie with a storage service"
 only_lena
 # Laid ready by somebody else, it stops the start and waits for the right settings.
 docker stop "$name" > /dev/null
-docker run --rm "${own[@]}" "$image" restore /data/given.tar --yes > /dev/null
+test_key | docker run --rm -i "${own[@]}" "$image" restore /data/given.bittery --yes --key-stdin > /dev/null
 docker start -a "$name" > "$place/said" 2>&1 || true
 has "$(cat "$place/said")" "Start Bittery with the BITTERY_STORAGE_ settings"
 docker rm -f "$name" > /dev/null

@@ -878,3 +878,42 @@ async fn repair_at(primary: &str, alternate: &str) {
         matches!(routes,RuntimeResponse::ServerRoutes { origins: Some(routes) } if routes == [alternate])
     );
 }
+
+#[tokio::test]
+async fn a_saved_route_does_not_hide_an_accounts_primary_address() {
+    let server = TestServer::new();
+    server.add_vault(VAULT, Holds::AsOwner);
+    let phone = TestRuntime::on_a_phone(&server).await;
+    server.state().tls_key = Some([0xab; 32]);
+    let door = format!("{DOOR}?pin={}", "ab".repeat(32));
+    phone.request(sign_in_with(&door)).await.unwrap();
+    let sign_in = || {
+        let mut request = sign_in_with(&door);
+        let RuntimeRequest::SignIn { server_url, .. } = &mut request else {
+            unreachable!()
+        };
+        *server_url = format!("{SAVED_ROUTE}/open#{door}");
+        request
+    };
+    let RuntimeResponse::SignedIn {
+        account_id: second, ..
+    } = phone.request(sign_in()).await.unwrap()
+    else {
+        panic!()
+    };
+    assert_ne!(second, account());
+    phone
+        .request(RuntimeRequest::ChangeServerRoute {
+            account_id: account(),
+            address: SAVED_ROUTE.into(),
+            remove: false,
+        })
+        .await
+        .unwrap();
+    let RuntimeResponse::SignedIn { account_id, .. } = phone.request(sign_in()).await.unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(account_id, second);
+    assert_eq!(phone.runtime.replica.snapshots().len(), 2);
+}

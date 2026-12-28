@@ -23,8 +23,13 @@ export { type Knocked, type Platform, PlatformProvider } from "./platform";
 export { useAnswerInvitation } from "./runtime/use-answer-invitation";
 export { useServerSendsMail } from "./runtime/use-server-meta";
 export { SecurityPage } from "./security/security-page";
+export { BackupSetting } from "./settings/backup-setting";
 export { SettingLine } from "./settings/setting-line";
-export { SettingRow, SettingText } from "./settings/setting-row";
+export {
+	SettingForm,
+	SettingRow,
+	SettingText,
+} from "./settings/setting-row";
 export { SettingsPage } from "./settings/settings-page";
 export { AppProviders } from "./start/app-providers";
 export { isUnlocked, requireTeamManager, requireUnlocked } from "./start/guard";

@@ -85,7 +85,7 @@ Starte nur diesen Container. [Dein Reverse Proxy](#mit-einem-reverse-proxy) oder
 
 ## Mit Tailscale
 
-[Tailscale](https://tailscale.com) verbindet deine Geräte in einem privaten Netz. Fremde erreichen deinen Server dann gar nicht. Alle, die Bittery nutzen, brauchen Tailscale auf ihren Geräten. Freigabelinks funktionieren nur innerhalb dieses Netzes.
+[Tailscale](https://tailscale.com) verbindet deine Geräte in einem privaten Netz. Fremde erreichen deinen Server dann gar nicht. Alle, die Bittery nutzen, brauchen Tailscale auf ihren Geräten. Freigabelinks bleiben in diesem Netz, bis du [Links für Außenstehende](/de/docs/self-hosting/share-links) einrichtest.
 
 1. **Installiere Tailscale** auf dem Server und auf deinen Geräten und melde dich an.
 2. **Schalte HTTPS für Bittery ein.** Der Befehl zeigt dir deine Adresse, zum Beispiel `https://nas.tail1234.ts.net`. Zeigt er zuerst einen Link, öffne ihn, erlaube HTTPS und führe den Befehl noch einmal aus.
@@ -114,6 +114,8 @@ Starte nur diesen Container. [Dein Reverse Proxy](#mit-einem-reverse-proxy) oder
 ## Mit einem Reverse Proxy
 
 ### Der Proxy leitet TLS unverändert weiter
+
+Das Installationsskript prüft mit `--check` die ursprüngliche private Adresse an Port 3000. Prüfe eine eigene Adresse für die TLS-Weiterleitung gesondert.
 
 Nimm die direkte Einrichtung oben. Leitet dein Proxy zum Beispiel TCP von `vault.example.com:443` an den Docker-Rechner unter `192.168.1.20:3000` weiter, behalte `-p 192.168.1.20:3000:3000` bei und setze `BITTERY_HTTPS_URL=https://vault.example.com`. Erlaube den Zugriff auf diesen Port nur dem Proxy. Bittery zeigt sein eigenes Zertifikat. Verbinde deine Geräte über den Link oder den QR-Code aus dem Terminal.
 
@@ -176,8 +178,8 @@ Du kannst dein eigenes PostgreSQL verwenden, deinen eigenen S3-Speicher oder bei
 
 | Was du setzt | Datenbank | Dateien | Was `bittery backup` sichert |
 |---|---|---|---|
-| Nichts | Im Volume | Im Volume | Alles |
-| S3-Speicher | Im Volume | Dein S3-Speicher | Alles außer den Dateien. Sichere sie bei deinem Anbieter. |
+| Nichts | Im Volume | Im Volume | Datenbank und Dateien |
+| S3-Speicher | Im Volume | Dein S3-Speicher | Nur die Datenbank. Sichere die Dateien bei deinem Anbieter. |
 | `DATABASE_URL` | Deine Datenbank | Im Volume | Nichts. Sichere deine Datenbank und das Volume zusammen. |
 | Beides | Deine Datenbank | Dein S3-Speicher | Nichts. Sichere deine Datenbank und deinen S3-Speicher zusammen. |
 
@@ -202,55 +204,66 @@ Der Ordner muss auf einer Festplatte dieses Rechners liegen. Auf einer Netzwerkf
 
 ## Sicherungen
 
-Sichere bei direktem HTTPS zusätzlich `/data/tls-key.der`. Bewahre eine getrennte verschlüsselte Kopie auf oder sichere bei gestopptem Container das ganze Volume. Im Archiv von `bittery backup` fehlt dieser private Schlüssel. Stelle ihn vor dem ersten Start auf einem anderen Rechner mit demselben Eigentümer und denselben Rechten (`0600`) wieder her. Wer den Schlüssel besitzt, kann sich als dein Server ausgeben.
+**Auf diesem Computer** öffnest du in der Desktop-App **Einstellungen → Sicherungen des Servers → Ordner wählen**. Wähle einen vorhandenen Ordner auf einem zweiten Laufwerk, einem USB-Stick oder in einem synchronisierten Verzeichnis. Liegt die einzige Kopie auf dem Laptop, geht sie mit ihm verloren.
 
-Ein neues Zertifikat mit demselben Schlüssel braucht keinen neuen Code. Bei einem anderen Schlüssel stoppen gekoppelte Geräte die Verbindung. Prüfe die Änderung unabhängig und aktualisiere bei einem Schlüsselwechsel am Proxy den Fingerabdruck. Hol dann einen neuen Code aus dem vertrauenswürdigen Terminal. Scanne ihn oder füge den Link ein, bestätige den Wechsel und melde dich auf jedem Gerät erneut an. Ersetze einen bekannt gewordenen Schlüssel, statt ihn wiederherzustellen.
-
-Dieser Befehl schreibt die Datenbank, deine Dateien und die geheimen Werte in eine Datei. Bittery läuft dabei weiter. [Eine eigene Datenbank oder einen eigenen S3-Speicher](#eigene-datenbank-oder-eigener-s3-speicher) sicherst du selbst.
+**Im Container** ergänzt du deinen Startbefehl neben `-v bittery:/data` um ein beschreibbares Volume wie `-v /mnt/usb/bittery:/backup`. Erstelle einen vorhandenen Container mit demselben Datenvolume und denselben Einstellungen neu. Gib dem Benutzer des Containers Schreibrechte im Ordner. Führe diesen Befehl in einem privaten Terminal ohne Aufzeichnung aus.
 
 ```bash
-docker exec bittery bittery backup
+docker exec -it bittery bittery backup setup /backup
 ```
 
-Die Ausgabe nennt den Namen der Datei. Kopiere sie aus dem Volume und dann auf einen anderen Rechner oder Datenträger.
+Schreibe den ganzen **Sicherungsschlüssel** auf Papier und gib ihn erneut ein. Bewahre ihn offline und getrennt vom Laufwerk auf. Der Server kann ihn nicht erneut anzeigen. Behalte auch das Notfall-Kit und das Master-Passwort aus der Zeit der jeweiligen Sicherung. Wenn du Ordner oder Schlüssel änderst, beginnt eine neue Reihe. Für ältere Dateien brauchst du weiter den alten Schlüssel.
 
-```bash
-docker cp bittery:/data/backups/bittery-0.7.0-2027-01-31-030000.tar .
-```
+Bittery prüft die erste Datei sofort. Solange der Server läuft, prüft er täglich, ob sich etwas geändert hat. Dann schreibt er eine verschlüsselte `.bittery`-Datei. Die letzten drei geprüften automatischen Sicherungen bleiben erhalten. Nur die letzte Umzugsdatei enthält die Servergeheimnisse und den direkten HTTPS-Schlüssel. **Jetzt sichern** oder `docker exec bittery bittery backup` erstellt eine zusätzliche Kopie, die du selbst löschst. Die letzte Sicherung und Warnungen siehst du in der Desktop-App und in der Verwaltung. Lass die versteckte Markierung im Ordner. Verbinde ein fehlendes Laufwerk wieder und versuche es erneut. Eine Datei mit der Endung `.part` ist unvollständig.
 
-> **Wichtig:** Die Datei enthält die geheimen Werte deines Servers. Verwahre sie so, dass nur du sie lesen kannst. Die Einträge bleiben verschlüsselt. Was du mit `-e` setzt, ist nicht darin, zum Beispiel ein eigener `BITTERY_DOOR_KEY`. Hebe deshalb auch deinen Startbefehl auf. Bewahre auch die Notfall-Kits auf, die zur Sicherung gehören.
+Lass auf dem Serverlaufwerk Platz für den Datenbankexport, ein temporäres Archiv und dessen verschlüsselte Kopie. Beide enthalten den Export und die lokalen Dateien. Das Ziellaufwerk braucht Platz für die neue Sicherung, bevor eine ältere gelöscht werden kann.
 
-Für eine tägliche Sicherung um 3 Uhr öffne `crontab -e` und füge diese Zeile ein. Nach jeder neuen Sicherung löscht sie deine eigenen, die älter als 30 Tage sind.
+Unter Linux legt Bittery private Dateien an (`0600`). Bei einem Wechsel zwischen Desktop-App und Container überträgst du das Eigentum an der Datei und ihrem separaten Übertragungsordner auf den empfangenden Benutzer. Ohne `--user` läuft der Container mit der Benutzer-ID `10001`. Beschränke den Zugriff auf diesen Benutzer. Bei einem Umzug muss er die Datei umbenennen können. Wirf ein Wechsellaufwerk vor dem Abziehen sicher aus.
 
-```text
-0 3 * * * docker exec bittery sh -c "bittery backup && find /data/backups -name 'bittery-*.tar' -mtime +30 -delete"
-```
-
-### Sicherung wiederherstellen
-
-> **Wichtig:** Die Wiederherstellung ersetzt den Stand auf dem Server durch die Sicherung. Alles, was seitdem auf dem Server hinzugekommen ist, geht dort verloren. Sichere den aktuellen Stand vorher, wenn du ihn noch brauchst.
-
-```bash
-docker exec bittery ls /data/backups
-docker exec -it bittery bittery restore /data/backups/bittery-0.7.0-2027-01-31-030000.tar
-```
-
-Bittery fragt vorher nach und ist nach ein paar Sekunden wieder da. Ist die Sicherung beschädigt oder unvollständig, ändert sich nichts. Danach fragt jedes Gerät einmal nach dem Master-Passwort. Lies auch, [was sich dabei noch ändert](/de/docs/self-hosting/docker-compose#sicherung-wiederherstellen), etwa für Personen, die du seit der Sicherung entfernt hast.
+Nur was den Server erreicht hat, kommt mit. Sichere externe Datenbanken, S3-Dateien, Proxy-Schlüssel und Umgebungsvariablen separat. Die privaten Update-Ordner unter `/data/backups` sind unverschlüsselt. Synchronisiere niemals das Datenvolume selbst.
 
 ### Auf einem neuen Rechner
 
-Kopiere die Datei auf den neuen Rechner und stelle sie vor dem ersten Start wieder her. Verwende nur eine eigene, vertrauenswürdige Sicherung. Liegen deine Daten in [einem Ordner](#ein-ordner-statt-eines-volumes), verwende auch hier dessen `-v` und `--user`.
+Stelle die Daten vor dem ersten Start wieder her. Verwende nach einem Verlust eine vertrauenswürdige Sicherung. Bei einem geplanten Umzug bleibt die geprüfte Identität erhalten. Folge dazu den Schritten unter **Mit einem vertrauenswürdigen Server umziehen**.
+
+Hast du das Installationsskript verwendet, folge nach der Wiederherstellung der Anleitung [Von Hand mit direktem HTTPS starten](#von-hand-mit-direktem-https-starten). Verwende dasselbe Volume oder denselben Ordner und Benutzer wie beim Wiederherstellen. Ein neues Volume hat keine Installationskennung. Behalte den manuellen Befehl für Updates. Gib für S3 die bisherigen `BITTERY_STORAGE_`-Einstellungen oder eine private Datei mit `--env-file` für den richtigen Bucket an. Die Sicherung enthält die Dateien im Bucket nicht. Öffne einen Anhang, um den Zugriff zu prüfen.
+
+### Nach Verlust oder bei Verdacht auf Missbrauch wiederherstellen
+
+**Du verwendest die Desktop-App schon?** Die Wiederherstellung erscheint, wenn es keine lokalen Konten gibt. Möchtest du eine ältere Version zurückholen und die aktuellen Daten behalten, beende Bittery und verwende ein separates Benutzerkonto des Betriebssystems oder einen anderen Computer. Lass das ursprüngliche Profil unverändert. Wenn du dem bisherigen Server vertraust, synchronisiere zuerst und kläre ausstehende Änderungen. Entferne nie ein Konto mit unsynchronisierten Änderungen. Bei Verdacht auf Missbrauch bleibt der bisherige Server offline. Verwende dann einen vertrauenswürdigen Computer.
+
+Auf einem neuen Computer wählst du in der Desktop-App **Serversicherung wiederherstellen**. Lass den geplanten Umzug ausgeschaltet, wähle die Datei und gib den Schlüssel vom Papier im Systemdialog ein. Dieselbe Datei funktioniert im Container. Passe Dateinamen und Volume an.
 
 ```bash
-docker run --rm -i -v bittery:/data --entrypoint sh \
-  ghcr.io/bittery-org/bittery:latest -c 'cat > /data/backup.tar' < bittery-0.7.0-2027-01-31-030000.tar
-docker run --rm -v bittery:/data \
-  ghcr.io/bittery-org/bittery:latest restore /data/backup.tar --yes
+docker run --rm -it -v recovered:/data -v /mnt/usb/bittery:/backup:ro \
+  ghcr.io/bittery-org/bittery:latest restore /backup/FILE.bittery
 ```
 
-Starte Bittery mit deinem bisherigen Docker-Befehl. Hast du das Installationsskript verwendet, folge auf dem neuen Computer der Anleitung [Von Hand mit direktem HTTPS starten](#von-hand-mit-direktem-https-starten). Behalte in beiden Fällen deine eigenen Optionen bei. Für S3 gib vor dem Image-Namen wieder die ursprünglichen `BITTERY_STORAGE_`-Einstellungen oder deine private Datei mit `--env-file` an. Die Sicherung enthält die Dateien im Bucket nicht. Öffne einen Anhang, um den Zugriff zu prüfen.
+Starte den Container mit `-v recovered:/data`. Um einen laufenden Server zu ersetzen, verwende `docker exec -it bittery bittery restore /backup/FILE.bittery`. Das ersetzt die Daten. Spätere Änderungen auf dem Server gehen verloren. Bei einem falschen Schlüssel oder einer beschädigten oder unvollständigen Datei bricht Bittery ab. Scheitert der Datenbankimport nach der Prüfung, bleibt der Server aus. Behebe die Ursache, etwa zu wenig Speicherplatz. Starte dann den Container neu oder wähle in der Desktop-App erneut die Wiederherstellung. Die geprüfte Sicherung liegt schon bereit. Verwende bei Missbrauch eine vertrauenswürdige Sicherung aus der Zeit davor. Entferne vorher eigene Werte für `JWT_SECRET` und `BITTERY_DOOR_KEY`. Verwende für externen Speicher dieselben Einstellungen wie bei der Sicherung.
 
-Das wiederhergestellte Volume hat keine Installationskennung. Verwende den manuellen Befehl auch für spätere Updates. Der geheime Teil der Adresse bleibt gleich. Konntest du den bisherigen HTTPS-Schlüssel nicht sicher wiederherstellen, erzeugt der neue Computer einen neuen. Prüfe die Änderung im vertrauenswürdigen Terminal und verbinde deine Geräte erneut.
+Scheitert die Wiederherstellung dauerhaft, lass die betroffene Installation ausgeschaltet und bewahre ihren gesamten Datenordner auf. Verwende eine ältere, intakte Sicherung in einem **neuen, leeren Volume** oder starte die Desktop-App unter einem anderen Benutzerkonto des Betriebssystems. Lösche niemals einen vorbereiteten Umzug und verwende seine Datei kein zweites Mal. Schließe ihn auf dem ursprünglichen Zielcomputer ab.
+
+Bittery ersetzt den direkten HTTPS-Schlüssel und die Servergeheimnisse, meldet alle Geräte ab und beendet Freigabelinks, offene Einladungen und Prüfcodes. Ersetze einen betroffenen Proxy-Schlüssel am Proxy. Prüfe Mitglieder, frühere Anmeldedaten und Wiederherstellungsschlüssel vor der Freigabe. Prüfe den neuen Code von `docker exec bittery bittery address`, kopple jedes Gerät ausdrücklich neu und melde dich wieder an. Verwende die alte Adresse nicht mehr. Richte Sicherungen mit einem neuen Schlüssel ein.
+
+### Mit einem vertrauenswürdigen Server umziehen
+
+1. Synchronisiere alle Geräte. Kläre ausstehende und ungespeicherte Änderungen. Schalte den Reisemodus vor dem Umzug für jedes lokale Konto aus. Halte den Sicherungsschlüssel bereit. Wähle in der Desktop-App **Server umziehen** und gib den Schlüssel im Systemdialog ein. Bei einem Container mit eigener Datenbank, eigenen Dateien und eigenen Geheimnissen stoppst du das Original und startest dasselbe Image mit den beiden Volumes.
+
+   ```bash
+   docker stop bittery
+   docker run --rm -it -v bittery:/data -v /mnt/usb/bittery:/backup \
+     ghcr.io/bittery-org/bittery:latest move
+   ```
+
+2. Lass den alten Server ausgeschaltet. Bei einer Unterbrechung verbindest du das Laufwerk wieder und wiederholst den Umzugsbefehl oder öffnest die Desktop-App erneut. Ist das Laufwerk nach der Stilllegung verloren oder voll, wähle in der Desktop-App einen Ersatzordner oder binde einen anderen Ordner als `/backup` ein und verwende `move --to /backup`. Tue das nur, wenn der Umzug noch keinen neuen Server erreicht hat. Vernichte frühere Kopien. Übertrage die letzte Datei `bittery-move-….bittery` einmal. Wähle auf dem neuen Computer **Geplanter Umzug** oder verwende ein leeres Datenvolume und eine beschreibbare Sicherungsablage.
+
+   ```bash
+   docker run --rm -it -v new-server:/data -v /mnt/usb/bittery:/backup \
+     ghcr.io/bittery-org/bittery:latest restore /backup/FILE.bittery --move
+   ```
+
+3. Starte mit `-v new-server:/data`. Der direkte HTTPS-Schlüssel, der geheime Teil der Adresse, die Sitzungen und der Synchronisierungsverlauf bleiben erhalten. Der alte Server verweigert den Neustart. Seine lokalen Konten bleiben gesperrt, auch in der Browsererweiterung. Behalte die gespeicherten Daten, bis du die neue Adresse geprüft hast. Die Datei erhält die Endung `.used`. Falls ein synchronisierter Ordner die ursprüngliche Datei wiederherstellt, behalte die `.used`-Datei und schließe den Umzug auf dem ersten Zielcomputer ab. Dupliziere die Datei nicht. Eine Offline-Datei kann nicht verhindern, dass jemand eine Kopie anderswo startet. Prüfe den neuen Server und lösche zuerst alle wiederhergestellten Kopien sicher, dann die `.used`-Datei.
+4. Gib die neue Adresse aus dem vertrauenswürdigen Terminal vertraulich weiter. Ein gespeicherter Schlüssel verrät dem Handy die neue Adresse nicht. Prüfe Adresse und Kopplungscode auf jedem Gerät anhand des Terminals, auch wenn ein Gerät beim Umzug ausgeschaltet war. Brich ab, wenn der Schlüssel unerwartet abweicht. Ein Proxy behält seinen eigenen Schlüssel. Richte die Sicherungen auf dem neuen Computer wieder ein.
 
 ## Aktualisieren
 
@@ -293,7 +306,7 @@ docker run --rm -v bittery:/data ghcr.io/bittery-org/bittery:0.7.0 \
   restore /data/backups/update-0.7.0-to-0.8.0-2027-01-31-030000 --yes
 ```
 
-Starte Bittery mit dem manuellen Befehl. Hast du noch das ursprüngliche Volume des Installationsskripts, nimm unter [Aktualisieren](#aktualisieren) den Befehl, der mit `if marker=` beginnt. Behalte deine eigenen Einstellungen und ersetze `:latest` durch `:0.7.0`.
+Starte Bittery mit dem manuellen Befehl. Hast du noch das ursprüngliche Volume des Installationsskripts, nimm unter [Aktualisieren](#aktualisieren) den Befehl, der mit `if marker=` beginnt. Behalte deine eigenen Einstellungen und ersetze `:latest` durch `:0.7.0`. Bei der Rückkehr zur älteren Version behält Bittery die aktuellen Servergeheimnisse, meldet alle Geräte ab und beendet aktive Freigabelinks, offene Einladungen und Prüfcodes.
 
 ## Wenn etwas nicht klappt
 

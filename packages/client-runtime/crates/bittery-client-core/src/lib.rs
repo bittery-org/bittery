@@ -106,8 +106,8 @@ pub use replica::SqliteReplica;
 pub use runtime::{open_shared_item, ObservationHandle, Runtime};
 #[doc(hidden)]
 pub use runtime::{
-    FileSource, FileTarget, LocalDatabases, ObjectDownload, ObjectStorage, ObjectUpload,
-    ObjectUploadOutcome, RequestFile, TransferFailed, Turn,
+    DesktopPublication, FileSource, FileTarget, LocalDatabases, ObjectDownload, ObjectStorage,
+    ObjectUpload, ObjectUploadOutcome, RequestFile, TransferFailed, Turn,
 };
 
 pub use runtime::{BiometricPort, BiometricPromptResult, BrowserAccess, BrowserGrant, PersonProof};

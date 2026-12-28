@@ -299,6 +299,42 @@ fn exact_builder() -> reqwest::ClientBuilder {
         .no_zstd()
 }
 
+// Used by scripts/self-hosting/protected-backups.py. The test Server issues a certificate
+// for home.test. Route only that name to the ephemeral loopback listener without DNS or a proxy.
+#[cfg(test)]
+#[tokio::test]
+#[ignore = "the protected backup flow supplies the synthetic address on stdin"]
+async fn restored_server_with_native_pinning() {
+    use bittery_client_core::ServerAddress;
+    let (address, expected): (String, bool) = serde_json::from_reader(std::io::stdin()).unwrap();
+    let server = ServerAddress::parse(&address, false).unwrap();
+    assert_eq!(server.url.host_str(), Some("home.test"));
+    let pin = server.tls_pin().unwrap();
+    let client = NativeHttpClient::new().unwrap();
+    let resolved = exact_builder()
+        .no_proxy()
+        .resolve("home.test", "127.0.0.1:0".parse().unwrap())
+        .https_only(true)
+        .tls_backend_preconfigured(crate::tls::config(pin).unwrap())
+        .build()
+        .unwrap();
+    *client.network.pinned.lock().unwrap() = Some((pin, resolved));
+    let (name, door) = server.header().unwrap();
+    let url = server.url.join("/api/v1/auth/registration-status").unwrap();
+    let request = client
+        .request(reqwest::Method::GET, url)
+        .header(name, &*door);
+    let response = client.send(request, Some(pin)).await;
+    if expected {
+        assert_eq!(response.unwrap().unwrap().status(), 200);
+    } else {
+        assert_eq!(
+            response.unwrap_err().code,
+            RuntimeErrorCode::ServerKeyMismatch
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

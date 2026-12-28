@@ -38,4 +38,4 @@ You can unlock a device that already has your vaults. Bittery shows when it last
 
 **Settings → Devices** shows where your account is signed in. Sign out a lost device there. An offline device still has its copy until it hears from the server. Turning off network access stops all private connections immediately and keeps local changes. Locking the laptop’s vaults leaves access running. To stop access while locked, choose **Stop access on all networks** in the Bittery tray menu or quit Desktop. Quitting stops the server.
 
-For access around the clock, plan a move to [one container](/docs/self-hosting/one-container) on an always-on computer. Keep a safe backup of the server and its TLS key. Starting an empty container creates a separate server.
+For access around the clock, plan a move to [one container](/docs/self-hosting/one-container) on an always-on computer. Use [Move Server](/docs/self-hosting/one-container#move-a-trusted-server) to transfer the verified identity. On each paired device, open **Settings → Server addresses** and verify the link from the new server. Starting an empty container creates a separate server.

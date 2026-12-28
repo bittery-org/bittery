@@ -110,6 +110,7 @@
 	"readMadePasswords": ["madePasswords"],
 	"readQuietWebsites": ["quietWebsites"],
 	"readSecretKeyHint": ["secretKeyHintRead"],
+	"readBackupStatus": ["backupStatus"],
 	"readServerAddress": ["serverAddress"],
 	"readServerSignIns": ["serverSignIns"],
 	"readTeamAdmin": ["teamAdmin"],

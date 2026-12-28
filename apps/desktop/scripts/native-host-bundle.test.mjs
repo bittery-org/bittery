@@ -14,7 +14,7 @@ const platformResources = [
 	["windows", "bittery-native-host.exe"],
 ];
 
-test("desktop bundles PostgreSQL, the native messaging host and the licences at the resource root", async () => {
+test("desktop bundles the recipient page, PostgreSQL, the native messaging host and the licences at the resource root", async () => {
 	for (const [platform, binaryName] of platformResources) {
 		const configPath = join(
 			desktopDir,
@@ -24,6 +24,7 @@ test("desktop bundles PostgreSQL, the native messaging host and the licences at 
 		const config = JSON.parse(await readFile(configPath, "utf8"));
 
 		assert.deepEqual(config.bundle?.resources, {
+			"target/bundle-resources/recipient": "recipient",
 			"target/bundle-resources/postgresql": "postgresql",
 			[`target/bundle-resources/${binaryName}`]: binaryName,
 			"target/bundle-resources/licenses.txt": "licenses.txt",

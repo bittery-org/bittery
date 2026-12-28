@@ -686,6 +686,42 @@
         ]
       }
     },
+    "/api/v1/backups": {
+      "get": {
+        "tags": [
+          "teams"
+        ],
+        "description": "Last verified backup and coverage, for Server administrators only.",
+        "operationId": "getBackupStatus",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupStatus"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused. `code` says why, and `Retry-After` when it works again, if that is known",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/door": {
       "get": {
         "tags": [
@@ -5459,6 +5495,44 @@
           }
         }
       },
+      "BackupStatus": {
+        "type": "object",
+        "description": "No file paths, keys or underlying I/O errors leave the Server.",
+        "required": [
+          "enabled",
+          "failed",
+          "stale",
+          "externalDatabase",
+          "externalStorage",
+          "externalSecrets"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "externalDatabase": {
+            "type": "boolean"
+          },
+          "externalSecrets": {
+            "type": "boolean"
+          },
+          "externalStorage": {
+            "type": "boolean"
+          },
+          "failed": {
+            "type": "boolean"
+          },
+          "lastBackup": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stale": {
+            "type": "boolean"
+          }
+        }
+      },
       "BootstrapItemResponse": {
         "type": "object",
         "required": [
@@ -6992,6 +7066,7 @@
           "REMOVED_FROM_TEAM",
           "ACCOUNT_DELETED",
           "SERVER_CLOSED",
+          "SHARE_LINKS_DISABLED",
           "CONFLICT",
           "RATE_LIMITED",
           "PAYLOAD_TOO_LARGE",
@@ -8837,7 +8912,7 @@
           },
           "shareLinksOpen": {
             "type": "boolean",
-            "description": "Whether share links open without the secret part."
+            "description": "Whether anyone can open share links on this Server, at either address."
           }
         }
       },

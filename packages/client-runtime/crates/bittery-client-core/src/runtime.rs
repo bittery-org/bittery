@@ -236,7 +236,7 @@ pub use attachment::{
 };
 pub use biometric::{BiometricPort, BiometricPromptResult};
 pub use create_share::open_shared_item;
-pub use desktop_app::{BrowserAccess, BrowserGrant, PersonProof};
+pub use desktop_app::{BrowserAccess, BrowserGrant, DesktopPublication, PersonProof};
 pub use local_data::{LocalDatabases, Turn};
 pub use session::ObservationHandle;
 
@@ -939,25 +939,16 @@ impl Runtime {
             .identity
             .as_ref()
             .is_some_and(|identity| identity.uses_desktop_server == Some(true));
-        let unavailable = match request {
-            RuntimeRequest::CreateShare { .. }
-            | RuntimeRequest::SetShareLinksOpen { open: true, .. }
-                if desktop =>
-            {
-                Some("Desktop has no public link origin")
-            }
-            RuntimeRequest::CreateTeamInvitation { .. }
-            | RuntimeRequest::ResendTeamInvitation { .. }
-                if desktop =>
-            {
-                Some("Desktop cannot send Invitations")
-            }
-            _ => None,
-        };
-        if let Some(reason) = unavailable {
+        if desktop
+            && matches!(
+                request,
+                RuntimeRequest::CreateTeamInvitation { .. }
+                    | RuntimeRequest::ResendTeamInvitation { .. }
+            )
+        {
             return Answer::from(Err(RuntimeError::new(
                 RuntimeErrorCode::AccessDenied,
-                reason,
+                "Desktop cannot send Invitations",
             )));
         }
         let mut belongs_to = vec![session.alive.clone()];

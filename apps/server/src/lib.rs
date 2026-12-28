@@ -11,8 +11,12 @@ pub(crate) mod shared;
 pub(crate) mod test_support;
 
 pub use app::private_access::PrivateAccess;
+pub use app::share_listener::DesktopShareLinks;
 pub(crate) use app::{create_app, AppState};
 pub use app::{Ended, ServerRuntime};
+pub use data_folder::backup::{
+    desktop_restore, finish_move, is_retired, move_pending, new_backup_key, BackupControl,
+};
 pub use data_folder::commands::run as run_command;
 pub(crate) use domains::auth::request_context_middleware;
 pub(crate) use http::middleware::{

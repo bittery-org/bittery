@@ -441,7 +441,7 @@ async fn people_of_the_server_read_its_address_and_only_administrators_close_sha
         assert_eq!(closed.status, StatusCode::OK, "{}", closed.body);
         assert!(is_closed(get(&router, link, &[]).await).await);
         let own_people = [("bittery-door", TEST_DOOR_KEY)];
-        assert!(!is_closed(get(&router, link, &own_people).await).await);
+        assert!(is_closed(get(&router, link, &own_people).await).await);
         let read = ask(&app, "carol", Method::GET, "/api/v1/door", None).await;
         assert_eq!(read.body["shareLinksOpen"], false);
 
@@ -450,4 +450,116 @@ async fn people_of_the_server_read_its_address_and_only_administrators_close_sha
         assert!(!is_closed(get(&router, link, &[]).await).await);
     })
     .await;
+}
+
+/// The public listener starts from a separate router. Walk its own inventory
+/// and everything on the private one, with credentials and both Host values.
+#[tokio::test]
+async fn recipient_listener_has_no_route_into_the_private_server() {
+    use crate::{
+        app::share_listener::ShareService, http::recipient, test_support::with_test_config,
+    };
+
+    let folder = recipient::fixture();
+    let reserved = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = reserved.local_addr().unwrap();
+    let state = with_test_config(
+        AppState::database_free_test(),
+        &[
+            ("BITTERY_WEB_DIR", folder.path().to_str().unwrap()),
+            ("HOST", "127.0.0.1"),
+            ("SHARE_LINK_URL", "https://share.example.com"),
+            ("SHARE_LINK_PORT", &address.port().to_string()),
+        ],
+    );
+    let assets = folder.path().join("recipient");
+    std::fs::write(assets.join("private.js"), "private").unwrap();
+    let public = recipient::router(&state, &assets, None).unwrap();
+    let private = every_route(&server(&state));
+    let documented: Value = serde_json::from_str(&crate::openapi_json()).unwrap();
+    for path in documented["paths"].as_object().unwrap().keys() {
+        assert!(private.contains(path), "the walk misses {path}");
+    }
+    let files = [
+        "/share/{token}",
+        "/recipient/recipient.js",
+        "/recipient/recipient.css",
+        "/recipient/index_bg.wasm",
+        "/recipient/InterVariable.woff2",
+        "/recipient/GeistMono-Latin.woff2",
+        "/recipient/GeistMono-LatinExt.woff2",
+    ];
+    // Axum lists its built-in 404 handlers on even an empty router. Both
+    // the root and arbitrary unmatched paths must still fail over HTTP.
+    let expected: BTreeSet<_> = files
+        .into_iter()
+        .chain(OPEN[3..].iter().map(|(route, _)| *route))
+        .map(String::from)
+        .chain(every_route(&Router::new()))
+        .collect();
+    assert_eq!(every_route(&public), expected);
+    drop(reserved);
+    let listener = ShareService::start(&state).await.unwrap().unwrap();
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    let cookie = format!("__Host-bittery-door={TEST_DOOR_KEY}");
+    for host in ["bittery.test", "share.example.com"] {
+        let headers = [
+            ("host", host),
+            ("bittery-door", TEST_DOOR_KEY),
+            ("cookie", &cookie),
+            ("authorization", "Bearer synthetic"),
+        ];
+        for route in private.iter().map(String::as_str).chain(files).chain([
+            "/open",
+            "/login",
+            "/vaults",
+            "/invite",
+            "/index.html",
+            "/assets/app.js",
+            "/recipient/private.js",
+            "/recipient/../files/index.html",
+            "/recipient/%2e%2e%2findex.html",
+            "/share/foo",
+            "/share/%2F",
+            "/share/x/../login",
+            "/site.webmanifest",
+        ]) {
+            for method in METHODS.into_iter().chain([Method::OPTIONS, Method::TRACE]) {
+                // Database-backed recipient tests also require each operation to work.
+                if route.starts_with("/api/v1/public/share-links/") && is_open(&method, route) {
+                    continue;
+                }
+                let uri =
+                    as_path(route).replace("/share/x", "/share/abcdefghijklmnopqrstuvwxyzABCDEF");
+                let mut request = client.request(method.clone(), format!("http://{address}{uri}"));
+                for (name, value) in headers {
+                    request = request.header(name, value);
+                }
+                let response = request.send().await.unwrap();
+                let asset = files.contains(&route) && matches!(method, Method::GET | Method::HEAD);
+                if asset {
+                    assert_eq!(response.status(), StatusCode::OK, "{method} {route}");
+                    assert_eq!(response.headers()[header::REFERRER_POLICY], "no-referrer");
+                    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+                    assert!(!response.headers().contains_key(header::SET_COOKIE));
+                    let body = response.bytes().await.unwrap();
+                    assert!(!String::from_utf8_lossy(&body).contains("bittery.test"));
+                } else {
+                    assert!(
+                        matches!(
+                            response.status(),
+                            StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED
+                        ),
+                        "{host} {method} {route}: {}",
+                        response.status()
+                    );
+                }
+            }
+        }
+    }
+    listener.shutdown().await;
 }

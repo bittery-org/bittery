@@ -58,15 +58,58 @@ async fn a_device_that_was_signed_out_while_it_was_locked_and_offline_keeps_noth
 
 #[tokio::test]
 async fn an_open_device_closes_at_once() {
+    #[derive(Default)]
+    struct Publication {
+        resumed: Mutex<Vec<AccountId>>,
+        withdrawn: Mutex<Vec<Option<AccountId>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl DesktopPublication for Publication {
+        async fn resume(&self, accounts: &[AccountId]) {
+            *self.resumed.lock().unwrap() = accounts.to_vec();
+        }
+        async fn withdraw(&self, removed: Option<&AccountId>) {
+            self.withdrawn.lock().unwrap().push(removed.cloned());
+        }
+    }
+
     for (code, reason) in [
         ("DEVICE_SIGNED_OUT", AccountWaitingReason::DeviceSignedOut),
         ("REMOVED_FROM_TEAM", AccountWaitingReason::RemovedFromTeam),
         ("ACCOUNT_DELETED", AccountWaitingReason::AccountDeleted),
     ] {
         let device = device().await;
+        {
+            let mut access = device.runtime.access();
+            let identity = access.account(&account()).identity.as_mut().unwrap();
+            identity.server_url = crate::LOCAL_ORIGIN.into();
+        }
+        let publication = Arc::new(Publication::default());
+        device
+            .runtime
+            .install_desktop_publication(publication.clone())
+            .await
+            .unwrap();
+        assert_eq!(*publication.resumed.lock().unwrap(), [account()]);
         device.server.end_sessions(Some(code));
         device.server.hint();
         device.settle().await;
+        // The Server restarts in the same process, before Core finishes removal on next launch.
+        device
+            .runtime
+            .install_desktop_publication(publication.clone())
+            .await
+            .unwrap();
+        let withdrawn = publication.withdrawn.lock().unwrap().clone();
+        let resumed = publication.resumed.lock().unwrap().clone();
+        if reason == AccountWaitingReason::AccountDeleted {
+            assert_eq!(withdrawn, [Some(account())]);
+            assert!(resumed.is_empty());
+        } else {
+            assert!(withdrawn.is_empty());
+            assert_eq!(resumed, [account()]);
+        }
         assert_nothing_is_left(&device, reason).await;
     }
 }

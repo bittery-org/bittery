@@ -96,6 +96,12 @@ impl DataFolder {
         Ok(lock)
     }
 
+    // The owner may need the same executor to finish its dump and release the lock.
+    pub(crate) async fn work_alone_async(&self) -> io::Result<File> {
+        let folder = self.clone();
+        tokio::task::spawn_blocking(move || folder.work_alone()).await?
+    }
+
     /// Takes the folder for this process alone, until the file is closed. Two databases in one folder destroy it.
     pub(crate) fn take(&self) -> Result<File, Failure> {
         private_folder(&self.path).map_err(|error| self.not_usable(&error))?;
@@ -156,6 +162,10 @@ impl DataFolder {
         if let Some(secrets) = self.read_secrets()? {
             return Ok((secrets, false));
         }
+        Ok((self.replace_secrets()?, true))
+    }
+
+    fn replace_secrets(&self) -> Result<Secrets, Failure> {
         let secrets = Secrets {
             jwt_secret: hex::encode(rand::random::<[u8; 32]>()),
             door_key: DoorKey::new_secret(),
@@ -165,7 +175,7 @@ impl DataFolder {
             secrets.jwt_secret, secrets.door_key
         );
         write_whole(&self.secrets(), &self.unfinished(), text.as_bytes())?;
-        Ok((secrets, true))
+        Ok(secrets)
     }
 
     /// `None` before the first start. A file that lacks something is an error, because a new secret would lock
@@ -257,7 +267,7 @@ fn private_folder(path: &Path) -> io::Result<()> {
 }
 
 /// Afterwards the whole file is there, also when the power fails now, and only its owner can read it.
-fn write_whole(to: &Path, unfinished: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write_whole(to: &Path, unfinished: &Path, bytes: &[u8]) -> io::Result<()> {
     let part = unfinished.join(format!("{:032x}", rand::random::<u128>()));
     let write = || {
         let mut file = private_file(&part)?;

@@ -296,6 +296,7 @@ export type RuntimeServerSearch = Extract<
 	RuntimeResponse,
 	{ type: "serverSearched" }
 >["answer"];
+export type RuntimeBackupStatus = AnswerTo<"backupStatus">["status"];
 export type RuntimeServerAddress = AnswerTo<"serverAddress">;
 export type RuntimeTeamUpdated = AnswerTo<"teamUpdated">;
 export type RuntimeVaultMemberRoleUpdated = AnswerTo<"vaultMemberRoleUpdated">;
@@ -568,6 +569,10 @@ export interface RuntimeClient {
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeServerSearch>;
 	/** Online-only. The address has its secret part. */
+	readBackupStatus(
+		accountId: string,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeBackupStatus>;
 	readServerAddress(
 		accountId: string,
 		options?: RuntimeCallOptions,
@@ -1409,6 +1414,14 @@ export function createRuntimeClient(
 		findServer: async (input, options) =>
 			(await call({ type: "findServer", ...input }, "serverSearched", options))
 				.answer,
+		readBackupStatus: async (accountId, options) =>
+			(
+				await call(
+					{ type: "readBackupStatus", accountId },
+					"backupStatus",
+					options,
+				)
+			).status,
 		async readServerAddress(accountId, options) {
 			const { address, shareLinksOpen } = await call(
 				{ type: "readServerAddress", accountId },

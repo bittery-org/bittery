@@ -112,9 +112,9 @@ test("the address explains what protects the connection to the advertised Server
 	}
 });
 
-test("paired administrators cannot enable public sharing on the private listener", () => {
+test("paired administrators can still turn share links off", () => {
 	showAdmin("https://192.168.10.8:48220", true);
-	expect(screen.queryByTestId("door-links")).toBeNull();
+	expect(screen.getByTestId("door-links")).toBeTruthy();
 });
 
 test("a key warning offers both same-key routes and a fresh verified sign-in", () => {

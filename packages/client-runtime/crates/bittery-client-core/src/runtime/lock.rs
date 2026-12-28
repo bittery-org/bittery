@@ -96,9 +96,16 @@ impl Runtime {
         };
         ended.gone().await;
         let is_gone = given_up == Some(AccountWaitingReason::AccountDeleted);
-        let _catalog = match is_gone {
-            true => Some(self.catalog().await),
-            false => None,
+        let _catalog = if is_gone {
+            let catalog = self.catalog().await;
+            // The worker can learn of deletion after the original answer was lost.
+            self.withdraw_publication(&TeardownScope::Account {
+                account_id: account_id.clone(),
+            })
+            .await;
+            Some(catalog)
+        } else {
+            None
         };
         let _sign_in = self.sign_in_of(account_id).await?;
         let state = self.require_snapshot(account_id)?;
