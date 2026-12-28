@@ -11,9 +11,10 @@ Closing the window keeps unlocked Accounts that you approved for a browser avail
 or the inactivity timeout expires. It locks other Accounts. **Show Bittery** in the menu bar or tray
 opens a fresh window.
 **Quit Bittery** ends the app, its Server and PostgreSQL. On Linux desktops without a tray, closing the
-last window quits the app. By default this Server has no network address for a browser
-or another device. **Links for people outside** can open a separate loopback port for your own
-HTTPS proxy. Only the recipient page and share operations are available on that port. Its database, files and secrets live together in `server` under the app's local data
+last window quits the app. By default the Server has no network listener. [Private access](../marketing/src/content/en/docs/self-hosting/desktop.md)
+is an explicit choice on the computer running Desktop.
+**Links for people outside** can open a separate loopback port for your HTTPS proxy. Only the recipient page
+and share operations are available on that port. The Server's database, files and secrets live together in `server` under the app's local data
 directory, separate from the encrypted copy in `runtime`. Keep that folder on a local disk. The Emergency
 Kit holds keys and cannot replace a lost database.
 
@@ -84,3 +85,15 @@ Across three release-mode runs the median first start was 5.02 s and the second 
 process used 39.3 MiB idle and the database processes together reported 83.8 MiB. Core accepted
 the import in 0.14 s and the Server confirmed it in 0.49 s from the start. First starts ranged
 from 4.32 to 7.27 s.
+
+### Release measurements on CI
+
+The [Linux run](https://github.com/bittery-org/bittery/actions/runs/52193351793/job/161398025942)
+and [Windows run](https://github.com/bittery-org/bittery/actions/runs/52193351793/job/161398026104)
+each built unsigned x64 installers and ran `local_first_password` once with the bundled PostgreSQL
+at `1a3dc1a3d`. Both import times are measured from the start of the 5,000-Login import.
+
+| Runner | Installer | First start | Second start | Native idle (bytes) | Database idle (bytes) | Accepted | Confirmed |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Linux | 50.84 MiB deb, 134.61 MiB AppImage | 0.696 s | 0.127 s | 54,145,024 | 164,188,160 | 0.085 s | 0.552 s |
+| Windows | 30.30 MiB EXE | 2.518 s | 0.234 s | 33,497,088 | 165,462,016 | 2.136 s | 3.053 s |

@@ -69,6 +69,12 @@ isSecret: boolean, };
 
 export type OutsideLinks = { url: string | null, listening: boolean, };
 
+export type PrivateAccessStatus = { enabled: boolean, networks: Array<PrivateNetwork>, addresses: Array<string>, };
+
+export type PrivateAccessStatusArgs = { scan: boolean, };
+
+export type PrivateNetwork = { wifi: boolean, id: string, name: string, origin: string, };
+
 export type RestoreBackupArgs = { moving: boolean, };
 
 /**
@@ -106,6 +112,8 @@ address: string,
 host: string, };
 
 export type SetOutsideLinksArgs = { accountId: string, masterPassword: string | null, url: string | null, };
+
+export type StartPrivateAccessArgs = { networkId: string, };
 
 /**
  * `tell_browsers(colors, promptMessage)`

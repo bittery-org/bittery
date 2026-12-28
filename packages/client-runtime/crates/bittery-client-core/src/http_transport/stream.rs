@@ -68,6 +68,7 @@ impl HttpTransport {
         dispatch: HttpDispatch,
         cancellation: RequestCancellation,
     ) -> Result<HttpStreamOpening, RuntimeError> {
+        let routes = dispatch.routes.clone();
         let request = dispatch.into_request(bittery_crypto_core::generate_uuid());
         request.validate()?;
         if request.max_response_bytes == 0 {
@@ -82,6 +83,7 @@ impl HttpTransport {
             &lease,
             HttpStreamCommand::OpenStream { request },
             cancellation,
+            routes.as_ref(),
         );
         let response = within(&*self.timer, REQUEST_MS, opening)
             .await
@@ -126,7 +128,7 @@ impl HttpByteStream {
         let command = HttpStreamCommand::ReadStream {
             dispatch_id: lease.dispatch_id.clone(),
         };
-        let reading = invoke_stream(&lease, command, cancellation);
+        let reading = invoke_stream(&lease, command, cancellation, None);
         match within(&*self.timer, STREAM_SILENCE_MS, reading)
             .await
             .unwrap_or(Ok(HttpStreamResponse::NetworkFailure))?
@@ -162,6 +164,7 @@ async fn invoke_stream(
     lease: &HttpDispatchLease,
     command: HttpStreamCommand,
     cancellation: RequestCancellation,
+    routes: Option<&crate::DirectRoutes>,
 ) -> Result<HttpStreamResponse, RuntimeError> {
     let request = Zeroizing::new(
         serde_json::to_string(&command)
@@ -171,7 +174,7 @@ async fn invoke_stream(
     tokio::select! {
         biased;
         () = cancellation.cancelled() => Ok(HttpStreamResponse::Cancelled),
-        result = lease.executor.invoke(request) => {
+        result = lease.executor.invoke_on(request,routes) => {
             let response = result.map_err(super::invocation_failure)?;
             serde_json::from_str(&response).map_err(|_| RuntimeError::invariant("HTTP stream executor response is invalid"))
         }

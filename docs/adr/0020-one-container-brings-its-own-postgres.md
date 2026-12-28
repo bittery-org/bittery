@@ -36,7 +36,7 @@ PostgreSQL 18 itself, as a second process beside it, and keeps everything in one
 Setting `BITTERY_HTTPS_URL` names the reachable origin and enables HTTPS on the existing listener.
 A container cannot infer the host's LAN address. The Server opens no extra port and needs no hosted
 DNS, VPN, relay or provider account. The trusted terminal prints the first code with `bittery address`.
-The in-process Desktop Server stays local until a person can explicitly enable access from other devices.
+The in-process Desktop Server starts without a listener.
 
 The Server creates a private key under the data folder lock, writes it atomically as `tls-key.der`
 (owner only on Unix), and refuses a damaged key. It issues a fresh certificate at startup and renews
@@ -131,3 +131,26 @@ On macOS and Linux the database has only a private socket. On Windows the databa
 There PostgreSQL listens only on 127.0.0.1 and requires a random password with SCRAM. On every system
 the Server holds the folder lock until PostgreSQL stops. After a crash it checks for the old database
 before starting another one and leaves PostgreSQL to decide when its own process file is stale.
+
+## Private access from other Devices
+
+Only a choice in Desktop opens private HTTPS. The person sees the firewall implications and names
+each adapter and its current private IPv4 address. On Wi-Fi the choice is for the current access
+point on that adapter until Desktop quits or the person switches access off. Stop serving whenever
+its identity is missing or different. After sleep or a change of address, resume only on a fresh
+positive match. On a private tunnel the choice is for that live connection only. A gap in monitoring
+ends it. An adapter, an address or a subnet alone cannot distinguish home from a café. Fail closed
+if the system cannot identify or isolate the connection. Off cancels pending choices, suspended
+grants, discovery, handshakes and Sync streams. Locking a Vault does not end a grant.
+
+The private listener uses the same Server, folder lock, PostgreSQL, Sync notifications and
+`tls-key.der`. It serves the API and signed files at its own HTTPS address. Desktop still uses the
+in-process router. On the approved Wi-Fi Desktop can answer a link-local multicast DNS question
+about its current address. The name is derived from the public key. The answer has no authority
+over Server identity and contains no Account data or secret. There is no port forwarding or
+public sharing in this choice.
+
+A person who changes networks can see the new address in Desktop. On an already paired Device they
+can add it or another direct address, including one over their own VPN. Core keeps the original
+Account, first address, trusted key and Replica. An additional address is only a way to reach that
+same key. Public links and moving to another computer are separate decisions.

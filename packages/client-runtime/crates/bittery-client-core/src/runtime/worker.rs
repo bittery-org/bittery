@@ -350,6 +350,16 @@ impl Runtime {
         account_id: &AccountId,
         cancellation: &RequestCancellation,
     ) -> Result<(), RuntimeError> {
+        if self
+            .access()
+            .accounts
+            .get(account_id)
+            .is_some_and(|account| {
+                account.waiting_reason == Some(AccountWaitingReason::ServerKeyMismatch)
+            })
+        {
+            return Err(key_mismatch());
+        }
         if !self.work.is_running.load(Ordering::SeqCst) {
             // Older tests run no background work and still expect what a sign-in brings.
             #[cfg(test)]
@@ -407,6 +417,54 @@ impl Runtime {
                 }
                 continue;
             }
+            // A temporary wrong peer can affect any paired Server. Only Desktop
+            // routes support discovery. This check carries no credentials.
+            let repair = self
+                .access()
+                .accounts
+                .get(&account_id)
+                .is_some_and(|account| {
+                    account.waiting_reason == Some(AccountWaitingReason::ServerKeyMismatch)
+                        && account.door.as_ref().and_then(|door| door.pin).is_some()
+                });
+            if repair && !self.work.is_paused(&account_id) && !self.is_leaving(&account_id) {
+                // A caller can have queued a refresh just before the warning.
+                // Neither unlock nor foreground work waits for rediscovery.
+                for asked in self.work.take_asked(&account_id) {
+                    let _ = asked.send(Err(key_mismatch()));
+                }
+                let retry = async {
+                    let state = self.require_snapshot(&account_id)?;
+                    let stored = self
+                        .platform_storage
+                        .load_account_metadata(&account_id, &state.incarnation)
+                        .await?
+                        .ok_or_else(session_required)?;
+                    let http = self.account_http(&stored)?;
+                    http.paired_metadata(RequestCancellation::new()).await?;
+                    if self.require_snapshot(&account_id)?.incarnation != state.incarnation
+                        || http.routes.withdrawn.is_cancelled()
+                    {
+                        return Err(key_mismatch());
+                    }
+                    Ok(())
+                };
+                if retry.await.is_ok() {
+                    let mut access = self.access();
+                    let account = access.account(&account_id);
+                    if account.waiting_reason == Some(AccountWaitingReason::ServerKeyMismatch) {
+                        account.waiting_reason = None;
+                    }
+                    drop(access);
+                    self.publish_change();
+                } else {
+                    tokio::select! {
+                        _ = self.rest(30_000) => {}
+                        _ = wake.as_mut() => {}
+                    }
+                    continue;
+                }
+            }
             let link = self.link(&account_id).await;
             if matches!(&link, Err(Failure::Refused { .. })) && self.is_unlocked(&account_id) {
                 let reason = AccountWaitingReason::ReauthenticationRequired;
@@ -427,6 +485,7 @@ impl Runtime {
             tokio::select! {
                 biased;
                 () = link.alive.over() => {}
+                () = link.http.routes.ended() => {}
                 () = self.until_paused(&account_id) => {}
                 () = self.send_and_fetch(&link, &hints) => {}
                 () = self.listen(&link, &hints) => {}
@@ -805,6 +864,13 @@ impl Runtime {
         let reason = account.waiting_reason?;
         (!is_done && leaves_nothing_here(reason)).then_some(reason)
     }
+}
+
+fn key_mismatch() -> RuntimeError {
+    RuntimeError::new(
+        RuntimeErrorCode::ServerKeyMismatch,
+        "the paired Server key is unavailable",
+    )
 }
 
 pub(super) fn session_required() -> RuntimeError {

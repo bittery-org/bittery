@@ -17,6 +17,7 @@ use crate::{
     Incarnation,
 };
 use bittery_crypto_core::{generate_uuid, normalize_email, validate_secret_key, KdfProfile};
+use sha2::{Digest, Sha256};
 
 /// What is stored of a new sign-in.
 pub(super) struct Installation {
@@ -29,6 +30,50 @@ pub(super) struct Installation {
 }
 
 impl Runtime {
+    // Match the same verified routes as the replacement confirmation, including
+    // addresses which actually answered with the paired key after DHCP.
+    fn at_server(&self, metadata: &AccountMetadataDocument, address: &str) -> bool {
+        metadata.normalized_server_url == address
+            || metadata.routes.iter().any(|route| route == address)
+            || self
+                .access()
+                .accounts
+                .get(&metadata.account_id)
+                .is_some_and(|account| {
+                    account.door == metadata.door && account.routes.contains(&address.to_owned())
+                })
+    }
+
+    // A second sign-in may predate a saved or rediscovered route. Always
+    // prefer the Account installed at this address. Never guess between aliases.
+    async fn installed_at(
+        &self,
+        catalog: Option<&DeviceCatalogDocument>,
+        address: &str,
+        matches: impl Fn(&AccountMetadataDocument) -> bool,
+    ) -> Result<Option<AccountMetadataDocument>, RuntimeError> {
+        let mut candidates = Vec::new();
+        for account in catalog.iter().flat_map(|catalog| &catalog.accounts) {
+            let metadata = self.metadata_of(account).await?;
+            if matches(&metadata) && self.at_server(&metadata, address) {
+                candidates.push(metadata);
+            }
+        }
+        if candidates
+            .iter()
+            .any(|m| m.normalized_server_url == address)
+        {
+            candidates.retain(|m| m.normalized_server_url == address);
+        }
+        if candidates.len() > 1 {
+            return Err(RuntimeError::new(
+                RuntimeErrorCode::AuthenticationUnavailable,
+                "Device catalog has ambiguous authentication evidence",
+            ));
+        }
+        Ok(candidates.pop())
+    }
+
     pub(super) async fn sign_in(
         &self,
         request: RuntimeRequest,
@@ -61,13 +106,18 @@ impl Runtime {
                 secret_key: &secret_key,
                 pinned_kdf_profile: pinned.as_ref(),
             };
-            authenticate(&http, input, cancellation.clone()).await
+            let desktop = http.paired_desktop(cancellation.clone()).await?;
+            Ok((
+                authenticate(&http, input, cancellation.clone()).await?,
+                desktop,
+            ))
         });
-        let verified = verified.await?;
-        let evidence = AuthenticationInstallationEvidence::new(
+        let (verified, desktop) = verified.await?;
+        let mut evidence = AuthenticationInstallationEvidence::new(
             std::mem::take(&mut *secret_key),
             insecure_transport_confirmed,
         );
+        evidence.uses_desktop_server = desktop;
         let user_id = verified.user.id.clone();
         let account_id = self.install(alive, verified, evidence).await?;
         Ok(RuntimeResponse::SignedIn {
@@ -90,8 +140,9 @@ impl Runtime {
             let _catalog = self.catalog().await;
             self.ensure_open()?;
             let catalog = self.installed_accounts().await?;
-            let who = (&*verified.normalized_server_url, &*verified.user.id);
-            let previous = self.installed_before(catalog.as_ref(), who).await?;
+            let previous = self
+                .installed_before(catalog.as_ref(), &verified, &evidence)
+                .await?;
             let previous_metadata = previous.as_ref().map(|(_, metadata)| metadata);
             let account_id = previous.as_ref().map(|(state, _)| state.account_id.clone());
             let account_id = account_id.unwrap_or_else(|| AccountId::from(generate_uuid()));
@@ -187,6 +238,7 @@ impl Runtime {
         let account = access.account(account_id);
         account.closed_as = AccountAccessState::Locked;
         account.describe(metadata);
+        account.waiting_reason = None;
         access.touch();
         drop(access);
         Ok(state)
@@ -196,23 +248,56 @@ impl Runtime {
     async fn installed_before(
         &self,
         catalog: Option<&DeviceCatalogDocument>,
-        (normalized_server_url, user_id): (&str, &str),
+        verified: &VerifiedAuthentication,
+        evidence: &AuthenticationInstallationEvidence,
     ) -> Result<Option<(Arc<AccountState>, AccountMetadataDocument)>, RuntimeError> {
-        for account in catalog.iter().flat_map(|catalog| &catalog.accounts) {
-            let metadata = self.metadata_of(account).await?;
-            if metadata.normalized_server_url == normalized_server_url
-                && metadata.user_id == user_id
-            {
-                let state = self.require_snapshot(&account.account_id)?;
-                if state.incarnation != metadata.incarnation || state.user_id != metadata.user_id {
-                    return Err(RuntimeError::invariant(
-                        "the list of Accounts and the stored Account disagree",
-                    ));
-                }
-                return Ok(Some((state, metadata)));
-            }
+        let address = &verified.normalized_server_url;
+        let Some(metadata) = self
+            .installed_at(catalog, address, |m| m.user_id == verified.user.id)
+            .await?
+        else {
+            return Ok(None);
+        };
+        let state = self.require_snapshot(&metadata.account_id)?;
+        if state.incarnation != metadata.incarnation || state.user_id != metadata.user_id {
+            return Err(RuntimeError::invariant(
+                "the list of Accounts and the stored Account disagree",
+            ));
         }
-        Ok(None)
+        if metadata.normalized_server_url != *address {
+            // A saved route could have changed hands. Require the previous
+            // Account key as well as a verified login at this exact route.
+            let known = evidence
+                .recovered_from
+                .as_ref()
+                .unwrap_or(&verified.user.encrypted_private_key);
+            let fingerprint = hex::encode(Sha256::digest(known));
+            if verified.door.as_ref().and_then(|door| door.pin).is_none() {
+                return Err(credentials_rejected());
+            }
+            let private = crate::account_keys::open_private_key(
+                &verified.user.encrypted_private_key,
+                &verified.master_unlock_key,
+            )
+            .map_err(|_| credentials_rejected())?;
+            if state.opened_with.as_ref() != Some(&fingerprint) {
+                // Recovery can reseal the private key before a lost reply.
+                // Never learn an identity from the candidate Server.
+                let public = bittery_crypto_core::public_key_from_private(&private)
+                    .map_err(|_| credentials_rejected())?;
+                let observed = self.platform_storage.load_known_keys(&metadata).await?;
+                let key = bittery_crypto_core::public_key_fingerprint(&public)
+                    .map_err(|_| credentials_rejected())?;
+                if !metadata.routes.contains(address)
+                    || observed.fingerprint_of(&metadata.user_id) != Some(&key)
+                {
+                    return Err(credentials_rejected());
+                }
+            }
+            let whole = crate::server_address::whole_address(address, verified.door.as_ref());
+            self.setup_address(&whole)?;
+        }
+        Ok(Some((state, metadata)))
     }
 
     async fn metadata_of(
@@ -355,20 +440,12 @@ impl Runtime {
     ) -> Result<Option<KdfProfile>, RuntimeError> {
         let _catalog = self.catalog().await;
         let catalog = self.installed_accounts().await?;
-        let mut known = None;
-        for account in catalog.iter().flat_map(|catalog| &catalog.accounts) {
-            let metadata = self.metadata_of(account).await?;
-            if metadata.normalized_server_url == normalized_server_url
-                && normalize_email(&metadata.email) == normalized_email
-                && known.replace(metadata.pinned_kdf_profile).is_some()
-            {
-                return Err(RuntimeError::new(
-                    RuntimeErrorCode::AuthenticationUnavailable,
-                    "Device catalog has ambiguous authentication downgrade evidence",
-                ));
-            }
-        }
-        Ok(known)
+        let account = self
+            .installed_at(catalog.as_ref(), normalized_server_url, |m| {
+                normalize_email(&m.email) == normalized_email
+            })
+            .await?;
+        Ok(account.map(|m| m.pinned_kdf_profile))
     }
 
     /// Installs an Account without authentication, for tests here and in the Desktop host.

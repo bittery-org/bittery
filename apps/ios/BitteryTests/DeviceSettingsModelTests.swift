@@ -31,6 +31,17 @@ struct DeviceSettingsModelTests {
 		#expect(again.reentryAfter == DeviceSettingsModel.periods[0] && other.reentryAfter == again.reentryAfter)
 	}
 
+	@Test func verifiedRoutesComeFromTheAnswerOfCore() async {
+		let model = DeviceSettingsModel(core: FakeCore(accounts: [open("lena")]), accountId: "lena", messages: Messages())
+		await model.read()
+		#expect(model.routes == [])
+		let route = "https://192.168.1.8:48220"
+		let added = await model.changeRoute(route, remove: false)
+		#expect(added && model.routes == [route])
+		let removed = await model.changeRoute(route, remove: true)
+		#expect(removed && model.routes == [])
+	}
+
 	@Test func lockingOnLeavingIsNoTimeAmongTheOthers() async {
 		let model = DeviceSettingsModel(core: FakeCore(accounts: [open("lena")]), accountId: "lena", messages: Messages())
 		await model.lock(after: DeviceSettingsModel.onLeaving)

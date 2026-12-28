@@ -61,6 +61,8 @@ pub use http_transport::{
     HttpHeader, HttpMethod, HttpRequest, HttpResponse, HttpStreamCommand, HttpStreamResponse,
 };
 #[doc(hidden)]
+pub use runtime::DirectRoutes;
+#[doc(hidden)]
 pub use server_address::{ServerAddress, TlsPin, LOCAL_ORIGIN};
 
 #[doc(hidden)]
@@ -93,7 +95,7 @@ pub use protocol::{
     TotpDigits, TravelModeCommandResult, TravelModeProjection, UnconfirmedKeyReason,
     UnreadableItem, UnsavedChange, UnsavedItem, UnsavedMark, VaultAccess, VaultExport,
     VaultExportItem, VaultMemberProjection, VaultProjection, VaultProjectionType, VaultTextPatch,
-    WritableVaultCatalogProjection, WritableVaultProjection,
+    VersionToKeep, WritableVaultCatalogProjection, WritableVaultProjection,
 };
 
 #[doc(hidden)]

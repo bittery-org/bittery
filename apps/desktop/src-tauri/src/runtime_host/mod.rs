@@ -3,7 +3,7 @@
 
 mod biometry;
 mod connection;
-mod files;
+pub(crate) mod files;
 mod native;
 mod renderer;
 

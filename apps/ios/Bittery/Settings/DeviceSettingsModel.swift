@@ -12,6 +12,7 @@ final class DeviceSettingsModel {
 
 	private(set) var lockAfter: Int?
 	private(set) var reentryAfter: Int?
+	private(set) var routes: [String]?
 	private(set) var hasBiometrics = false
 	private(set) var isEnrolled = false
 	private(set) var usesBiometrics = false
@@ -37,6 +38,29 @@ final class DeviceSettingsModel {
 	func read() async {
 		take(await core.request(.localSecuritySettings(accountId: accountId)))
 		take(await core.request(.biometricAvailability(accountIds: [accountId])))
+		if case .succeeded(.serverRoutes(let origins)) = await core.request(.readServerRoutes(accountId: accountId)) { routes = origins }
+	}
+
+	func route(from code: String) async -> String? {
+		guard case .succeeded(.serverCodeRead(let address)) = await core.request(.readServerCode(text: code)) else { return nil }
+		return address
+	}
+
+	func changeRoute(_ address: String, remove: Bool) async -> Bool {
+		guard !isWorking else { return false }
+		isWorking = true
+		defer { isWorking = false }
+		let answer = await core.request(.changeServerRoute(accountId: accountId, address: address, remove: remove))
+		switch answer {
+		case .succeeded(.serverRoutes(let origins)):
+			routes = origins
+			messages.say(remove ? .privateRouteRemoved : .privateRouteVerified)
+			return true
+		case .failed(let error):
+			messages.problem(error.code == .authenticationUnavailable ? .privateRouteInvalid : error.text)
+		default: break
+		}
+		return false
 	}
 
 	func lock(after time: Int) async {

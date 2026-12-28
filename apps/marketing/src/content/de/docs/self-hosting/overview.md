@@ -8,6 +8,7 @@ Auf deinem Server legst du das erste Konto an und lädst dein Team ein. Ihr kön
 
 ## Wie möchtest du Bittery betreiben?
 
+- **Auf deinem Laptop.** [Nutze die Desktop-App als Server](/de/docs/self-hosting/desktop) und verbinde weitere Geräte in deinem WLAN.
 - **Du hast ein NAS oder einen kleinen Server zu Hause.** [Mit einem Container](/de/docs/self-hosting/one-container) startest du alles mit einem Befehl. Deine Daten liegen in einem Volume.
 - **Du hast einen Linux-Server mit Domain.** [Server mit Docker Compose einrichten](/de/docs/self-hosting/docker-compose) führt dich von einem Installationsbefehl bis zum ersten Konto.
 - **Bei einem Anbieter.** Die [Railway-Vorlage](/de/docs/self-hosting/railway) ist in Vorbereitung. Findest du bei einem Dienst wie PikaPods ein Angebot zur Installation mit einem Klick, prüfe, wer es pflegt, welches Image und welche Version es nutzt und wie du deine Daten exportierst. Für einen Container brauchst du dauerhaften lokalen Speicher unter `/data`, HTTPS und einen privaten Zugang für `bittery address`. Du wählst und bezahlst den Anbieter selbst. Bittery stellt kein Hosting bereit und verwaltet kein DNS.

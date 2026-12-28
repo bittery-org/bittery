@@ -10,6 +10,7 @@ pub(crate) mod shared;
 #[cfg(test)]
 pub(crate) mod test_support;
 
+pub use app::private_access::PrivateAccess;
 pub use app::share_listener::DesktopShareLinks;
 pub(crate) use app::{create_app, AppState};
 pub use app::{Ended, ServerRuntime};

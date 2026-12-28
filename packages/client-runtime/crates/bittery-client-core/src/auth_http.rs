@@ -224,6 +224,7 @@ pub(crate) struct AuthHttpClient<'transport> {
     transport: &'transport HttpTransport,
     base_url: Url,
     door: Option<DoorSecret>,
+    pub(crate) routes: crate::DirectRoutes,
     config: AuthClientConfig,
 }
 
@@ -264,6 +265,7 @@ impl<'transport> AuthHttpClient<'transport> {
             transport,
             base_url: url,
             door,
+            routes: crate::DirectRoutes::default(),
             config,
         })
     }
@@ -280,10 +282,37 @@ impl<'transport> AuthHttpClient<'transport> {
         self.door()?.pin
     }
 
+    pub(crate) fn stable_picture(&self, picture: &mut Option<String>) {
+        crate::server_address::account_picture(
+            picture,
+            &self.normalized_server_url(),
+            &self.routes.origins(),
+            None,
+        );
+    }
+
+    /// Folder grants sign the method, path, size and expiry. A container
+    /// advertises its primary origin even when a paired route just answered.
+    pub(crate) fn file_address(&self, address: String) -> String {
+        let Some(path) = address.strip_prefix(&self.normalized_server_url()) else {
+            return address;
+        };
+        if self.tls_pin().is_none() || !path.starts_with("/files/") {
+            return address;
+        }
+        let Some(route) = self.routes.candidates(&self.base_url).into_iter().next() else {
+            return address;
+        };
+        format!("{}{path}", route.origin().ascii_serialization())
+    }
+
     /// The one container serves files itself. A separate S3 origin uses its own certificate.
     pub(crate) fn pin_for_file(&self, address: &str) -> Option<crate::TlsPin> {
-        self.tls_pin()
-            .filter(|_| Url::parse(address).is_ok_and(|url| url.origin() == self.base_url.origin()))
+        let url = Url::parse(address).ok()?;
+        self.tls_pin().filter(|_| {
+            url.origin() == self.base_url.origin()
+                || self.routes.contains(&url.origin().ascii_serialization())
+        })
     }
 
     pub(crate) fn whole_address(&self) -> String {
@@ -585,7 +614,10 @@ impl<'transport> AuthHttpClient<'transport> {
             HttpDispatch::new(HttpMethod::Get, url.into(), headers, Vec::new(), 64 * 1024);
         match self
             .transport
-            .open_stream(request.with_tls_pin(self.tls_pin()), cancellation)
+            .open_stream(
+                request.with_tls_pin(self.tls_pin(), &self.routes),
+                cancellation,
+            )
             .await?
         {
             HttpStreamOpening::Opened {

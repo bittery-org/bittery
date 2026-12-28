@@ -498,3 +498,422 @@ async fn recovery_keeps_only_the_confirmed_replacement_until_lock() {
         RuntimeErrorCode::ServerKeyMismatch
     );
 }
+
+#[tokio::test]
+async fn additional_routes_need_both_native_tls_and_a_pairing() {
+    let web = device().await;
+    web.server.state().tls_key = Some([0xab; 32]);
+    web.request(sign_in_with(&format!("{DOOR}?pin={}", "ab".repeat(32))))
+        .await
+        .unwrap();
+    let phone = TestRuntime::on_a_phone(&TestServer::new()).await;
+    for device in [web, phone] {
+        device.settle().await;
+        let calls = device.server.calls();
+        let routes = device
+            .request(RuntimeRequest::ReadServerRoutes {
+                account_id: account(),
+            })
+            .await
+            .unwrap();
+        assert!(matches!(
+            routes,
+            RuntimeResponse::ServerRoutes { origins: None }
+        ));
+        let add = RuntimeRequest::ChangeServerRoute {
+            account_id: account(),
+            address: "https://127.0.0.1:48220".into(),
+            remove: false,
+        };
+        assert!(device.request(add).await.is_err());
+        assert_eq!(device.server.calls(), calls);
+    }
+}
+
+#[tokio::test]
+async fn a_reassigned_address_does_not_lock_a_phone_out_of_its_pending_work() {
+    let server = TestServer::new();
+    server.add_vault(VAULT, Holds::AsOwner);
+    server.add_item(VAULT, "bank", &login("Bank"));
+    let phone = TestRuntime::on_a_phone(&server).await;
+    server.state().desktop = true;
+    server.state().tls_key = Some([0xab; 32]);
+    phone
+        .request(sign_in_with(&format!("{DOOR}?pin={}", "ab".repeat(32))))
+        .await
+        .unwrap();
+    phone.settle().await;
+    server.state().offline = true;
+    phone.accept(phone.edit("bank", "Waiting")).await;
+    phone.settle().await;
+    phone.lock().await;
+    server.state().offline = false;
+    server.state().tls_key = Some([0xcd; 32]);
+    assert!(phone
+        .enter_password("not the local password")
+        .await
+        .is_err());
+    tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        phone.enter_password(PASSWORD),
+    )
+    .await
+    .expect("local unlock waited for repair")
+    .unwrap();
+    phone.settle().await;
+    assert_eq!(phone.status().unsent_changes, 1);
+    assert_eq!(
+        phone.status().waiting_reason,
+        Some(AccountWaitingReason::ServerKeyMismatch)
+    );
+    phone.lock().await;
+    server.state().offline = true;
+    server.state().tls_key = None;
+    phone.enter_password(PASSWORD).await.unwrap();
+    phone.settle().await;
+    assert_eq!(phone.status().access, AccountAccessState::Unlocked);
+    assert_eq!(
+        phone.status().waiting_reason,
+        Some(AccountWaitingReason::ServerKeyMismatch),
+        "offline unlock must not clear the warning"
+    );
+    assert!(matches!(
+        phone
+            .request(RuntimeRequest::ReadServerRoutes {
+                account_id: account()
+            })
+            .await
+            .unwrap(),
+        RuntimeResponse::ServerRoutes { origins: Some(_) }
+    ));
+}
+
+#[tokio::test]
+async fn accounts_on_the_same_pinned_server_keep_separate_routes_and_file_trust() {
+    let a = TestServer::new();
+    let b = TestServer::new();
+    let device = TestRuntime::start_with_two_accounts(&a, &b).await;
+    let runtime = &device.runtime;
+    let mut accounts = vec![];
+    for (id, route) in [
+        (account(), "https://one.test"),
+        (other_account(), "https://two.test"),
+    ] {
+        let state = runtime.require_snapshot(&id).unwrap();
+        let mut metadata = runtime
+            .platform_storage
+            .load_account_metadata(&id, &state.incarnation)
+            .await
+            .unwrap()
+            .unwrap();
+        metadata.normalized_server_url = HOME_SERVER.into();
+        let mut door = DoorSecret::parse(DOOR).unwrap();
+        door.pin = Some([0xab; 32]);
+        metadata.door = Some(door);
+        metadata.routes = vec![route.into()];
+        runtime.access().account(&id).describe(&metadata);
+        accounts.push(metadata);
+    }
+    for metadata in &accounts {
+        let client = runtime.account_http(metadata).unwrap();
+        let url = url::Url::parse(&format!("{HOME_SERVER}/api/test")).unwrap();
+        let routes = client.routes.candidates(&url);
+        assert_eq!(routes[1].origin().ascii_serialization(), metadata.routes[0]);
+        client.routes.answered(&url, &routes[1]);
+        let signed = "/files/document?ends=123&signature=fixture";
+        assert_eq!(
+            client.file_address(format!("{HOME_SERVER}{signed}")),
+            format!("{}{signed}", metadata.routes[0])
+        );
+        let separate = format!("https://objects.test{signed}");
+        assert_eq!(client.file_address(separate.clone()), separate);
+        for method in ["upload", "download"] {
+            let grant = format!(
+                "{}/{method}?signature=fixture",
+                routes[1].origin().ascii_serialization()
+            );
+            assert_eq!(client.pin_for_file(&grant), Some([0xab; 32]));
+        }
+        let mut removed = metadata.clone();
+        removed.routes.clear();
+        runtime
+            .access()
+            .account(&removed.account_id)
+            .describe(&removed);
+        assert!(client.routes.candidates(&url).is_empty());
+        let fresh = runtime.account_http(&removed).unwrap();
+        assert_eq!(fresh.routes.candidates(&url), [url]);
+    }
+}
+
+#[tokio::test]
+async fn a_discovered_ip_pins_signed_files_and_stores_only_stable_team_and_vault_pictures() {
+    let device = device().await;
+    let runtime = &device.runtime;
+    let state = runtime.require_snapshot(&account()).unwrap();
+    let mut metadata = runtime
+        .platform_storage
+        .load_account_metadata(&account(), &state.incarnation)
+        .await
+        .unwrap()
+        .unwrap();
+    metadata.normalized_server_url = "https://192.168.0.4:48220".into();
+    metadata.uses_desktop_server = Some(true);
+    metadata.door.as_mut().unwrap().pin = Some([0xab; 32]);
+    runtime.access().account(&account()).describe(&metadata);
+    let http = runtime.account_http(&metadata).unwrap();
+    let original = url::Url::parse(&metadata.normalized_server_url).unwrap();
+    let new = url::Url::parse("https://192.168.0.5:48220").unwrap();
+    assert!(http.routes.discover(&original));
+    assert!(!http
+        .routes
+        .discover(&url::Url::parse("https://100.64.0.4:48220").unwrap()));
+    assert!(!http
+        .routes
+        .discover(&url::Url::parse("https://vault.example.test").unwrap()));
+    http.routes.answered(&original, &new);
+    assert_eq!(http.routes.candidates(&original)[0], new);
+    for kind in ["vaults", "teams"] {
+        let mut address = Some(format!("{new}cdn/{kind}/one/icon"));
+        http.stable_picture(&mut address);
+        assert_eq!(address.unwrap(), format!("{original}cdn/{kind}/one/icon"));
+    }
+    assert_eq!(
+        http.pin_for_file(&format!("{new}files/one")),
+        Some([0xab; 32])
+    );
+}
+
+#[tokio::test]
+async fn a_locked_phone_can_resume_after_the_genuine_desktop_returns() {
+    resume_paired(true).await;
+}
+
+#[tokio::test]
+async fn a_locked_phone_can_resume_after_the_paired_container_returns() {
+    resume_paired(false).await;
+}
+
+async fn resume_paired(desktop: bool) {
+    let server = TestServer::new();
+    server.add_vault(VAULT, Holds::AsOwner);
+    server.add_item(VAULT, "bank", &login("Bank"));
+    let phone = TestRuntime::on_a_phone(&server).await;
+    server.state().desktop = desktop;
+    server.state().tls_key = Some([0xab; 32]);
+    phone
+        .request(sign_in_with(&format!("{DOOR}?pin={}", "ab".repeat(32))))
+        .await
+        .unwrap();
+    phone.settle().await;
+    assert_eq!(
+        phone.status().display_identity.unwrap().uses_desktop_server,
+        desktop.then_some(true)
+    );
+    server.state().tls_key = Some([0xcd; 32]);
+    phone.accept(phone.edit("bank", "Waiting")).await;
+    phone.advance(60_000).await;
+    phone.lock().await;
+    assert_eq!(
+        phone.status().waiting_reason,
+        Some(AccountWaitingReason::ServerKeyMismatch)
+    );
+    assert_eq!(phone.status().unsent_changes, 1);
+    let probes = server.state().bare_probes;
+    server.state().tls_key = Some([0xab; 32]);
+    phone
+        .request(RuntimeRequest::NetworkReturned)
+        .await
+        .unwrap();
+    phone.settle().await;
+    assert!(
+        server.state().bare_probes > probes,
+        "expected an anonymous pinned check"
+    );
+    assert_eq!(phone.status().waiting_reason, None);
+    assert_eq!(phone.status().unsent_changes, 0);
+    assert_eq!(phone.status().access, AccountAccessState::Locked);
+    assert_eq!(server.state().effects.len(), 1);
+}
+
+#[tokio::test]
+async fn alternate_replacement_keeps_the_original_account_and_pending_work() {
+    repair_at(HOME_SERVER, SAVED_ROUTE).await;
+}
+
+#[tokio::test]
+async fn a_confirmed_key_replacement_after_dhcp_keeps_pending_work() {
+    repair_at(DHCP_FIRST, DHCP_NEXT).await;
+}
+
+async fn repair_at(primary: &str, alternate: &str) {
+    let server = TestServer::new();
+    server.add_vault(VAULT, Holds::AsOwner);
+    server.add_item(VAULT, "bank", &login("Bank"));
+    let phone = TestRuntime::phone_at(&server, primary).await;
+    server.state().desktop = primary == DHCP_FIRST;
+    server.state().tls_key = Some([0xab; 32]);
+    let first = format!("{DOOR}?pin={}", "ab".repeat(32));
+    let mut initial = sign_in_with(&first);
+    let RuntimeRequest::SignIn { server_url, .. } = &mut initial else {
+        unreachable!()
+    };
+    *server_url = format!("{primary}/open#{first}");
+    phone.request(initial).await.unwrap();
+    if primary == DHCP_FIRST {
+        let routes = phone.runtime.access().account(&account()).routes.clone();
+        let initial = primary.parse().unwrap();
+        assert!(routes.discover(&initial));
+        routes.answered(&initial, &alternate.parse().unwrap());
+    } else {
+        phone
+            .request(RuntimeRequest::ChangeServerRoute {
+                account_id: account(),
+                address: alternate.into(),
+                remove: false,
+            })
+            .await
+            .unwrap();
+    }
+    let before = phone.runtime.require_snapshot(&account()).unwrap();
+    let original = phone.runtime.known_address(primary);
+    let metadata = async |incarnation: &crate::Incarnation| {
+        phone
+            .runtime
+            .platform_storage
+            .load_account_metadata(&account(), incarnation)
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    let other = crate::test_fixtures::other_key_pair();
+    let seen = phone
+        .runtime
+        .keys_to_use(
+            &metadata(&before.incarnation).await,
+            [("friend".into(), other.public_key.clone())],
+        )
+        .await
+        .unwrap();
+    assert!(seen["friend"].is_ok());
+    server.state().tls_key = Some([0xcd; 32]);
+    phone.accept(phone.edit("bank", "Waiting")).await;
+    phone.advance(60_000).await;
+    assert_eq!(phone.status().unsent_changes, 1);
+    let next = format!("{DOOR}?pin={}", "cd".repeat(32));
+    let address = format!("{alternate}/open#{next}");
+    let sign_in = || {
+        let mut sign_in = sign_in_with(&next);
+        let RuntimeRequest::SignIn { server_url, .. } = &mut sign_in else {
+            unreachable!()
+        };
+        server_url.clone_from(&address);
+        sign_in
+    };
+    assert_eq!(
+        phone.request(sign_in()).await.unwrap_err().code,
+        RuntimeErrorCode::ServerKeyMismatch
+    );
+    let find = RuntimeRequest::FindServer {
+        address: address.clone(),
+        insecure_transport_confirmed: false,
+    };
+    assert!(matches!(
+        phone.request(find).await.unwrap(),
+        RuntimeResponse::ServerSearched {
+            answer: crate::protocol::ServerSearch::KeyChanged
+        }
+    ));
+    let confirm = RuntimeRequest::ConfirmServerKey {
+        address: address.clone().into(),
+    };
+    assert!(matches!(
+        phone.request(confirm).await.unwrap(),
+        RuntimeResponse::ServerSearched {
+            answer: crate::protocol::ServerSearch::Found { .. }
+        }
+    ));
+    assert!(phone.runtime.known_address(primary) == original);
+    // A reassigned origin with a matching user ID and login cannot inherit
+    // this Device's pending edits or key observations from a different Account.
+    let encrypted = server.state().credentials.encrypted_private_key.clone();
+    let unrelated = bittery_crypto_core::encrypt(
+        &other.private_key,
+        &server.state().credentials.master_unlock_key,
+    )
+    .unwrap();
+    server.state().credentials.encrypted_private_key = serde_json::to_string(&unrelated).unwrap();
+    assert!(phone.request(sign_in()).await.is_err());
+    assert_eq!(phone.runtime.replica.snapshots().len(), 1);
+    assert_eq!(phone.status().unsent_changes, 1);
+    assert!(phone.runtime.known_address(primary) == original);
+    server.state().credentials.encrypted_private_key = encrypted;
+    let RuntimeResponse::SignedIn { account_id, .. } = phone.request(sign_in()).await.unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(account_id, account());
+    phone.deliver().await;
+    assert_eq!(phone.runtime.replica.snapshots().len(), 1);
+    assert_eq!(phone.status().unsent_changes, 0);
+    assert_eq!(phone.titles()[0].0, "Waiting");
+    assert_eq!(server.state().effects.len(), 1);
+    assert!(phone.runtime.known_address(primary) == format!("{primary}/open#{next}"));
+    let after = phone.runtime.require_snapshot(&account()).unwrap();
+    assert!(before.trusted_keys().eq(after.trusted_keys()));
+    let known = phone
+        .runtime
+        .platform_storage
+        .load_known_keys(&metadata(&after.incarnation).await)
+        .await
+        .unwrap();
+    assert!(known.fingerprint_of("friend").is_some());
+    let routes = phone
+        .request(RuntimeRequest::ReadServerRoutes {
+            account_id: account(),
+        })
+        .await
+        .unwrap();
+    assert!(
+        matches!(routes,RuntimeResponse::ServerRoutes { origins: Some(routes) } if routes == [alternate])
+    );
+}
+
+#[tokio::test]
+async fn a_saved_route_does_not_hide_an_accounts_primary_address() {
+    let server = TestServer::new();
+    server.add_vault(VAULT, Holds::AsOwner);
+    let phone = TestRuntime::on_a_phone(&server).await;
+    server.state().tls_key = Some([0xab; 32]);
+    let door = format!("{DOOR}?pin={}", "ab".repeat(32));
+    phone.request(sign_in_with(&door)).await.unwrap();
+    let sign_in = || {
+        let mut request = sign_in_with(&door);
+        let RuntimeRequest::SignIn { server_url, .. } = &mut request else {
+            unreachable!()
+        };
+        *server_url = format!("{SAVED_ROUTE}/open#{door}");
+        request
+    };
+    let RuntimeResponse::SignedIn {
+        account_id: second, ..
+    } = phone.request(sign_in()).await.unwrap()
+    else {
+        panic!()
+    };
+    assert_ne!(second, account());
+    phone
+        .request(RuntimeRequest::ChangeServerRoute {
+            account_id: account(),
+            address: SAVED_ROUTE.into(),
+            remove: false,
+        })
+        .await
+        .unwrap();
+    let RuntimeResponse::SignedIn { account_id, .. } = phone.request(sign_in()).await.unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(account_id, second);
+    assert_eq!(phone.runtime.replica.snapshots().len(), 2);
+}

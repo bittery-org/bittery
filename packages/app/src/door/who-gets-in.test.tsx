@@ -12,6 +12,10 @@ const runtime = await import("@bittery/client-runtime/react");
 mock.module("../frame/messages", () => ({ useToast: () => toast }));
 mock.module("@bittery/client-runtime/react", () => ({
 	...runtime,
+	useRuntimeSession: () => ({
+		state: "unlocked",
+		waitingReason: "serverKeyMismatch",
+	}),
 	useRuntimeServerAddress: () => ({
 		status: "ready",
 		data: {
@@ -21,6 +25,7 @@ mock.module("@bittery/client-runtime/react", () => ({
 	}),
 	useRuntimeSetShareLinksOpen: () => ({ isPending: false, mutate: () => {} }),
 }));
+const { NewAddressNotice } = await import("./new-address-notice");
 const { WhoGetsIn } = await import("./who-gets-in");
 const { AnotherDevice } = await import("./another-device");
 
@@ -51,13 +56,14 @@ test("the Server in Desktop offers no address or code for other devices", () => 
 	expect(screen.queryByTestId("another-device")).toBeNull();
 });
 
-function showAdmin(serverUrl: string) {
+function showAdmin(serverUrl: string, usesDesktopServer = false) {
 	render(
 		<I18nProvider>
 			<QueryClientProvider client={new QueryClient()}>
 				<PlatformProvider
 					platform={{
 						serverUrl,
+						usesDesktopServer,
 						publicApi: () => ({}) as ApiClient,
 						knock: async () => "closed",
 						openFile: async () => {},
@@ -104,4 +110,37 @@ test("the address explains what protects the connection to the advertised Server
 		);
 		cleanup();
 	}
+});
+
+test("paired administrators can still turn share links off", () => {
+	showAdmin("https://192.168.10.8:48220", true);
+	expect(screen.getByTestId("door-links")).toBeTruthy();
+});
+
+test("a key warning offers both same-key routes and a fresh verified sign-in", () => {
+	const repair = mock(() => {});
+	const signIn = mock(() => {});
+	render(
+		<I18nProvider>
+			<PlatformProvider
+				platform={{
+					serverUrl: "https://container.test",
+					publicApi: () => ({}) as ApiClient,
+					openFile: async () => {},
+					onLogOut: () => {},
+					onRepairAddress: repair,
+					onNewAddress: signIn,
+				}}
+			>
+				<NewAddressNotice />
+			</PlatformProvider>
+		</I18nProvider>,
+	);
+	fireEvent.click(screen.getByRole("button", { name: "Server addresses" }));
+	expect(repair).toHaveBeenCalledTimes(1);
+	expect(signIn).toHaveBeenCalledTimes(0);
+	fireEvent.click(
+		screen.getByRole("button", { name: "Verify a replacement key" }),
+	);
+	expect(signIn).toHaveBeenCalledTimes(1);
 });

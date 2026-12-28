@@ -81,6 +81,7 @@ impl NativeRuntime {
         });
         let http = Arc::new(NativeHttpExecutor::with_client(client.clone()));
         let core = Runtime::with_configured_serialized_executors(replica, platform, http, config);
+        client.use_routes(&core);
         core.install_local_databases(databases.clone());
         core.install_object_storage(Arc::new(NativeObjectStorage::new(&directory, client)));
         if startup_error.is_none() {

@@ -136,6 +136,42 @@ impl AuthHttpClient<'_> {
         Ok(answer.code_required)
     }
 
+    pub(crate) async fn paired_desktop(
+        &self,
+        cancellation: RequestCancellation,
+    ) -> Result<bool, RuntimeError> {
+        if self.tls_pin().is_none() {
+            return Ok(false);
+        }
+        let metadata = self.paired_metadata(cancellation).await?;
+        Ok(metadata
+            .capabilities
+            .iter()
+            .any(|name| name == "desktop-server"))
+    }
+
+    /// Safe while locked. Require the existing pin and send no Door, Session
+    /// or Device identifier when asking for public metadata.
+    pub(crate) async fn paired_metadata(
+        &self,
+        cancellation: RequestCancellation,
+    ) -> Result<ApiMetadata, RuntimeError> {
+        if self.tls_pin().is_none() {
+            return Err(unexpected_authentication_status());
+        }
+        self.execute_json::<ApiMetadata>(
+            HttpMethod::Get,
+            self.endpoint(&["api", "meta"])?,
+            Vec::new(),
+            Vec::new(),
+            200,
+            SMALL_AUTH_RESPONSE_BYTES,
+            cancellation,
+        )
+        .await?
+        .ok_or_else(unexpected_authentication_status)
+    }
+
     /// Only a Bittery answers in this shape.
     pub(crate) async fn server_metadata(
         &self,

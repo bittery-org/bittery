@@ -362,6 +362,12 @@ type: "serverCodeRead"
 kit: (EmergencyKit | null)
 type: "emergencyKitRead"
 } | {
+host: string
+type: "serverRouteHost"
+} | {
+origins: (string[] | null)
+type: "serverRoutes"
+} | {
 sessions: DeviceSession[]
 type: "deviceSessions"
 } | {
@@ -1029,6 +1035,18 @@ type: "readServerCode"
 } | {
 text: string
 type: "readEmergencyKit"
+} | {
+accountId: string
+type: "readServerRoutes"
+} | {
+accountId: string
+address: string
+type: "inspectServerRoute"
+} | {
+accountId: string
+address: string
+remove: boolean
+type: "changeServerRoute"
 } | {
 accountId: string
 type: "readDeviceSessions"
@@ -2749,6 +2767,10 @@ secretKeyHint: string
 serverUrl: string
 teamAvatarUrl: (string | null)
 teamName: (string | null)
+/**
+ * This Server has no public Web origin for Invitations or sharing.
+ */
+usesDesktopServer?: (boolean | null)
 }
 /**
  * What stands on an Emergency Kit. A sheet for one new key has only that one.

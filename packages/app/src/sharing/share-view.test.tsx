@@ -75,10 +75,12 @@ mock.module("../items/move-chooser", () => ({
 		isOpen ? <div data-testid="choose-team-vault" /> : null,
 }));
 let local = false;
+let paired = false;
 let team = false;
 let historyFailed = false;
 let baseShareUrl = "https://private.example/share/";
 mock.module("../platform", () => ({
+	useDesktopServer: () => local || paired,
 	usePlatform: () => ({
 		serverUrl: local ? "http://127.0.0.1:0" : "https://private.example",
 	}),
@@ -124,6 +126,7 @@ afterEach(() => {
 	more = {};
 	offline = null;
 	local = false;
+	paired = false;
 	team = false;
 	historyFailed = false;
 	baseShareUrl = "https://private.example/share/";
@@ -489,6 +492,19 @@ test("the preview shows what is in the link, also after somebody has changed the
 	more = { password: "a new one" } as Partial<Item>;
 	rerender(page());
 	expect(screen.getByTestId("preview").textContent).toBe("as shared");
+});
+
+test("a paired computer follows the Desktop owner’s publication setting", () => {
+	paired = true;
+	baseShareUrl = "";
+	const { rerender } = render(page());
+	expect(screen.getByRole("status").textContent).toContain(
+		"private_links_unavailable",
+	);
+	expect(screen.queryByTestId("share-create-button")).toBeNull();
+	baseShareUrl = "https://share.example/share/";
+	rerender(page());
+	expect(screen.getByTestId("share-create-button")).toBeTruthy();
 });
 
 test("on this computer the explanation replaces creation until a share address is set", async () => {

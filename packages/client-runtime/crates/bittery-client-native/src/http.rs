@@ -106,13 +106,17 @@ impl NativeHttpExecutor {
         builder.build().map_err(|_| invocation_error())
     }
 
-    async fn execute(&self, mut request: HttpRequest) -> Result<HttpResponse, RuntimeError> {
+    async fn execute(
+        &self,
+        mut request: HttpRequest,
+        routes: Option<&bittery_client_core::DirectRoutes>,
+    ) -> Result<HttpResponse, RuntimeError> {
         let prepared = self.prepare(&mut request)?;
         let lease = self.register(&request.dispatch_id, 0)?;
         tokio::select! {
             biased;
             () = lease.dispatch.cancellation.cancelled() => Ok(HttpResponse::Cancelled),
-            response = self.read_response(prepared, request.tls_pin, request.max_response_bytes) => response,
+            response = self.read_response(prepared, request.tls_pin, request.max_response_bytes,routes) => response,
         }
     }
 
@@ -121,31 +125,17 @@ impl NativeHttpExecutor {
         prepared: reqwest::Request,
         pin: Option<bittery_client_core::TlsPin>,
         max_response_bytes: u32,
+        routes: Option<&bittery_client_core::DirectRoutes>,
     ) -> Result<HttpResponse, RuntimeError> {
-        let Some(mut response) = self.client.execute(prepared, pin).await? else {
+        let Some(response) = self.client.execute(prepared, pin, routes).await? else {
             return Ok(HttpResponse::NetworkFailure);
         };
         let status = response.status().as_u16();
         let headers = response_headers(&response)?;
-        if response
-            .content_length()
-            .is_some_and(|length| length > u64::from(max_response_bytes))
-        {
-            return Ok(HttpResponse::ResponseTooLarge);
-        }
-        let mut body = Vec::new();
-        loop {
-            match response.chunk().await {
-                Ok(Some(chunk)) => {
-                    if chunk.len() > max_response_bytes as usize - body.len() {
-                        return Ok(HttpResponse::ResponseTooLarge);
-                    }
-                    body.extend_from_slice(&chunk);
-                }
-                Ok(None) => break,
-                Err(_) => return Ok(HttpResponse::NetworkFailure),
-            }
-        }
+        let body = match read_body(response, max_response_bytes, routes).await {
+            Ok(body) => body,
+            Err(failure) => return Ok(failure),
+        };
         Ok(HttpResponse::Completed {
             status,
             headers,
@@ -156,6 +146,7 @@ impl NativeHttpExecutor {
     async fn open_stream(
         &self,
         mut request: HttpRequest,
+        routes: Option<&bittery_client_core::DirectRoutes>,
     ) -> Result<HttpStreamResponse, RuntimeError> {
         let prepared = self.prepare(&mut request)?;
         if request.max_response_bytes == 0 {
@@ -165,7 +156,7 @@ impl NativeHttpExecutor {
         let response = tokio::select! {
             biased;
             () = lease.dispatch.cancellation.cancelled() => return Ok(HttpStreamResponse::Cancelled),
-            response = self.client.execute(prepared, request.tls_pin) => response?,
+            response = self.client.execute(prepared, request.tls_pin,routes) => response?,
         };
         let Some(response) = response else {
             return Ok(HttpStreamResponse::NetworkFailure);
@@ -255,6 +246,43 @@ pub(super) fn invocation_error() -> RuntimeError {
     }
 }
 
+/// The same route decision covers headers and every byte of a foreground
+/// reply or picture. A withdrawal after sending leaves the outcome uncertain.
+pub(crate) async fn read_body(
+    mut response: reqwest::Response,
+    limit: u32,
+    routes: Option<&bittery_client_core::DirectRoutes>,
+) -> Result<Vec<u8>, HttpResponse> {
+    if response
+        .content_length()
+        .is_some_and(|length| length > u64::from(limit))
+    {
+        return Err(HttpResponse::ResponseTooLarge);
+    }
+    let read = async {
+        let mut body = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|_| HttpResponse::NetworkFailure)?
+        {
+            if chunk.len() > limit as usize - body.len() {
+                return Err(HttpResponse::ResponseTooLarge);
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok(body)
+    };
+    let Some(routes) = routes else {
+        return read.await;
+    };
+    tokio::select! {
+        biased;
+        () = routes.ended() => Err(HttpResponse::NetworkFailure),
+        result = read => result,
+    }
+}
+
 fn response_headers(response: &reqwest::Response) -> Result<Vec<HttpHeader>, RuntimeError> {
     response
         .headers()
@@ -270,9 +298,25 @@ fn response_headers(response: &reqwest::Response) -> Result<Vec<HttpHeader>, Run
 
 #[async_trait]
 impl SerializedHttpExecutor for NativeHttpExecutor {
+    async fn verify_route(
+        &self,
+        origin: &str,
+        pin: bittery_client_core::TlsPin,
+    ) -> Result<(), RuntimeError> {
+        self.client.verify_route(origin, pin).await
+    }
+
     async fn invoke(
         &self,
         request_json: zeroize::Zeroizing<String>,
+    ) -> Result<String, RuntimeError> {
+        self.invoke_on(request_json, None).await
+    }
+
+    async fn invoke_on(
+        &self,
+        request_json: zeroize::Zeroizing<String>,
+        routes: Option<&bittery_client_core::DirectRoutes>,
     ) -> Result<String, RuntimeError> {
         // Read only a borrowed discriminator before typed decoding. A serde Value would retain
         // another unprotected body array beside the zeroizing wire and typed request.
@@ -287,7 +331,9 @@ impl SerializedHttpExecutor for NativeHttpExecutor {
             let command = serde_json::from_str(&request_json).map_err(|_| invocation_error())?;
             drop(request_json);
             let response = match command {
-                HttpStreamCommand::OpenStream { request } => self.open_stream(request).await?,
+                HttpStreamCommand::OpenStream { request } => {
+                    self.open_stream(request, routes).await?
+                }
                 HttpStreamCommand::ReadStream { dispatch_id } => {
                     self.read_stream(dispatch_id).await?
                 }
@@ -296,7 +342,8 @@ impl SerializedHttpExecutor for NativeHttpExecutor {
         } else {
             let request = serde_json::from_str(&request_json).map_err(|_| invocation_error())?;
             drop(request_json);
-            serde_json::to_string(&self.execute(request).await?).map_err(|_| invocation_error())
+            serde_json::to_string(&self.execute(request, routes).await?)
+                .map_err(|_| invocation_error())
         }
     }
 
@@ -400,6 +447,61 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn a_stalled_response_body_ends_when_the_account_withdraws_its_route() {
+        use bittery_client_core::DirectRoutes;
+        use rcgen::{CertificateParams, KeyPair, PublicKeyData};
+        use rustls::{pki_types::PrivatePkcs8KeyDer, ServerConfig};
+        use sha2::{Digest, Sha256};
+        let key = KeyPair::generate().unwrap();
+        let server = CertificateParams::new(vec!["127.0.0.1".into()])
+            .unwrap()
+            .self_signed(&key)
+            .unwrap();
+        let tls = ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![server.der().clone()],
+            PrivatePkcs8KeyDer::from(key.serialize_der()).into(),
+        )
+        .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut post = request(
+            format!("https://{}/api/test", listener.local_addr().unwrap()),
+            128,
+        );
+        post.tls_pin = Some(Sha256::digest(key.subject_public_key_info()).into());
+        let client = NativeHttpExecutor::new().unwrap();
+        let routes = DirectRoutes::default();
+        let body = client.execute(post, Some(&routes));
+        let peer = async {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_rustls::TlsAcceptor::from(Arc::new(tls))
+                .accept(socket)
+                .await
+                .unwrap();
+            read_fixture_request(&mut socket).await;
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 16\r\n\r\na")
+                .await
+                .unwrap();
+            // Wait until reqwest handed the headers to the reader.
+            while !routes.withdraw_after_headers_for_test() {
+                tokio::task::yield_now().await;
+            }
+            let _ = socket.read_u8().await;
+        };
+        let within = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            tokio::join!(body, peer)
+        });
+        let (reply, ()) = within.await.expect("body remained active after withdrawal");
+        assert_eq!(reply.unwrap(), HttpResponse::NetworkFailure);
+    }
+
     /// A private issuer with no installation on this Device. The same listener presents two
     /// certificates with the same key, then a different key from that very same issuer.
     #[tokio::test]
@@ -479,7 +581,7 @@ mod tests {
                     .unwrap();
                 Some(bytes)
             };
-            let (answer, received) = tokio::join!(client.execute(dispatch), receiving);
+            let (answer, received) = tokio::join!(client.execute(dispatch, None), receiving);
             assert_eq!(received.is_some(), works, "case {index}: {answer:?}");
             if works {
                 assert!(matches!(

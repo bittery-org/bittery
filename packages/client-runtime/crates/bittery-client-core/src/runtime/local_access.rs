@@ -67,7 +67,9 @@ impl Runtime {
         };
         let opened = match alive.run(cancellation, checked).await {
             Ok(Checked::Verified(verified)) => self.open_verified(&alive, &scope, *verified).await,
-            Err(silence) if is_silence(&silence) => {
+            Err(silence)
+                if is_silence(&silence) || silence.code == RuntimeErrorCode::ServerKeyMismatch =>
+            {
                 self.open_without_connection(&alive, &scope, master_password, silence)
                     .await
             }
@@ -188,7 +190,11 @@ impl Runtime {
             {
                 Ok(Checked::Deleted)
             }
-            verified => Ok(Checked::Verified(Box::new(verified?))),
+            verified => {
+                let mut verified = verified?;
+                http.stable_picture(&mut verified.user.team_avatar_url);
+                Ok(Checked::Verified(Box::new(verified)))
+            }
         }
     }
 
@@ -239,9 +245,12 @@ impl Runtime {
         );
         let (on_server, policy) = (&prepared.keys_on_server, &prepared.travel_policy);
         self.adopt_sign_in(scope, &keys, on_server, policy).await?;
-        self.access()
-            .account(account_id)
-            .describe(&prepared.metadata);
+        {
+            let mut access = self.access();
+            let account = access.account(account_id);
+            account.describe(&prepared.metadata);
+            account.waiting_reason = None;
+        }
         self.open_session(alive.clone(), &self.require_snapshot(account_id)?, keys)
     }
 

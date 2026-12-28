@@ -99,7 +99,7 @@ pub struct ServerConfig {
     /// The Web app with its headers, if this Server serves it as well.
     pub(crate) web_dir: Option<PathBuf>,
     pub(crate) door: DoorKey,
-    /// Only the one container can serve TLS. Other deployments already have a proxy.
+    /// The Server terminates TLS for direct connections.
     pub(crate) direct_https: bool,
     /// Fingerprint of the key presented to a paired device, whether here or at a proxy.
     pub(crate) tls_spki_sha256: Option<String>,

@@ -59,6 +59,7 @@ pub(crate) struct HttpDispatch {
     method: HttpMethod,
     url: String,
     tls_pin: Option<crate::TlsPin>,
+    routes: Option<crate::DirectRoutes>,
     headers: Vec<HttpHeader>,
     body: Zeroizing<Vec<u8>>,
     max_response_bytes: u32,
@@ -66,7 +67,12 @@ pub(crate) struct HttpDispatch {
 }
 
 impl HttpDispatch {
-    pub(crate) fn with_tls_pin(mut self, pin: Option<crate::TlsPin>) -> Self {
+    pub(crate) fn with_tls_pin(
+        mut self,
+        pin: Option<crate::TlsPin>,
+        routes: &crate::DirectRoutes,
+    ) -> Self {
+        self.routes = pin.map(|_| routes.clone());
         self.tls_pin = pin;
         self
     }
@@ -95,6 +101,7 @@ impl HttpDispatch {
             method,
             url,
             tls_pin: None,
+            routes: None,
             headers,
             body: Zeroizing::new(body),
             max_response_bytes,
@@ -253,6 +260,23 @@ pub(crate) struct HttpTransportContract {
 pub trait SerializedHttpExecutor: crate::ports::HostPort {
     async fn invoke(&self, request_json: Zeroizing<String>) -> Result<String, RuntimeError>;
     fn cancel(&self, dispatch_id: &str);
+
+    /// Only the native executor needs the in-process route decision.
+    async fn invoke_on(
+        &self,
+        request: Zeroizing<String>,
+        _routes: Option<&crate::DirectRoutes>,
+    ) -> Result<String, RuntimeError> {
+        self.invoke(request).await
+    }
+
+    /// Only native TLS can check the pinned leaf at this exact origin.
+    async fn verify_route(&self, _origin: &str, _pin: crate::TlsPin) -> Result<(), RuntimeError> {
+        Err(RuntimeError::new(
+            RuntimeErrorCode::AccessDenied,
+            "native TLS required",
+        ))
+    }
 }
 
 fn invocation_failure(error: RuntimeError) -> RuntimeError {
@@ -331,6 +355,14 @@ impl HttpTransport {
         Self { executor, timer }
     }
 
+    pub(crate) async fn verify_route(
+        &self,
+        origin: &str,
+        pin: crate::TlsPin,
+    ) -> Result<(), RuntimeError> {
+        self.executor.verify_route(origin, pin).await
+    }
+
     /// Measures the deadline of everything that goes over the network.
     pub(crate) fn timer(&self) -> &dyn DeviceTimer {
         &*self.timer
@@ -357,6 +389,7 @@ impl HttpTransport {
         cancellation: RequestCancellation,
         dispatch_id: String,
     ) -> Result<HttpResponse, RuntimeError> {
+        let routes = dispatch.routes.clone();
         let request = dispatch.into_request(dispatch_id);
         request.validate()?;
         if cancellation.is_cancelled() {
@@ -374,7 +407,10 @@ impl HttpTransport {
         let executor = self.executor.clone();
         let invocation = async move {
             let mut lease = HttpDispatchLease::new(executor, dispatch_id);
-            let result = lease.executor.invoke(request_json).await;
+            let result = lease
+                .executor
+                .invoke_on(request_json, routes.as_ref())
+                .await;
             lease.cancel_on_drop = false;
             result
         };

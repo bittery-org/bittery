@@ -1,5 +1,7 @@
 export { useBiometrics, wayOf } from "./account/biometrics";
 export { AdminPage } from "./admin/admin-page";
+export { AddressCode } from "./door/address-code";
+export { AddressToCopy } from "./door/address-to-copy";
 export { knockAt } from "./door/knock";
 export type { VaultExportPayload } from "./export/archive-format";
 export { ItemTile } from "./items/item-tile";

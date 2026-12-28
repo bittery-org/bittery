@@ -21,6 +21,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
+import { useDesktopServer } from "../platform";
 import { InvitationVaultsDialog } from "./invitation-vaults-dialog";
 import { InvitationLinkDialog, type SentInvitation } from "./invite-dialog";
 import { lastDayOf } from "./last-day";
@@ -117,6 +118,7 @@ function InvitationRow({
 	const date = lastDayOf({ expiresAt });
 	const isOver = Date.parse(expiresAt) < Date.now();
 	const hasDeclined = status === "declined";
+	const privateServer = useDesktopServer();
 	return (
 		<Row
 			id={id}
@@ -150,7 +152,7 @@ function InvitationRow({
 									: m.person_vaults({ count: vaults.length })}
 						</Button>
 					)}
-					{!hasDeclined && (
+					{!hasDeclined && !privateServer && (
 						<CopyButton
 							place={linkPlace(id)}
 							variant="quiet"

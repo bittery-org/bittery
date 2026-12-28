@@ -320,11 +320,14 @@ fn open_pictures(
     projection: &mut RuntimeProjection,
 ) {
     let open = |account_id: &AccountId, picture: &mut Option<String>| {
-        let account = access.accounts.get(account_id);
-        if let Some(identity) = account.and_then(|account| account.identity.as_ref()) {
-            open_picture(
+        let Some(account) = access.accounts.get(account_id) else {
+            return;
+        };
+        if let Some(identity) = account.identity.as_ref() {
+            crate::server_address::account_picture(
                 picture,
                 &identity.server_url,
+                &account.routes.saved,
                 identity.picture_key.as_deref(),
             );
         }

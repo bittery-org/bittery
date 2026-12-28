@@ -25,12 +25,16 @@ struct WaitingNotice: View {
 	let text: LocalizedStringResource
 	let action: LocalizedStringResource
 	let onEnter: () -> Void
+	var onReplace: (() -> Void)? = nil
 	@Environment(\.look) private var look
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 4) {
 			Text(text).writing(.small)
 			Button(action: onEnter) { Text(action) }.bitteryButton()
+			if let onReplace {
+				Button(action: onReplace) { Text(.privatePairAgain) }.bitteryButton()
+			}
 		}
 		.padding(.horizontal, 16)
 		.padding(.vertical, 10)

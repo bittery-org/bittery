@@ -7,6 +7,7 @@ import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
+import com.bittery.mobile.platform.LocalNetwork
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +25,9 @@ data class DeviceSettings(
 	val reentryAfter: Duration? = null,
 	/** What Core has refused last. */
 	val problem: RuntimeErrorCode? = null,
+	val routes: List<String>? = null,
+	val isCheckingRoute: Boolean = false,
+	val routeInvalid: Boolean = false,
 )
 
 enum class Fingerprint { NotSetUp, Off, On }
@@ -37,6 +41,7 @@ class SettingsViewModel(private val core: CoreClient, private val accountId: Str
 		viewModelScope.launch {
 			show(core.request(RuntimeRequest.LocalSecuritySettings(accountId)))
 			show(core.request(RuntimeRequest.BiometricAvailability(listOf(accountId))))
+			show(core.request(RuntimeRequest.ReadServerRoutes(accountId)))
 		}
 	}
 
@@ -47,6 +52,47 @@ class SettingsViewModel(private val core: CoreClient, private val accountId: Str
 	fun useFingerprint(isWanted: Boolean) = change(RuntimeRequest.SetBiometricEnabled(accountId, isWanted))
 
 	fun loadIcons(isWanted: Boolean) = change(RuntimeRequest.SetWebsiteIcons(accountId, isWanted))
+
+	suspend fun scannedRoute(code: String): String? {
+		val outcome = core.request(RuntimeRequest.ReadServerCode(code))
+		return ((outcome as? RuntimeOutcome.Succeeded)?.value as? RuntimeResponse.ServerCodeRead)?.address
+	}
+
+	// This can contain the door. Hold it only until the permission answer, outside saved state.
+	internal class Candidate(val address: String, val needsPermission: Boolean)
+
+	internal suspend fun prepareRoute(address: String, network: LocalNetwork): Candidate? {
+		val outcome = core.request(RuntimeRequest.InspectServerRoute(accountId, address))
+		val host = ((outcome as? RuntimeOutcome.Succeeded)?.value as? RuntimeResponse.ServerRouteHost)?.host
+		if (host == null) {
+			val code = (outcome as? RuntimeOutcome.Failed)?.value?.code
+			state.update {
+				if (code == RuntimeErrorCode.AuthenticationUnavailable) it.copy(routeInvalid = true)
+				else it.copy(problem = code)
+			}
+			return null
+		}
+		return Candidate(address, network.isClosedFor(host))
+	}
+
+	suspend fun changeRoute(address: String, remove: Boolean): Boolean {
+		if (state.value.isCheckingRoute) return false
+		state.update { it.copy(isCheckingRoute = true, routeInvalid = false) }
+		try {
+			val outcome = core.request(RuntimeRequest.ChangeServerRoute(accountId, address, remove))
+			if (outcome is RuntimeOutcome.Failed) {
+				state.update {
+					if (outcome.value.code == RuntimeErrorCode.AuthenticationUnavailable) it.copy(routeInvalid = true)
+					else it.copy(problem = outcome.value.code)
+				}
+				return false
+			}
+			show(outcome)
+			return true
+		} finally {
+			state.update { it.copy(isCheckingRoute = false) }
+		}
+	}
 
 	fun forgetProblem() = state.update { it.copy(problem = null) }
 
@@ -60,6 +106,7 @@ class SettingsViewModel(private val core: CoreClient, private val accountId: Str
 
 	private fun show(outcome: RuntimeOutcome) {
 		when (val answer = (outcome as? RuntimeOutcome.Succeeded)?.value) {
+			is RuntimeResponse.ServerRoutes -> state.update { it.copy(routes = answer.origins) }
 			is RuntimeResponse.LocalSecuritySettings ->
 				state.update {
 					it.copy(

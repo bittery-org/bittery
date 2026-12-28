@@ -36,6 +36,8 @@ actor FakeCore: CoreClient {
 		case .localSecuritySettings(let id), .setInactivityTimeout(let id, _): settings(of: id, request)
 		case .setMasterPasswordReentryPeriod(let period): setReentry(period)
 		case .setBiometricEnabled(let id, let isOn): enable(id, isOn)
+		case .readServerRoutes: .succeeded(.serverRoutes(origins: []))
+		case .changeServerRoute(_, let address, let remove): .succeeded(.serverRoutes(origins: remove ? [] : [address]))
 		case .inspectLocalData: .succeeded(.localData(accounts: []))
 		case .resetLocalData: reset()
 		default: .failed(RuntimeError(code: .connectionRequired, message: ""))

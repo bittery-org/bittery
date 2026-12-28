@@ -123,6 +123,13 @@
             "string",
             "null"
           ]
+        },
+        "usesDesktopServer": {
+          "description": "This Server has no public Web origin for Invitations or sharing.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "required": [
@@ -7653,6 +7660,70 @@
             },
             "type": {
               "type": "string",
+              "const": "readServerRoutes"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
+          ]
+        },
+        {
+          "description": "Only the hostname can go to the operating system for a local network permission check.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "address": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "inspectServerRoute"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "address"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "address": {
+              "type": "string"
+            },
+            "remove": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "changeServerRoute"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "address",
+            "remove"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
               "const": "readDeviceSessions"
             }
           },
@@ -11337,6 +11408,46 @@
           "required": [
             "type",
             "kit"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "host": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "serverRouteHost"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "host"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "origins": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "serverRoutes"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "origins"
           ]
         },
         {

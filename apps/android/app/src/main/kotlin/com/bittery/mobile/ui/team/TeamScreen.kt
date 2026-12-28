@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.bittery.mobile.R
+import com.bittery.mobile.ui.items.LocalDesktopServer
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.protocol.InvitationStatus
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
@@ -130,6 +131,7 @@ private fun ServerTrouble(problem: RuntimeErrorCode, onRetry: () -> Unit) {
 @Composable
 private fun Team(core: CoreClient, page: TeamPageData, model: TeamViewModel, vaults: List<VaultProjection>, deeds: VaultDeeds, accountId: String, ways: TeamWays, formerMembers: @Composable () -> Unit) {
 	val team = page.team
+	val canInvite = page.canManage && !LocalDesktopServer.current
 	val isAlone = page.members.size + page.invitations.size < 2
 	val people =
 		remember(page.members) {
@@ -137,7 +139,7 @@ private fun Team(core: CoreClient, page: TeamPageData, model: TeamViewModel, vau
 			inOrder.sortedByDescending { it.userId == page.user.id }
 		}
 	LazyColumn(Modifier.fillMaxSize(), contentPadding = aboveDock) {
-		item(key = "title") { Title(if (page.canManage && !isAlone) ways::invite else null) }
+		item(key = "title") { Title(if (canInvite && !isAlone) ways::invite else null) }
 		for (person in people.filter { it.wishesIn(vaults).isNotEmpty() })
 			item(key = "new ${person.userId}") { Newcomer(person, vaults, core, deeds, accountId, Modifier.padding(bottom = 12.dp)) }
 		item(key = "former") { Column { formerMembers() } }
@@ -147,7 +149,7 @@ private fun Team(core: CoreClient, page: TeamPageData, model: TeamViewModel, vau
 		if (isAlone)
 			item(key = "alone") {
 				EmptyPlace(stringResource(R.string.team_alone), stringResource(R.string.team_alone_text), Modifier.padding(top = 20.dp), hasPeople = true) {
-					if (page.canManage) Button(stringResource(R.string.invite_person), ways::invite, kind = ButtonKind.Main, size = ButtonSize.Big, sign = R.drawable.lucide_user_plus)
+					if (canInvite) Button(stringResource(R.string.invite_person), ways::invite, kind = ButtonKind.Main, size = ButtonSize.Big, sign = R.drawable.lucide_user_plus)
 				}
 			}
 		if (team == null || !page.canManage) return@LazyColumn
@@ -268,7 +270,7 @@ private fun InvitationRow(invitation: TeamPageInvitation, model: TeamViewModel, 
 							{ ways.openVaults(invitation) },
 							kind = ButtonKind.Quiet,
 						)
-					if (!hasDeclined)
+					if (!hasDeclined && !LocalDesktopServer.current)
 						Button(stringResource(R.string.invitation_new_link), { model.renew(invitation, ways::copyLink) }, kind = ButtonKind.Quiet, isEnabled = !isBusy)
 				}
 				SignButton(

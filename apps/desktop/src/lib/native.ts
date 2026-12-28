@@ -15,6 +15,8 @@ import type {
 	ConnectBrowsersArgs,
 	CopyToClipboardArgs,
 	OutsideLinks,
+	PrivateAccessStatus,
+	PrivateAccessStatusArgs,
 	RestoreBackupArgs,
 	RuntimeBridgeAttachment,
 	RuntimeBridgeCallArgs,
@@ -24,6 +26,7 @@ import type {
 	ServerAnswer,
 	ServerLink,
 	SetOutsideLinksArgs,
+	StartPrivateAccessArgs,
 	TellBrowsersArgs,
 } from "../generated/tauri-commands";
 
@@ -34,6 +37,15 @@ export const askServer = (question: AskServerArgs) =>
 /** Starts the Server, or returns its whole address if it is already running. */
 export const startLocalServer = () => invoke<string>("start_local_server");
 
+export const privateAccessStatus = (scan: boolean) =>
+	invoke<PrivateAccessStatus>("private_access_status", {
+		scan,
+	} satisfies PrivateAccessStatusArgs);
+export const requestPrivateNetworks = () =>
+	invoke<void>("request_private_networks");
+export const startPrivateAccess = (args: StartPrivateAccessArgs) =>
+	invoke<void>("start_private_access", { ...args });
+export const stopPrivateAccess = () => invoke<void>("stop_private_access");
 export const chooseBackupFolder = (args: BackupAccountArgs) =>
 	invoke<boolean>("choose_backup_folder", { args });
 export const backUpNow = (args: BackupAccountArgs) =>
