@@ -26,6 +26,7 @@ async fn put(address: &str, body: &'static [u8]) -> bool {
     let request = reqwest::Client::new()
         .put(address)
         .header("Content-Type", "application/octet-stream")
+        .header("If-None-Match", "*")
         .body(body);
     request.send().await.unwrap().status().is_success()
 }
@@ -42,6 +43,7 @@ async fn a_real_storage_service_takes_a_file_of_the_announced_size_only() {
         .unwrap();
     assert!(!put(&address, b"short").await);
     assert!(put(&address, FILE).await);
+    assert!(!put(&address, b"another file here!").await);
 
     assert_eq!(storage.head("file").await.unwrap(), length);
 

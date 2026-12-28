@@ -25,7 +25,7 @@ const UNSIGNED_PAYLOAD: &str = "UNSIGNED-PAYLOAD";
 
 #[async_trait::async_trait]
 pub trait ObjectStorage: Send + Sync {
-    /// The address that takes one file of this type and size.
+    /// The address that takes one file of this type and size, once.
     async fn presign_upload(
         &self,
         key: &str,
@@ -205,6 +205,10 @@ fn presigned_url(
     }
     if let Some(content_length) = binding.content_length {
         headers.push(("content-length".to_string(), content_length.to_string()));
+    }
+    if method == "PUT" {
+        // The address holds longer than the upload takes. The service keeps the first file and refuses others.
+        headers.push(("if-none-match".to_string(), "*".to_string()));
     }
     headers.sort_by(|left, right| left.0.cmp(&right.0));
     let signed_headers = headers
@@ -633,7 +637,7 @@ mod tests {
                 .iter()
                 .find(|(key, _)| key == "X-Amz-SignedHeaders")
                 .map(|(_, value)| value.as_ref()),
-            Some("content-type;host"),
+            Some("content-type;host;if-none-match"),
         );
         assert!(params.iter().any(|(key, _)| key == "X-Amz-Signature"));
     }
@@ -684,7 +688,7 @@ mod tests {
 
         assert_eq!(
             signed_headers.as_deref(),
-            Some("content-length;content-type;host")
+            Some("content-length;content-type;host;if-none-match")
         );
     }
 

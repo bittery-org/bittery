@@ -5,7 +5,10 @@ use async_trait::async_trait;
 use bittery_client_core::{
     ObjectDownload, ObjectStorage, ObjectUpload, ObjectUploadOutcome, TransferFailed,
 };
-use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE};
+use reqwest::{
+    header::{CONTENT_LENGTH, CONTENT_TYPE, IF_NONE_MATCH},
+    StatusCode,
+};
 use std::path::{Path, PathBuf};
 use tokio::{
     fs::File,
@@ -128,6 +131,8 @@ impl ObjectUpload for Upload {
             .request(reqwest::Method::PUT, self.url.clone())
             .header(CONTENT_TYPE, "application/octet-stream")
             .header(CONTENT_LENGTH, self.length)
+            // Its address is good for one file, and the storage asks for this.
+            .header(IF_NONE_MATCH, "*")
             .body(reqwest::Body::wrap_stream(ReaderStream::new(content)));
         match self
             .client
@@ -136,6 +141,10 @@ impl ObjectUpload for Upload {
             .map_err(transfer_error)?
         {
             Some(response) if response.status().is_success() => Ok(ObjectUploadOutcome::Uploaded),
+            // Something is there already. The Server looks at it, as after a lost answer.
+            Some(response) if response.status() == StatusCode::PRECONDITION_FAILED => {
+                Ok(ObjectUploadOutcome::Unanswered)
+            }
             Some(_) => Err(TransferFailed::Unavailable),
             None => Ok(ObjectUploadOutcome::Unanswered),
         }
@@ -214,6 +223,10 @@ mod tests {
                 b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n",
                 Err(TransferFailed::Unavailable),
             ),
+            (
+                b"HTTP/1.1 412 Precondition Failed\r\nContent-Length: 0\r\n\r\n",
+                Ok(ObjectUploadOutcome::Unanswered),
+            ),
             (b"", Ok(ObjectUploadOutcome::Unanswered)),
         ] {
             let (url, asked) = storage(answer, 6).await;
@@ -224,6 +237,7 @@ mod tests {
             let asked = String::from_utf8(asked.await.unwrap()).unwrap();
             assert!(asked.starts_with("PUT /object?signed=1 "), "{asked}");
             assert!(asked.contains("content-length: 6\r\n"), "{asked}");
+            assert!(asked.contains("if-none-match: *\r\n"), "{asked}");
             assert!(asked.ends_with("\r\n\r\nsealed"), "{asked}");
         }
     }

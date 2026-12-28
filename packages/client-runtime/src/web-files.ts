@@ -91,11 +91,16 @@ export class WebObjectStorage {
 					...PRIVATE,
 					signal,
 					method: "PUT",
-					// The storage refuses a header that its address does not sign.
-					headers: { "content-type": "application/octet-stream" },
+					// Exactly what the address signs. It is good for one file.
+					headers: {
+						"content-type": "application/octet-stream",
+						"if-none-match": "*",
+					},
 					body: new Blob(parts),
 				}).catch(() => undefined);
 				if (response === undefined) return false;
+				// Something is there already. The Server looks at it, as after a lost answer.
+				if (response.status === 412) return false;
 				if (!response.ok) throw new Error("The storage refused the content.");
 				return true;
 			},

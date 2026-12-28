@@ -20,7 +20,8 @@ PostgreSQL 18 itself, as a second process beside it, and keeps everything in one
   Docker Compose with its separate images stays for teams and larger servers.
 - **The Server also serves the Web app,** with the headers of the nginx image. Both read them from one source.
 - **Files in the folder have signed addresses,** as with S3. The Server signs method, name and end, and for an
-  upload also type and size. ADR 0018 treats such an address like the ones of the bundled object storage. Pictures of
+  upload also type and size. An upload address takes one file and never replaces it, here and with S3 (amended
+  2026-12-28). ADR 0018 treats such an address like the ones of the bundled object storage. Pictures of
   Teams and Vaults still come from `/cdn`.
 - **A backup is one file, and it proves that it is whole.** Its last entry is a list of everything in it with its hash.
   The Server makes one by itself before a new release changes the database, and the newest three of those stay. They are

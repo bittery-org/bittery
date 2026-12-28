@@ -249,7 +249,23 @@ async fn one_file_is_sent_only_once_at_a_time() {
     assert_eq!(answers, (StatusCode::OK, StatusCode::CONFLICT));
     assert_eq!(unfinished(&folder), 0);
     let again = put(&server, &address, TYPE, &length, FILE.into()).await;
-    assert_eq!(again, StatusCode::OK);
+    assert_eq!(again, StatusCode::PRECONDITION_FAILED);
+}
+
+/// The address still holds after the file was registered, and after its person was removed.
+#[tokio::test]
+async fn a_stored_file_is_never_replaced() {
+    let folder = TestFolder::ready();
+    let storage = storage(&folder);
+    let server = server(&storage);
+    let address = upload_address(&storage).await;
+    let length = FILE.len().to_string();
+    let first = put(&server, &address, TYPE, &length, FILE.into()).await;
+    assert_eq!(first, StatusCode::OK);
+    let other = vec![b'x'; FILE.len()];
+    let second = put(&server, &address, TYPE, &length, other.into()).await;
+    assert_eq!(second, StatusCode::PRECONDITION_FAILED);
+    assert_eq!(storage.read(KEY).await.unwrap().unwrap(), FILE);
 }
 
 /// Somebody who sends one byte an hour must not keep a place for ever.
