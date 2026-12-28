@@ -5,7 +5,7 @@
 //! Devices and people use one passkey.
 use super::create::{rfc3339, ItemChange};
 use super::export::open_whole;
-use super::logins::{is_here, OpenLogin};
+use super::logins::OpenLogin;
 use super::*;
 use crate::{
     protocol::{
@@ -152,7 +152,12 @@ impl Runtime {
             Ok(party) => party,
             Err(error) => return Answer::from(Err(error)),
         };
-        let mut vaults = super::projections::writable_vaults(&self.open_vaults(&self.access()));
+        let open = self.open_vaults(&self.access()).into_iter();
+        let open = open.map(|(account_id, vaults)| {
+            let confirmed = vaults.only(|vault| vaults.is_confirmed(&vault.vault_id));
+            (account_id, Arc::new(confirmed))
+        });
+        let mut vaults = super::projections::writable_vaults(&open.collect::<Vec<_>>());
         vaults.sort_by_key(|vault| vault.vault_type != VaultProjectionType::Personal);
         let mut answer = self.choices(|login, choice, choices| {
             if vaults.iter().any(|vault| vault.vault_id == choice.vault_id)
@@ -186,6 +191,9 @@ impl Runtime {
     ) -> Answer {
         let mut choices = Vec::new();
         let looked = self.each_login(|login| {
+            if !login.may_be_offered {
+                return;
+            }
             let choice = PasskeyChoice {
                 account_id: login.account_id.clone(),
                 item_id: Some(login.item.item_id.clone()),
@@ -381,9 +389,8 @@ fn sign_in(
     let gone = || RuntimeError::invariant("the selected passkey is not there any more");
     let shown = session.shown();
     let state = shown.state.as_ref().ok_or_else(gone)?;
-    let mut items = shown.items.iter().filter(|item| is_here(item));
-    let item = items.find(|item| item.item_id == item_id);
-    let draft = Zeroizing::new(open_whole(state, session, item.ok_or_else(gone)?)?);
+    let item = shown.chosen(item_id)?.ok_or_else(gone)?;
+    let draft = Zeroizing::new(open_whole(state, session, item)?);
     let ItemDraft::Login(login) = &*draft else {
         return Err(gone());
     };

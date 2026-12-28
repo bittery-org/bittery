@@ -24,6 +24,10 @@ pub(super) struct OpenLogin<'a> {
     pub(super) item: &'a ItemProjection,
     pub(super) data: &'a PublicLoginItemData,
     pub(super) vault: &'a VaultProjection,
+    /// Whether it may go into a page or an app. Otherwise nobody has confirmed the key of its Vault.
+    pub(super) may_be_offered: bool,
+    /// Whether something new may be proposed for its Vault.
+    may_be_suggested: bool,
     /// When it was used last on this Device.
     pub(super) used: Option<u64>,
     #[cfg(feature = "mobile")]
@@ -72,12 +76,26 @@ pub(super) fn is_here(item: &ItemProjection) -> bool {
     item.deleted_at.is_none() && item.unsaved.is_none()
 }
 
+impl shown_items::ShownItems {
+    /// The Item that somebody chose for a page or an app.
+    pub(super) fn chosen(&self, item_id: &str) -> Result<Option<&ItemProjection>, RuntimeError> {
+        let mut items = self.items.iter().filter(|item| is_here(item));
+        let item = items.find(|item| item.item_id == item_id);
+        if item.is_some_and(|item| !self.vaults.is_confirmed(&item.vault_id)) {
+            return Err(super::vault_key::unconfirmed());
+        }
+        Ok(item)
+    }
+}
+
 fn may_write(vault: &VaultProjection) -> bool {
     vault.role != VaultRole::ReadOnly && vault.unconfirmed_key_id.is_none()
 }
 
 /// A name in the address wins only if it identifies one writable Vault. Otherwise
 /// prefer the most recently used private Vault of the preferred Account.
+///
+/// Names and Members come from the Server, so a Vault counts only if its key rests on more than that.
 #[derive(Default)]
 pub(super) struct VaultSuggestions {
     named: Vec<(AccountId, String)>,
@@ -92,7 +110,11 @@ impl VaultSuggestions {
         page: Option<&Url>,
     ) {
         let place = |vault: &VaultProjection| (account.clone(), vault.vault_id.clone());
-        let writable = || vaults_in_order(&shown.vaults.list).filter(|vault| may_write(vault));
+        let vaults = &shown.vaults;
+        let writable = || {
+            let vaults_in_order = vaults_in_order(&vaults.list).filter(|vault| may_write(vault));
+            vaults_in_order.filter(|vault| vaults.may_be_suggested(&vault.vault_id))
+        };
         self.named.extend(
             writable()
                 .filter(|vault| page.is_some_and(|page| is_named(page, &vault.name)))
@@ -239,6 +261,8 @@ impl Runtime {
                     item,
                     data,
                     vault,
+                    may_be_offered: shown.vaults.is_confirmed(&vault.vault_id),
+                    may_be_suggested: shown.vaults.may_be_suggested(&vault.vault_id),
                     used: shown.notes.of_item(&item.item_id),
                     #[cfg(feature = "mobile")]
                     apps: shown.notes.apps_of(&item.item_id),
@@ -277,9 +301,7 @@ impl Runtime {
         let is_port_open = self.leaves_port_open(&address);
         let (values, has_more) = {
             let shown = session.shown();
-            let mut items = shown.items.iter().filter(|item| is_here(item));
-            let item = items.find(|item| item.item_id == item_id);
-            let item = item.ok_or_else(not_here)?;
+            let item = shown.chosen(&item_id)?.ok_or_else(not_here)?;
             let is_allowed = match &item.data {
                 PublicItemDraft::Login(login) => {
                     let mut addresses = login.url.iter().chain(&login.urls);
@@ -372,7 +394,7 @@ impl Runtime {
             if !may_write(login.vault) {
                 return;
             }
-            if shown.is_exact {
+            if shown.is_exact && login.may_be_suggested {
                 homes.push((login.account_id.clone(), login.vault.vault_id.clone()));
             }
             if is_same {
@@ -440,7 +462,7 @@ impl Runtime {
         let is_port_open = self.leaves_port_open(address);
         let mut same_host = Vec::new();
         let looked = self.each_login(|login| {
-            if !approved(login.scope) {
+            if !approved(login.scope) || !login.may_be_offered {
                 return;
             }
             let Some(page) = &page else { return };

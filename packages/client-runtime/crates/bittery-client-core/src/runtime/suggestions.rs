@@ -10,7 +10,8 @@ use std::collections::BTreeSet;
 pub(super) fn suggestions(session: &Session) -> RuntimeResponse {
     let shown = session.shown();
     let mut suggestions = Vec::new();
-    for item in shown.items.iter().filter(|item| is_here(item)) {
+    let items = shown.items.iter().filter(|item| is_here(item));
+    for item in items.filter(|item| shown.vaults.is_confirmed(&item.vault_id)) {
         let PublicItemDraft::Login(login) = &item.data else {
             continue;
         };

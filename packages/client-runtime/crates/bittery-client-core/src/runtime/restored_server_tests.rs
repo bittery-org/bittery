@@ -855,7 +855,8 @@ async fn the_items_of_a_vault_that_is_not_in_the_backup_go_where_the_person_says
     assert!(device.unsaved().is_empty());
 }
 
-/// The person chooses a place for what has none. An Item that waits for a key has one, so it stays.
+/// The person chooses a place for what has none. A Vault that waits for a key keeps its Items, and only then it
+/// turns out what the Server has lost of it.
 #[tokio::test]
 async fn an_item_whose_vault_waits_for_a_key_is_not_put_somewhere_else() {
     let device = device().await;
@@ -872,12 +873,22 @@ async fn an_item_whose_vault_waits_for_a_key_is_not_put_somewhere_else() {
     device.server.replace_key("shared", [41; 32]);
     device.wait_a_while().await;
     assert!(device.unconfirmed_key("shared").is_some());
-    assert_eq!(newer(&device), ["Door of today", "Plan"]);
+    assert_eq!(newer(&device), ["Plan"]);
 
-    assert_eq!(save_all(&device, Some(WORK)).await, (1, 1));
-    assert_eq!(newer(&device), ["Door of today"]);
+    assert_eq!(save_all(&device, Some(WORK)).await, (1, 0));
     device.deliver().await;
     assert_eq!(device.item("plan").unwrap().vault_id, WORK);
+    let door = device.item("door").unwrap();
+    assert_eq!((door.vault_id.as_str(), door.unsaved), ("shared", None));
+
+    let confirm = RuntimeRequest::ConfirmVaultKey {
+        account_id: account(),
+        vault_id: "shared".into(),
+        key_id: device.unconfirmed_key("shared").unwrap(),
+    };
+    device.request(confirm).await.unwrap();
+    device.settle().await;
+    assert_eq!(newer(&device), ["Door of today"]);
 }
 
 /// It is not lost, because the Server still says the same, or because the person did not want it.

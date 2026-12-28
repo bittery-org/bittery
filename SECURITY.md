@@ -359,12 +359,12 @@ Every request that carries something encrypted or wrapped with a vault key names
 For a shared vault the server hands out your wrapped copy of the key. Every app of Bittery encrypts or shares something under a vault key only if it is the first key this device got for that vault, or a replacement that is confirmed. This covers new, edited, moved and imported items, files, giving access and replacing the key again. A replacement is confirmed if:
 
 - it is encrypted with your own Master Unlock Key and is newer than the key your device trusts, or is the same key, or
-- it opens items your device already had, with the same content. At least two items and at least half of all that the vault had on this device have to agree, and none may differ, or
+- it opens items your device already had, with the same content. At least two items and at least half of all that the vault had on this device have to agree, and none may differ. After a journey with [Travel Mode](#travel-mode) that number is unknown, so items prove nothing then, or
 - you confirm it yourself, after asking the person who manages the vault.
 
 **In a vault of your own, the first key does not count by itself.** You wrap the key of a vault that you make with your own Master Unlock Key, which nobody else can do. If the server names another kind of key for a vault that belongs to you, the app asks whether you know who it comes from. That is right if you took the vault over after its owner left, or if an admin of the vault replaced the key. Otherwise say no.
 
-Until then you can read the vault. New changes are refused, and changes you made before wait on your device. A vault you created starts with the key your device made, also the first one of a new account. A vault that disappears and comes back is compared with the key it had.
+Until then a vault that was on your device keeps the items it had, and you see nothing new of others in it. A vault that is new on the device is shown as the server sends it. Nothing of either is offered for a website or an app. New changes are refused, and changes you made before wait on your device. A vault you created starts with the key your device made, also the first one of a new account. A vault that disappears and comes back is compared with the key it had.
 
 This does not cover everything:
 

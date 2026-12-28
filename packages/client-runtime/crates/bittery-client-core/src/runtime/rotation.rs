@@ -334,6 +334,7 @@ impl Runtime {
         let current = AuthorityVaultRecord {
             encrypted_vault_key: plan.encrypted_vault_key,
             key_version: plan.expected_key_version,
+            offered_key: None,
             ..vault.clone()
         };
         let account_id = flow.expected.account_id.clone();

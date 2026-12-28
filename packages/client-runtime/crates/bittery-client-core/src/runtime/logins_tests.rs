@@ -472,8 +472,44 @@ async fn a_new_login_without_neighbours_goes_where_the_person_works() {
     assert_eq!(place("https://kornblume.example").await, "b-garden");
 
     // A name in the address says more, but only when it is one name.
-    assert_eq!(place("https://company.example").await, "d-company");
-    assert_eq!(place("https://company-nursery.example").await, "b-garden");
+    assert_eq!(place("https://nursery.example").await, "a-nursery");
+    assert_eq!(place("https://private-nursery.example").await, "b-garden");
+}
+
+/// The Server says what a Vault is called, what is in it and who can open it.
+#[tokio::test]
+async fn a_new_login_goes_to_no_vault_that_rests_on_the_word_of_the_server() {
+    let server = TestServer::new();
+    for (vault_id, name, holds) in [
+        (HOME, "Private", Holds::AsOwner),
+        ("bank", "Kornblume", Holds::AsMember),
+        ("shop", "Shop", Holds::AsOwner),
+    ] {
+        server.add_vault(vault_id, holds);
+        server.state().rename_vault(vault_id, name);
+    }
+    server.add_item("bank", "wiki", &saved("wiki", "https://wiki.example"));
+    server.add_member("shop", "user-invented", "Invented");
+    let device = TestRuntime::start(&server).await;
+    let place = async |address: &str| {
+        let answer = what_to_save(&device, (address, "mira", "new one"), address).await;
+        let WhatToSave::New { vault_id, .. } = answer else {
+            panic!("expected something new, got {answer:?}");
+        };
+        vault_id
+    };
+    for address in ["kornblume.example", "wiki.example", "shop.example"] {
+        assert_eq!(place(&format!("https://{address}")).await, HOME);
+    }
+
+    // The person has looked at who is in it.
+    let looked = RuntimeRequest::ConfirmVaultMembers {
+        account_id: account(),
+        vault_id: "shop".into(),
+        user_ids: vec!["user-invented".into()],
+    };
+    device.request(looked).await.unwrap();
+    assert_eq!(place("https://shop.example").await, "shop");
 }
 
 #[tokio::test]

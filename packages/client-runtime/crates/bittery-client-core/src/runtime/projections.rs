@@ -369,10 +369,7 @@ pub(super) fn vaults_that_are_here(shown: &ShownItems, state: &AccountState) -> 
     if vaults.list.iter().all(|vault| is_here(&vault)) {
         return Arc::clone(vaults);
     }
-    Arc::new(ShownVaults {
-        list: vaults.list.iter().filter(is_here).cloned().collect(),
-        next_color: vaults.next_color,
-    })
+    Arc::new(vaults.only(|vault| is_here(&vault)))
 }
 
 pub(super) fn writable_vaults(open: &[VaultsOf]) -> Vec<WritableVaultProjection> {
@@ -481,9 +478,9 @@ pub(super) fn visible_vaults(state: &AccountState) -> Vec<VaultProjection> {
             icon: vault.icon.clone(),
             image_url: vault.image_url.clone(),
             key_rotation_due: vault.key_rotation_due,
-            unconfirmed_key_id: asks_about_key(vault).then(|| vault.key_id()),
+            unconfirmed_key_id: asks_about_key(vault).then(|| vault.as_offered().key_id()),
             unconfirmed_key_reason: asks_about_key(vault).then(|| {
-                if vault.has_a_foreign_key(&state.user_id) {
+                if vault.as_offered().has_a_foreign_key(&state.user_id) {
                     UnconfirmedKeyReason::NotMadeByYou
                 } else {
                     UnconfirmedKeyReason::Replaced

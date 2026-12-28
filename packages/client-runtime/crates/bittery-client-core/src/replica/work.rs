@@ -272,6 +272,7 @@ impl OperationRecord {
             key_rotation_due: false,
             members: Vec::new(),
             former_members: Vec::new(),
+            offered_key: None,
         })
     }
 

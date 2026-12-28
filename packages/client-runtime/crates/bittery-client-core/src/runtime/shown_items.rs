@@ -13,11 +13,11 @@ use crate::{
     protocol::{
         DuplicateSourceGuard, ItemDuplicateGuard, ItemEditGuard, PublicItemDraft, UnsavedMark,
     },
-    replica::ItemOverlay,
+    replica::{AuthorityVaultRecord, ItemOverlay},
     server_contract::VaultColor,
     FormerMember, ItemAuthor, LastUsed, LeakCheck, VaultProjection,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 /// The decrypted Items of an unlocked Account, and the state that they show.
 #[derive(Default)]
@@ -43,9 +43,32 @@ pub(super) struct ShownVaults {
     pub(super) list: Vec<VaultProjection>,
     /// `None` only before anything is shown.
     pub(super) next_color: Option<VaultColor>,
+    /// Those whose key is confirmed. Whoever made up the key of another one could have made up its Items too, so
+    /// it is shown and nothing of it goes into a page or an app.
+    pub(super) confirmed: HashSet<String>,
+    /// Those that Bittery may propose for something new.
+    pub(super) suggested: HashSet<String>,
 }
 
 impl ShownVaults {
+    pub(super) fn is_confirmed(&self, vault_id: &str) -> bool {
+        self.confirmed.contains(vault_id)
+    }
+
+    pub(super) fn may_be_suggested(&self, vault_id: &str) -> bool {
+        self.suggested.contains(vault_id)
+    }
+
+    pub(super) fn only(&self, is_here: impl Fn(&VaultProjection) -> bool) -> Self {
+        let list = self.list.iter().filter(|vault| is_here(vault));
+        Self {
+            list: list.cloned().collect(),
+            next_color: self.next_color,
+            confirmed: self.confirmed.clone(),
+            suggested: self.suggested.clone(),
+        }
+    }
+
     pub(super) fn next_color(&self, state: &AccountState) -> VaultColor {
         let next = self.next_color;
         next.unwrap_or_else(|| state.least_used_color())
@@ -196,8 +219,17 @@ fn shown_vaults(
     if is_same {
         return previous;
     }
-    let list = visible_vaults(state);
-    Arc::new(ShownVaults { list, next_color })
+    let vaults = || state.vaults.values().chain(state.new_vaults.values());
+    let ids_of = |is_it: &dyn Fn(&AuthorityVaultRecord) -> bool| {
+        let vaults = vaults().filter(|vault| is_it(vault));
+        vaults.map(|vault| vault.id.clone()).collect()
+    };
+    Arc::new(ShownVaults {
+        list: visible_vaults(state),
+        next_color,
+        confirmed: ids_of(&|vault| state.is_key_confirmed(vault)),
+        suggested: ids_of(&|vault| state.may_be_suggested(vault)),
+    })
 }
 
 /// Decrypts what changed since `previous`.

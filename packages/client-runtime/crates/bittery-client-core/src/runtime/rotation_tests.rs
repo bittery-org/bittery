@@ -911,7 +911,7 @@ async fn a_key_is_replaced_again_only_after_the_last_new_one_is_confirmed() {
     let confirm = RuntimeRequest::ConfirmVaultKey {
         account_id: setup.account_id.clone(),
         vault_id: TEST_VAULT_ID.into(),
-        key_id: setup.vault().key_id(),
+        key_id: setup.vault().as_offered().key_id(),
     };
     setup.request(confirm).await.unwrap();
     let answer = setup.replace().await.unwrap();

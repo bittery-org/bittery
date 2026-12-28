@@ -64,6 +64,7 @@ pub(crate) fn personal_vault(vault_id: &str, user_id: &str) -> AuthorityVaultRec
         key_rotation_due: false,
         members: Vec::new(),
         former_members: Vec::new(),
+        offered_key: None,
     }
 }
 

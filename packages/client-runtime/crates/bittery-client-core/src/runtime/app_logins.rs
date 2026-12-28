@@ -1,7 +1,7 @@
 //! Which Logins another app on the phone gets. One belongs to it if the website of the Login names the
 //! app, or if the person said so once on this Device. Everything else needs a choice each time.
 use super::app_links::with_fingerprints;
-use super::logins::{in_order, is_here, not_here, values_of, Found, OpenLogin};
+use super::logins::{in_order, not_here, values_of, Found, OpenLogin};
 use super::*;
 use crate::{
     protocol::{LoginForPage, LoginsForPage, PhoneApp, PublicItemDraft, WhatToSave},
@@ -97,7 +97,8 @@ impl Runtime {
         };
         let mut found = Vec::new();
         let looked = self.each_login(|login| {
-            found.extend(known.login(&login).map(|shown| Found {
+            let fitting = known.login(&login).filter(|_| login.may_be_offered);
+            found.extend(fitting.map(|shown| Found {
                 login: shown,
                 used: login.used,
             }));
@@ -160,8 +161,7 @@ impl Runtime {
         let app = with_fingerprints(app).ok_or_else(not_here)?;
         let to_ask = {
             let shown = session.shown();
-            let item = shown.items.iter().find(|it| it.item_id == item_id);
-            match item.filter(|item| is_here(item)).map(|item| &item.data) {
+            match shown.chosen(&item_id)?.map(|item| &item.data) {
                 Some(PublicItemDraft::Login(login)) => {
                     let apps = shown.notes.apps_of(&item_id);
                     let is_known = is_foreign || apps.is_some_and(|apps| apps.have(&app));
@@ -182,8 +182,7 @@ impl Runtime {
         }
         let values = {
             let shown = session.shown();
-            let item = shown.items.iter().find(|it| it.item_id == item_id);
-            let item = item.filter(|item| is_here(item)).ok_or_else(not_here)?;
+            let item = shown.chosen(&item_id)?.ok_or_else(not_here)?;
             values_of(&shown, session, item, &wanted, self.clock.now_ms()?)
         };
         let _ = self.note_item_used(account_id, &item_id).await;

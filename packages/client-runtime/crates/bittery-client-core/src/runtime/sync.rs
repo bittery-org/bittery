@@ -3,7 +3,7 @@
 //! Only the worker does this. While it waits for an answer, other tabs and the person go on, so each
 //! change here first looks whether it still builds on what was there when the first request went out.
 use super::changes::AccountScope;
-use super::confirmed_keys::{confirm_keys, note_opened_keys};
+use super::confirmed_keys::{confirm_keys, keep_as_they_are, note_opened_keys};
 use super::failure::{end_of_session, react, About, Reaction};
 use super::item_content::{open_sealed_item, SealedItem};
 use super::vault_key::{seal_for_this_account, unwrap_vault_key, VaultKeyMaterial};
@@ -23,7 +23,7 @@ use crate::{
         VaultAttachmentResponse, VaultMemberResponse, VaultRole, VaultType,
     },
 };
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 const MAX_BOOTSTRAP_PAGES: usize = 4_096;
@@ -161,11 +161,14 @@ impl Runtime {
                 // The pages may be older than the policy.
                 vaults.retain(|vault| state.stays(&vault.id));
                 items.retain(|item| state.stays(&item.vault_id));
-                let waits_for_unlock = confirm_keys(state, &mut vaults, &mut items, keys);
+                let unproven = confirm_keys(state, &vaults, &items, keys);
                 let fetched = (&vaults[..], &items[..], &meanwhile);
-                if !keep_what_is_newer_here(state, before, fetched, keys) {
+                if !keep_what_is_newer_here(state, before, fetched, &unproven.kept, keys) {
                     return Ok(false);
                 }
+                keep_as_they_are(state, &unproven, &mut vaults, &mut items, |item| {
+                    meanwhile.has_lost(&item.vault_id, &item.id, &item.updated_at)
+                });
                 // What was confirmed since the first of these pages is still to come.
                 let is_later = |id: &String| state.items.get(id) != before.items.get(id);
                 state
@@ -184,7 +187,7 @@ impl Runtime {
                 }
                 // These pages are older than what was applied since the first of them.
                 let is_behind = state.waiting().any(|operation| operation.applied);
-                state.needs_refresh = waits_for_unlock || policy.is_err() || is_behind;
+                state.needs_refresh = unproven.waits_for_unlock || policy.is_err() || is_behind;
                 Ok(true)
             })
             .await?;
@@ -598,7 +601,8 @@ pub(super) fn take_item(
         state.needs_refresh = true;
         return false;
     };
-    let opens = unwrap_vault_key(vault, &state.user_id, material)
+    let is_waiting = vault.offered_key.is_some();
+    let opens = unwrap_vault_key(&vault.as_offered(), &state.user_id, material)
         .and_then(|key| open_sealed_item(&key, &SealedItem::from_authority(item)))
         .is_ok();
     if !opens {
@@ -606,7 +610,7 @@ pub(super) fn take_item(
         return false;
     }
     state.put_item(item.as_ref().clone());
-    state.item(item_id) == Some(item.as_ref())
+    is_waiting || state.item(item_id) == Some(item.as_ref())
 }
 
 /// Keeps what the Server does not have any more as changes that were not saved, and the person decides.
@@ -620,6 +624,7 @@ fn keep_what_is_newer_here(
     state: &mut AccountState,
     before: &AccountState,
     (vaults, items, meanwhile): (&[AuthorityVaultRecord], &[AuthorityItemRecord], &Meanwhile),
+    kept: &BTreeSet<String>,
     material: Option<&VaultKeyMaterial>,
 ) -> bool {
     let items: HashMap<_, _> = items.iter().map(|item| (item.id.as_str(), item)).collect();
@@ -633,9 +638,10 @@ fn keep_what_is_newer_here(
         now.is_some_and(|now| now.version == version && now.encrypted_data != content)
     };
     let is_newer = |item: &&Arc<AuthorityItemRecord>| {
-        // Whoever put it into the Trash does not miss it.
+        // Whoever put it into the Trash does not miss it. A Vault that stays as it is loses nothing.
         item.deleted_at.is_none()
             && state.stays(&item.vault_id)
+            && !kept.contains(&item.vault_id)
             && (lost(
                 &item.vault_id,
                 &item.id,
@@ -845,6 +851,7 @@ fn authority_vault(
         role: vault_role(&vault.role),
         members: vault.members.iter().map(vault_member).collect(),
         former_members: vault.former_members.iter().map(former_member).collect(),
+        offered_key: None,
     })
 }
 
