@@ -525,6 +525,17 @@ test("an administrator can turn off creation without hiding link history", () =>
 	);
 });
 
+test("a malformed share address leaves the result available without a preview", async () => {
+	const made = "vault.example/share/synthetic#key";
+	createShare.mockImplementationOnce(async () => link(made));
+	render(page());
+	submit();
+	await act(async () => {});
+	expect(shownLink()).toBe(made);
+	expect(screen.queryByTestId("preview")).toBeNull();
+	expect(screen.getByTestId("share-done-button")).toBeTruthy();
+});
+
 test("an Item saved before its first Sync can retry the failed history read in place", () => {
 	local = true;
 	historyFailed = true;

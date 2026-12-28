@@ -2029,6 +2029,7 @@
 	"outside_links_mail": "Restricting a link to an email address needs a mail server. This computer does not send email.",
 	"outside_links_address": "HTTPS address",
 	"outside_links_forget": "Remove saved address",
+	"outside_links_unreadable": "Links are off for now. Bittery could not read the saved address. Remove it before restarting or links may turn back on.",
 	"outside_links_off_failed": "Links are off for now. Bittery could not remove the saved address. Remove it before restarting or links may turn back on.",
 	"outside_links_problem": "Check the HTTPS address and whether port 3031 is free on this computer. Then try again.",
 	"outside_links_needed": "Recipients need an address they can reach from outside your network. In Settings, set up “Links for people outside” with a separate HTTPS address.",

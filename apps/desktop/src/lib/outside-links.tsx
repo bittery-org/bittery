@@ -45,7 +45,7 @@ function LocalSetting({ accountId }: { accountId: string }) {
 	});
 	const state = data?.listening
 		? m.outside_links_on({ url: data.url ?? "" })
-		: data?.url || isError
+		: data === null || data?.url || isError
 			? m.outside_links_failed()
 			: data
 				? m.outside_links_off()
@@ -57,8 +57,8 @@ function LocalSetting({ accountId }: { accountId: string }) {
 			name={m.outside_links()}
 			state={state}
 		>
-			{data ? (
-				<Form key={data.url} accountId={accountId} setting={data} />
+			{data !== undefined ? (
+				<Form key={data?.url} accountId={accountId} setting={data} />
 			) : isError ? (
 				<Button onClick={() => void refetch()}>{m.door_check_again()}</Button>
 			) : (
@@ -72,11 +72,11 @@ function Form({
 	setting,
 	accountId,
 }: {
-	setting: OutsideLinks;
+	setting: OutsideLinks | null;
 	accountId: string;
 }) {
 	const { m } = useI18n();
-	const [url, setUrl] = useState(setting.url ?? "");
+	const [url, setUrl] = useState(setting?.url ?? "");
 	const client = useQueryClient();
 	const [password, setPassword] = useState("");
 	const attempt = useAttempt();
@@ -109,6 +109,18 @@ function Form({
 				await client.invalidateQueries({ queryKey });
 			}
 		});
+	const remove = (
+		<Button onClick={() => turn(false)}>{m.outside_links_forget()}</Button>
+	);
+	if (!setting)
+		return (
+			<SettingForm onSubmit={() => {}}>
+				<p className="text-danger-ink" role="alert">
+					{problem ?? m.outside_links_unreadable()}
+				</p>
+				<Still isStill={attempt.isRunning}>{remove}</Still>
+			</SettingForm>
+		);
 	return (
 		<SettingForm
 			onSubmit={() => {}}
@@ -149,11 +161,7 @@ function Form({
 					disabled={!setting.listening && !canTurnOn}
 					onCheckedChange={(on) => void turn(on)}
 				/>
-				{!setting.listening && setting.url && (
-					<Button onClick={() => turn(false)}>
-						{m.outside_links_forget()}
-					</Button>
-				)}
+				{!setting.listening && setting.url && remove}
 			</Still>
 			{(problem || (setting.url && !setting.listening)) && (
 				<p className="text-danger-ink" role="alert">

@@ -400,13 +400,15 @@ function NewLinks({ share, item }: { share: CreatedShare; item: Item }) {
 				>
 					{m.share_links_all()}
 				</Button>
-				<SharePreview
-					item={share.item}
-					origin={new URL(made.url).origin}
-					terms={terms}
-					isForOne={first.email !== null}
-					endsAt={made.endsAt}
-				/>
+				{/^https?:\/\//i.test(made.url) && URL.canParse(made.url) && (
+					<SharePreview
+						item={share.item}
+						origin={new URL(made.url).origin}
+						terms={terms}
+						isForOne={first.email !== null}
+						endsAt={made.endsAt}
+					/>
+				)}
 				<Button onClick={closeView} data-testid="share-done-button">
 					{m.done()}
 				</Button>

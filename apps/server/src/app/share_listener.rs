@@ -79,9 +79,15 @@ struct Approval {
     url: String,
 }
 
+enum Saved {
+    Off,
+    Unreadable,
+    Approved(Approval),
+}
+
 struct Publication {
     state: AppState,
-    approved: Option<Approval>,
+    saved: Saved,
     listener: Option<Listener>,
     stopped: bool,
 }
@@ -101,7 +107,7 @@ impl ShareService {
         };
         Ok(Some(Self(Arc::new(Mutex::new(Publication {
             state: state.clone(),
-            approved: None,
+            saved: Saved::Off,
             listener,
             stopped: false,
         })))))
@@ -156,10 +162,11 @@ impl DesktopShareLinks {
     pub async fn status(&self) -> Result<(Option<String>, bool), Failure> {
         let service = self.service.upgrade().ok_or("Server stopped")?;
         let publication = service.lock().await;
-        let saved = publication
-            .approved
-            .as_ref()
-            .map(|approval| approval.url.clone());
+        let saved = match &publication.saved {
+            Saved::Off => None,
+            Saved::Unreadable => return Err("Cannot read the saved share address".into()),
+            Saved::Approved(approval) => Some(approval.url.clone()),
+        };
         let on = publication
             .listener
             .as_ref()
@@ -171,19 +178,27 @@ impl DesktopShareLinks {
     pub async fn resume(&self, installed: impl FnOnce(&str) -> bool) -> Result<(), Failure> {
         let service = self.service.upgrade().ok_or("Server stopped")?;
         let mut publication = service.lock().await;
+        // A failed read can work on the next start. Keep withdrawal available until
+        // we know there is no saved approval or have validated the whole setting.
+        publication.stop().await;
+        publication.saved = Saved::Unreadable;
         let bytes = match fs::read(self.setting()) {
             Ok(bytes) => bytes,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                publication.saved = Saved::Off;
+                return Ok(());
+            }
             Err(error) => return Err(error.into()),
         };
         let approved: Approval = serde_json::from_slice(&bytes)?;
         if !installed(&approved.account) {
             self.remove()?;
+            publication.saved = Saved::Off;
             return Ok(());
         }
         let url = origin(&approved.url, &publication.state.config.server.web_app_url)?;
         // Show an approved address in Settings even if the proxy port is busy.
-        publication.approved = Some(approved);
+        publication.saved = Saved::Approved(approved);
         self.start(&mut publication, url, None).await
     }
 
@@ -201,7 +216,7 @@ impl DesktopShareLinks {
         let mut publication = service.lock().await;
         publication.stop().await;
         self.remove()?;
-        publication.approved = None;
+        publication.saved = Saved::Off;
         Ok(())
     }
 
@@ -211,16 +226,12 @@ impl DesktopShareLinks {
         let service = self.service.upgrade().ok_or("Server stopped")?;
         let mut publication = service.lock().await;
         if let Some(id) = removed {
-            if publication
-                .approved
-                .as_ref()
-                .is_none_or(|approval| approval.account != id)
-            {
+            if !matches!(&publication.saved, Saved::Approved(approval) if approval.account == id) {
                 return Ok(());
             }
         }
         publication.stop().await;
-        publication.approved = None;
+        publication.saved = Saved::Off;
         self.remove()?;
         Ok(())
     }
@@ -290,7 +301,7 @@ impl DesktopShareLinks {
                 url: url.clone(),
             };
             self.save(&approval)?;
-            publication.approved = Some(approval);
+            publication.saved = Saved::Approved(approval);
         }
         // If saving failed, the new socket drops without serving even one request.
         let running = listener.map(|(socket, routes)| Listener::serve(socket, routes));
@@ -400,6 +411,55 @@ mod tests {
         handle.disable().await.unwrap();
         assert!(client.get(&path).send().await.is_err());
         handle.resume(|id| id == "local").await.unwrap();
+        assert_eq!(handle.status().await.unwrap(), (None, false));
+        service.shutdown().await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn recipient_can_withdraw_an_unreadable_setting_before_restart() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = recipient::fixture();
+        let port = TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let mut config = Config::for_test_with(&[("WEB_APP_URL", "http://127.0.0.1:0")]);
+        config.server.share_links = ShareLinks::Desktop(Default::default());
+        let state = with_test_config_value(AppState::database_free_test(), config);
+        let start = async || {
+            let service = ShareService::start(&state).await.unwrap().unwrap();
+            let handle = service.desktop(&folder, folder.path().join("recipient"), port);
+            (service, handle)
+        };
+        let (service, handle) = start().await;
+        handle
+            .enable("local", "https://approved.example")
+            .await
+            .unwrap();
+        service.shutdown().await;
+        let file = folder.path().join("share-link-url");
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+        for damaged in [
+            None,
+            Some("{"),
+            Some(r#"{"account":"local","url":"not an address"}"#),
+        ] {
+            if let Some(contents) = damaged {
+                fs::write(&file, contents).unwrap();
+            }
+            let (service, handle) = start().await;
+            assert!(handle.resume(|_| true).await.is_err());
+            assert!(handle.status().await.is_err());
+            assert!(TcpListener::bind(("127.0.0.1", port)).await.is_ok());
+            handle.disable().await.unwrap();
+            assert_eq!(handle.status().await.unwrap(), (None, false));
+            service.shutdown().await;
+        }
+        let (service, handle) = start().await;
+        handle.resume(|_| true).await.unwrap();
         assert_eq!(handle.status().await.unwrap(), (None, false));
         service.shutdown().await;
     }

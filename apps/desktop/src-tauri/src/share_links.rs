@@ -11,10 +11,16 @@ use crate::{
 };
 
 #[tauri::command]
-pub(crate) async fn outside_links(server: State<'_, LocalServer>) -> Result<OutsideLinks, ()> {
+pub(crate) async fn outside_links(
+    server: State<'_, LocalServer>,
+) -> Result<Option<OutsideLinks>, ()> {
     let links = server.share_links().await?;
-    let (url, listening) = links.status().await.map_err(|_| ())?;
-    Ok(OutsideLinks { url, listening })
+    // Keep an unreadable setting removable without sending its contents to the window.
+    Ok(links
+        .status()
+        .await
+        .ok()
+        .map(|(url, listening)| OutsideLinks { url, listening }))
 }
 
 #[tauri::command]

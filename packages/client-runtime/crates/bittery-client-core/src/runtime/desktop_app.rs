@@ -54,7 +54,10 @@ impl Access {
     fn local_accounts(&self) -> impl Iterator<Item = &AccountId> {
         self.accounts.iter().filter_map(|(id, account)| {
             let identity = account.identity.as_ref()?;
-            (!account.is_leaving && identity.server_url == crate::LOCAL_ORIGIN).then_some(id)
+            (!account.is_leaving
+                && account.waiting_reason != Some(AccountWaitingReason::AccountDeleted)
+                && identity.server_url == crate::LOCAL_ORIGIN)
+                .then_some(id)
         })
     }
 }

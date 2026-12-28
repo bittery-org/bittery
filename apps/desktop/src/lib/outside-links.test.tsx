@@ -22,7 +22,7 @@ const set = mock(async ({ url }: SetOutsideLinksArgs) => {
 	if (url && !url.startsWith("https://")) throw new Error("invalid");
 	setting = { url, listening: url !== null };
 });
-const read = mock(async () => setting);
+const read = mock(async (): Promise<OutsideLinks | null> => setting);
 mock.module("./native", () => ({ outsideLinks: read, setOutsideLinks: set }));
 mock.module("@bittery/client-runtime/react", () => ({
 	useRuntimeAccountIdentity: () => ({ serverUrl }),
@@ -143,5 +143,21 @@ test("a failed withdrawal reports the closed listener and lets the person retry 
 	});
 	await screen.findByRole("heading", {
 		name: "Off · Set up an HTTPS address to create links",
+	});
+});
+
+test("an unreadable approval warns about restart and can be removed without the address", async () => {
+	read.mockResolvedValueOnce(null);
+	show();
+	await screen.findByRole("heading", { name: "Off · Check the saved address" });
+	expect(screen.getByRole("alert").textContent).toContain("restart");
+	fireEvent.click(screen.getByRole("button", { name: "Remove saved address" }));
+	await screen.findByRole("heading", {
+		name: "Off · Set up an HTTPS address to create links",
+	});
+	expect(set).toHaveBeenCalledWith({
+		url: null,
+		masterPassword: null,
+		accountId: "alice",
 	});
 });

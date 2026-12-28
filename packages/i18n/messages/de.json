@@ -2029,6 +2029,7 @@
 	"outside_links_mail": "Links für einzelne E-Mail-Adressen brauchen einen Mailserver. Dieser Computer versendet keine E-Mails.",
 	"outside_links_address": "HTTPS-Adresse",
 	"outside_links_forget": "Gespeicherte Adresse entfernen",
+	"outside_links_unreadable": "Links sind vorerst aus. Bittery konnte die gespeicherte Adresse nicht lesen. Entferne sie vor dem Neustart, sonst können Links wieder erreichbar sein.",
 	"outside_links_off_failed": "Links sind vorerst aus. Bittery konnte die gespeicherte Adresse nicht entfernen. Entferne sie vor dem Neustart, sonst können Links wieder erreichbar sein.",
 	"outside_links_problem": "Prüfe die HTTPS-Adresse und ob Port 3031 auf diesem Computer frei ist. Versuche es dann erneut.",
 	"outside_links_needed": "Empfänger brauchen eine Adresse, die sie von außerhalb deines Netzes erreichen. Richte in den Einstellungen unter „Links für Außenstehende“ eine eigene HTTPS-Adresse ein.",

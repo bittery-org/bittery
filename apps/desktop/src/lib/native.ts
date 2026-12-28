@@ -38,7 +38,8 @@ export const abandonLocalSetup = () => invoke<void>("abandon_local_setup");
 /** Start in the background if Core has a local Account. */
 export const resumeLocalServer = () => invoke<void>("resume_local_server");
 
-export const outsideLinks = () => invoke<OutsideLinks>("outside_links");
+/** null means the saved address could not be read and can still be removed. */
+export const outsideLinks = () => invoke<OutsideLinks | null>("outside_links");
 export const setOutsideLinks = (args: SetOutsideLinksArgs) =>
 	invoke<void>("set_outside_links", { ...args });
 

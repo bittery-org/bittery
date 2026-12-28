@@ -2,7 +2,6 @@ import { type ApiClient, createApiClient } from "@bittery/api-contract";
 import { getLocale } from "@bittery/i18n/paraglide/runtime";
 import { resolveInsecureTransportPolicy } from "@bittery/shared/server-transport-policy";
 import type { SharedItemPayload } from "@bittery/shared/types";
-import { nanoid } from "nanoid";
 import { getServerUrl } from "./auth-server";
 
 /** The private app exchanges the secret for a same-origin cookie at /open. */
@@ -16,7 +15,8 @@ export function shareLinkApi(): ApiClient {
 }
 
 function pageApi(credentials: RequestCredentials): ApiClient {
-	const id = nanoid();
+	// On remote HTTP the browser withholds randomUUID and the transport refuses the request.
+	const id = crypto.randomUUID?.() ?? "";
 	const serverUrl = getServerUrl();
 	return createApiClient({
 		serverUrl,
