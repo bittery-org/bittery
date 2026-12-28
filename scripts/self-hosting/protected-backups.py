@@ -535,15 +535,9 @@ def exercise():
            env=env, cwd=root, check=True)
     (private / "secrets.env").write_bytes(secrets)
     contents = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in private.iterdir()}
-    def made_with(database):
-        (private / "about.json").write_text(json.dumps({"purpose": "Update", "release": "0.6.0",
-            "database": database, "has_files": True, "contents": contents}))
+    (private / "about.json").write_text(json.dumps({"purpose": "Update", "release": "0.6.0",
+        "database": 0, "has_files": True, "contents": contents}))
     before_rollback = sql("SELECT id FROM sync_history")
-    # The first release turned passwords into keys in another way. Its accounts must not replace those that open.
-    made_with(20261226000000)
-    command("restore", private, "--yes", refused=True)
-    assert not (lost / "restore").exists() and sql("SELECT id FROM sync_history") == before_rollback
-    made_with(int(sql("SELECT max(version) FROM _sqlx_migrations")))
     command("restore", private, "--yes")
     assert sql("SELECT id FROM sync_history") != before_rollback
     assert (lost / "secrets.env").read_bytes() == current and current != secrets

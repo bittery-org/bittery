@@ -231,7 +231,7 @@ async fn a_reset_replaces_an_unreadable_database_and_keeps_quick_unlock() {
 }
 
 /// Whoever is in the list and has nothing else can only sign in again. The others go on.
-/// Or with metadata of a version that derived its keys in another way.
+/// Missing or unreadable, a new sign-in makes up for both.
 #[tokio::test]
 async fn a_reset_also_repairs_an_account_without_metadata_that_can_be_read() {
     for is_there in [false, true] {

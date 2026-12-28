@@ -229,8 +229,7 @@ only_lena
 [[ "$(bittery address)" == https://bittery.example.com/open#* && "$(bittery address)" != "https://bittery.example.com/open#${address#*#}" ]]
 
 step="an update that changes the database"
-# As an earlier release had it: only the steps up to the present accounts are done, because nothing opens older ones. An
-# index of the next one is there already, so that fails.
+# As an earlier release had it: only the first steps are done. An index of the next one is there already, so that fails.
 {
   echo "SET client_min_messages = warning; DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
   echo "CREATE TABLE _sqlx_migrations (version BIGINT PRIMARY KEY, description TEXT NOT NULL, installed_on TIMESTAMPTZ NOT NULL DEFAULT now(), success BOOLEAN NOT NULL, checksum BYTEA NOT NULL, execution_time BIGINT NOT NULL);"

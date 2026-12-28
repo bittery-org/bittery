@@ -44,11 +44,6 @@ computer always counts, because nobody else can be there.
 **Consequence.** A Server that people reach under an address that it was not told takes no sign-in there. The message says whose job
 that is.
 
-## What happens to a database from before
-
-The Server opens none that has Accounts, changes nothing in it and says what to do, as it does with one from before the first release.
-Only the devices of a person could make their keys anew, and Bittery has no users yet. A Device that still has such an Account has to be wiped.
-
 ## Rejected
 
 - **Keeping PBKDF2.** It is what FIPS allows, and nobody asked for that.

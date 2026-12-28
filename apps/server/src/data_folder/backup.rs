@@ -22,7 +22,7 @@ use super::{
     postgres::{self, tool},
     private_folder, sync_folder, write_whole, DataFolder, Failure,
 };
-use crate::db::{ARGON2ID, MIGRATIONS};
+use crate::db::MIGRATIONS;
 
 mod drive;
 mod protection;
@@ -454,7 +454,6 @@ fn stage(
         if purpose != about.purpose {
             return Err("Only a final move file can transfer identity. For that file choose Move explicitly.".into());
         }
-        assert_not_too_old(&about)?;
         check_mode(folder, &about)?;
         if is_for_running {
             assert_fits(&about, has_files(folder))?;
@@ -599,21 +598,8 @@ fn assert_not_newer(about: &About) -> Result<(), Failure> {
     Ok(())
 }
 
-/// The start would refuse its Accounts as well, but only after the backup has replaced everything.
-fn assert_not_too_old(about: &About) -> Result<(), Failure> {
-    if about.database < ARGON2ID {
-        return Err(format!(
-            "This backup is from Bittery {}, which turned passwords into keys in an older way, and this one ({THIS_RELEASE}) cannot open its accounts. Use the image of that release. Nothing was changed.",
-            about.release
-        )
-        .into());
-    }
-    Ok(())
-}
-
 pub(super) fn assert_fits(about: &About, has_files_here: bool) -> Result<(), Failure> {
     assert_not_newer(about)?;
-    assert_not_too_old(about)?;
     match (about.has_files, has_files_here) {
         (true, false) => Err("This backup has its files in it, but BITTERY_STORAGE_ENDPOINT names a storage service. Start Bittery without the BITTERY_STORAGE_ settings. Nothing was changed.".into()),
         (false, true) => Err("The files of this backup lie with a storage service. Start Bittery with the BITTERY_STORAGE_ settings from that time. Nothing was changed.".into()),

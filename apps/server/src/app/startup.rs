@@ -189,8 +189,6 @@ impl ServerRuntime {
             .await
             .map_err(db::does_not_open)?;
         if let Some((folder, lock)) = own_database {
-            // Before the backup, because this release goes no further with such a database.
-            db::assert_accounts_can_be_opened(&pool).await?;
             backup::make_before_migrations(folder, &pool, lock).await?;
         }
         let own_database = own_database.map(|(folder, _)| folder);
