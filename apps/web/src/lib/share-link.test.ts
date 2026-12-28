@@ -3,7 +3,7 @@ import { overwriteGetLocale } from "@bittery/i18n/paraglide/runtime";
 
 let serverUrl = "";
 mock.module("./auth-server", () => ({ getServerUrl: () => serverUrl }));
-const { readShareKey, shareLinkApi } = await import("./share-link");
+const { readShareKey, shareLinkApi, webApi } = await import("./share-link");
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -41,4 +41,32 @@ test("the code comes in the language of the page, not of the browser", async () 
 		});
 	}
 	expect(spoken).toEqual(["de", "en"]);
+});
+
+test("recipient operations never carry cookies or follow redirects to a different host", async () => {
+	serverUrl = "https://share.example";
+	let options: RequestInit | undefined;
+	let clientId: string | null = null;
+	globalThis.fetch = mock(async (request: Request, init?: RequestInit) => {
+		clientId = request.headers.get("Bittery-Client-Id");
+		options = init;
+		return Response.json({ valid: false, accessMode: "anyone" });
+	}) as unknown as typeof fetch;
+	await shareLinkApi().share.public("token");
+	expect(clientId).toMatch(/^[a-f0-9-]{36}$/);
+	expect(options).toMatchObject({ credentials: "omit", redirect: "error" });
+});
+
+test("the private Web app can store the door cookie and enter with it again", async () => {
+	serverUrl = "https://private.example";
+	const credentials: (RequestCredentials | undefined)[] = [];
+	globalThis.fetch = mock(async (request: Request, init?: RequestInit) => {
+		credentials.push(init?.credentials ?? request.credentials);
+		return request.method === "POST"
+			? new Response(null, { status: 204 })
+			: Response.json({ address: serverUrl, shareLinksOpen: true });
+	}) as unknown as typeof fetch;
+	await webApi().door.open("synthetic");
+	await webApi().door.address();
+	expect(credentials).toEqual(["same-origin", "same-origin"]);
 });

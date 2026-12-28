@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-outside-links"
+description = "Enables the outside_links command without any pre-configured scope."
+commands.allow = ["outside_links"]
+
+[[permission]]
+identifier = "deny-outside-links"
+description = "Denies the outside_links command without any pre-configured scope."
+commands.deny = ["outside_links"]

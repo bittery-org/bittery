@@ -67,6 +67,8 @@ export type CopyToClipboardArgs = { text: string,
  */
 isSecret: boolean, };
 
+export type OutsideLinks = { url: string | null, listening: boolean, };
+
 export type RestoreBackupArgs = { moving: boolean, };
 
 /**
@@ -102,6 +104,8 @@ address: string,
  * What the person has to recognise, in ASCII, so that no letter can look like another one.
  */
 host: string, };
+
+export type SetOutsideLinksArgs = { accountId: string, masterPassword: string | null, url: string | null, };
 
 /**
  * `tell_browsers(colors, promptMessage)`

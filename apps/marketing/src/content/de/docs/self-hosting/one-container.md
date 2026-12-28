@@ -85,7 +85,7 @@ Starte nur diesen Container. [Dein Reverse Proxy](#mit-einem-reverse-proxy) oder
 
 ## Mit Tailscale
 
-[Tailscale](https://tailscale.com) verbindet deine Geräte in einem privaten Netz. Fremde erreichen deinen Server dann gar nicht. Alle, die Bittery nutzen, brauchen Tailscale auf ihren Geräten. Freigabelinks funktionieren nur innerhalb dieses Netzes.
+[Tailscale](https://tailscale.com) verbindet deine Geräte in einem privaten Netz. Fremde erreichen deinen Server dann gar nicht. Alle, die Bittery nutzen, brauchen Tailscale auf ihren Geräten. Freigabelinks bleiben in diesem Netz, bis du [Links für Außenstehende](/de/docs/self-hosting/share-links) einrichtest.
 
 1. **Installiere Tailscale** auf dem Server und auf deinen Geräten und melde dich an.
 2. **Schalte HTTPS für Bittery ein.** Der Befehl zeigt dir deine Adresse, zum Beispiel `https://nas.tail1234.ts.net`. Zeigt er zuerst einen Link, öffne ihn, erlaube HTTPS und führe den Befehl noch einmal aus.

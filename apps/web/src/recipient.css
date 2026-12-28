@@ -1,0 +1,10 @@
+@import "tailwindcss" source(none);
+@import "tw-animate-css";
+@import "../../../packages/ui/src/styles.css";
+
+@source "../../../packages/ui/src";
+@source "../../../packages/app/src/shared-link";
+@source "../../../packages/app/src/outside/outside-page.tsx";
+@source "../../../packages/app/src/outside/code-input.tsx";
+@source "../../../packages/app/src/items/code-ring.tsx";
+@source "./lib/share-recipient.tsx";

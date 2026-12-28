@@ -135,7 +135,12 @@ pub(crate) async fn list_share_links_by_item(
     let links = load_share_links_for_item(pool, &scoped_item.item_id, only_own).await?;
     Ok(ShareLinkListResponse {
         links: list_entries(links),
-        base_share_url: base_share_url(server_config),
+        // An empty base keeps creation unavailable while history and revocation still work.
+        base_share_url: if crate::domains::door::are_share_links_open(pool).await? {
+            base_share_url(server_config)
+        } else {
+            String::new()
+        },
     })
 }
 
@@ -541,7 +546,20 @@ fn validate_email(email: &str) -> Result<(), AppError> {
 }
 
 fn base_share_url(server_config: &ServerConfig) -> String {
-    format!("{}/share/", server_config.web_app_url.trim_end_matches('/'))
+    use crate::config::share_links::ShareLinks;
+    let origin = match &server_config.share_links {
+        ShareLinks::Private => &server_config.web_app_url,
+        ShareLinks::Proxy { origin, .. } => origin,
+        ShareLinks::Desktop(current) => {
+            return current
+                .read()
+                .unwrap()
+                .as_ref()
+                .map(|origin| format!("{origin}/share/"))
+                .unwrap_or_default();
+        }
+    };
+    format!("{}/share/", origin.trim_end_matches('/'))
 }
 
 fn email_regex() -> &'static Regex {

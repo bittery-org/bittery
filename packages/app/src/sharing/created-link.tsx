@@ -197,6 +197,11 @@ export function CreatedLinkProvider({ children }: { children: ReactNode }) {
 			return { made: { url: shareUrl, endsAt: new Date(expiresAt) } };
 		} catch (error) {
 			if (isCancelled(error)) throw error;
+			if (
+				error instanceof RuntimeRequestError &&
+				error.teamPageProblem?.code === "SHARE_LINKS_DISABLED"
+			)
+				return { problem: m.share_admin_disabled(), isFinal: true };
 			const code = error instanceof RuntimeRequestError ? error.code : null;
 			if (code === "NOT_APPLIED")
 				return { problem: m.share_change_refused(), isFinal: true };

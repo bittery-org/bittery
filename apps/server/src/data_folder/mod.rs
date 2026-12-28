@@ -267,7 +267,7 @@ fn private_folder(path: &Path) -> io::Result<()> {
 }
 
 /// Afterwards the whole file is there, also when the power fails now, and only its owner can read it.
-fn write_whole(to: &Path, unfinished: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write_whole(to: &Path, unfinished: &Path, bytes: &[u8]) -> io::Result<()> {
     let part = unfinished.join(format!("{:032x}", rand::random::<u128>()));
     let write = || {
         let mut file = private_file(&part)?;

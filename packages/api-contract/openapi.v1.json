@@ -7066,6 +7066,7 @@
           "REMOVED_FROM_TEAM",
           "ACCOUNT_DELETED",
           "SERVER_CLOSED",
+          "SHARE_LINKS_DISABLED",
           "CONFLICT",
           "RATE_LIMITED",
           "PAYLOAD_TOO_LARGE",
@@ -8911,7 +8912,7 @@
           },
           "shareLinksOpen": {
             "type": "boolean",
-            "description": "Whether share links open without the secret part."
+            "description": "Whether anyone can open share links on this Server, at either address."
           }
         }
       },

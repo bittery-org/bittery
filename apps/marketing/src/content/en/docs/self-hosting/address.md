@@ -31,7 +31,7 @@ Send an invitation from **Team**. It includes the full address. If you need it l
 
 Without the secret part, no one can try passwords on the sign-in page. The server only responds to health checks, requests for basic server information, and requests needed to open share links. The information it makes public includes its version and whether it sends email.
 
-**Share links** leave out the secret part of the server address. You can share an item without giving someone access to sign-in. To limit share links to people who know your full address, go to **Administration → Who gets in?** and turn off **Share links**.
+**Share links** leave out the secret part of the server address. You can share an item without giving someone access to sign-in. To close links for everyone, including people who know your full address, go to **Administration → Who gets in?** and turn off **Share links**.
 
 ### Where protection ends
 
@@ -96,4 +96,4 @@ You don’t need proxy rules to allow or block individual paths. The server deci
 
 ## Limit access to a private network
 
-With a private network like [Tailscale](https://tailscale.com) or WireGuard, outsiders can’t reach your server at all. Everyone needs to set up one more app on each device. You still need the secret part of the address. Share links only work inside the network.
+With a private network like [Tailscale](https://tailscale.com) or WireGuard, outsiders can’t reach your server at all. Everyone needs to set up one more app on each device. You still need the secret part of the address. Share links work inside the network unless you configure [links for people outside](/docs/self-hosting/share-links).

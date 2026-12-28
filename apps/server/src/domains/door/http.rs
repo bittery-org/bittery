@@ -26,7 +26,7 @@ request_dto!(ShareLinksOpenRequest { open: bool });
 struct ServerAddressResponse {
     /// With its secret part.
     address: String,
-    /// Whether share links open without the secret part.
+    /// Whether anyone can open share links on this Server, at either address.
     share_links_open: bool,
 }
 

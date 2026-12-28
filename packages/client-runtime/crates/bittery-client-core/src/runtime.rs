@@ -234,7 +234,7 @@ pub use attachment::{
 };
 pub use biometric::{BiometricPort, BiometricPromptResult};
 pub use create_share::open_shared_item;
-pub use desktop_app::{BrowserAccess, BrowserGrant, PersonProof};
+pub use desktop_app::{BrowserAccess, BrowserGrant, DesktopPublication, PersonProof};
 pub use local_data::{LocalDatabases, Turn};
 pub use session::ObservationHandle;
 
