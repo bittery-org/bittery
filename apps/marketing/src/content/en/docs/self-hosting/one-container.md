@@ -16,21 +16,49 @@ One container has everything: the server, the web app, the database, and your fi
 
 ### Connect Desktop and phones directly
 
-Replace `192.168.1.20` in both places with the address of the computer running Docker. Reserve it on your router if possible. Allow port 3000 only on your private network. Docker cannot tell which address your phone can reach.
+The one-container installer ships with the next release after 0.6.0. Version 0.6.0 still installs Docker Compose.
+
+On a **new Linux server**, run this in a trusted terminal. You need Bash, curl, iproute2 and local Docker. Keep port 3000 private and reserve the server’s address on your router. Your phone must be able to reach it over Wi-Fi. A cloud server’s private address may only work inside the provider’s network. For a public domain, use [Docker Compose with `--domain`](/docs/self-hosting/docker-compose).
 
 ```bash
-docker run -d --name bittery --restart unless-stopped \
+curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash
+```
+
+The installer selects a single private IPv4 address and publishes HTTPS on that address alone. It starts the latest stable release without questions. The container and the local volume at `/data` are both named `bittery`. If either name is taken, it stops. For an existing installation, see [Update](#update).
+
+If the installer can’t pick a network, check `ip -4 addr` on the server. Replace the example with the private address your devices can reach. To pick an exact release, add `--release X.Y.Z` after the address.
+
+```bash
+curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash -s -- --host 192.168.1.20
+```
+
+Once the server is healthy, the installer checks its HTTPS key and shows the full address and QR code. It omits both from redirected output. The command `docker exec bittery bittery address` displays them again without checking the network connection.
+
+If Docker created the volume but `docker ps -a` shows no `bittery` container, keep the volume. Use the command starting with `if marker=` under [Update](#update). Replace the image ending in `:latest` with the exact image printed by the failed installer. Skip the stop and removal steps. Only reuse a volume you know belongs to this installation.
+
+If setup stops after Docker starts the container, the server may still be running. Keep the volume. In a trusted terminal, repeat the health and HTTPS key checks for that installation with the command below. Add `--host 192.168.1.20` with your original address if needed. This leaves the container and data unchanged. If verification fails, check the address and port before pairing.
+
+```bash
+curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash -s -- --check
+```
+
+1. **In Desktop**, choose **I have an address** and paste the entire link from the terminal. [Create your account](/docs/getting-started/create-account) and keep your Emergency Kit. The first account becomes the Owner.
+2. **On Android or iOS**, scan the QR code in Bittery or paste the link. Sign in with your account, including your Secret Key and master password.
+3. **Keep the code private.** Get it from your own terminal or an administrator you trust. It contains the secret part of the server address and the public key fingerprint. Bittery checks the key before sending anything private. You need no public domain, VPN account, reverse proxy or certificate installation.
+
+The server uses HTTPS on the one port you published. A browser still needs a certificate it trusts. For Web or browser share links, choose the setup below. Never click through a certificate warning.
+
+#### Manual start for direct HTTPS
+
+For a manual install or a restored volume on a new computer, replace `192.168.1.20` in both places. You can replace `latest` with an exact release. If you still have the original volume made by the installer, follow [Update](#update).
+
+```bash
+docker run -d --name bittery --restart unless-stopped --log-driver local \
   -p 192.168.1.20:3000:3000 -v bittery:/data \
   -e BITTERY_HTTPS_URL=https://192.168.1.20:3000 \
   ghcr.io/bittery-org/bittery:latest
 docker exec bittery bittery address
 ```
-
-1. **In Desktop**, choose **I have an address** and paste the entire link from the terminal. [Create your account](/docs/getting-started/create-account) and keep your Emergency Kit. The first account becomes the Owner.
-2. **On Android or iOS**, scan the QR code in Bittery or paste the link. Sign in with your account, including your Secret Key and master password. You can run the second command again whenever you need the code.
-3. **Keep the code private.** Get it from your own terminal or an administrator you trust. It contains the secret part of the server address and the public key fingerprint. Bittery checks the key before sending anything private. You need no public domain, VPN account, reverse proxy or certificate installation.
-
-The server uses HTTPS on the one port you published. A browser still needs a certificate it trusts. For Web or browser share links, choose the setup below. Never click through a certificate warning.
 
 ### Start for Web or a reverse proxy
 
@@ -220,15 +248,35 @@ docker run --rm -v bittery:/data \
   ghcr.io/bittery-org/bittery:latest restore /data/backup.tar --yes
 ```
 
-Then start Bittery with the same command as before. The secret part of the address stays the same.
+Start Bittery with your original Docker command. If you used the installer, follow [Manual start for direct HTTPS](#manual-start-for-direct-https) on the new computer. In either case, keep your custom options. For S3, supply the original `BITTERY_STORAGE_` settings or private `--env-file` before the image name. The backup doesn’t include the objects in the bucket. Open an attachment to check access.
+
+The restored volume has no installer label. Keep using the manual command for updates. The secret part of the address stays the same. If you could not safely restore the original HTTPS key, the new computer creates one. Verify the change in the trusted terminal and pair again.
 
 ## Update
 
-Download the new image, remove the container, and start it again with the same command and settings as before.
+Before removing the container, find your original start command and settings. If you added your own database, S3, or other settings, keep the same `DATABASE_URL`, `BITTERY_STORAGE_` values, secrets, mounts, and network options. If you used `--env-file`, keep that private file safe. A successful HTTPS check verifies the server key and health. It cannot tell which database you opened.
+
+Download the new image before you stop and remove the container. Keep the volume.
 
 ```bash
-docker pull ghcr.io/bittery-org/bittery:latest
-docker stop bittery && docker rm bittery
+docker pull ghcr.io/bittery-org/bittery:latest &&
+  docker stop bittery && docker rm bittery
+```
+
+For a manual installation, repeat your original start command with the new image. **The following Bash command is for the default installer settings.** If you customized the container, add all your original options before the image name, for example `--env-file "$HOME/bittery.env"` if you used that file. Replace all three occurrences of `192.168.1.20` with your original address. The volume holds the installation label and the server key. The new container keeps both, so you can repeat the pairing check.
+
+```bash
+if marker=$(docker volume inspect --format '{{index .Labels "org.bittery.install"}}' bittery) &&
+  [[ "$marker" =~ ^[0-9a-f]{32}$ ]]; then
+  docker run -d --name bittery --restart unless-stopped --log-driver local \
+    --label "org.bittery.install=$marker" \
+    -p 192.168.1.20:3000:3000 -v bittery:/data \
+    -e BITTERY_HTTPS_URL=https://192.168.1.20:3000 \
+    ghcr.io/bittery-org/bittery:latest &&
+  curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash -s -- --check --host 192.168.1.20
+else
+  echo 'No installer label. Check the volume. For a restored volume, use the manual start command.' >&2
+fi
 ```
 
 If the new release changes the database, Bittery makes a backup first, unless you use [your own database](#your-own-database-or-s3-storage). The newest three stay in `/data/backups`. Each one is a folder whose name starts with `update-` and shows both releases, such as `update-0.7.0-to-0.8.0-2027-01-31-030000`. Your files are in it too, except those in your own S3 storage. On most disks they don’t take up space twice. A file you delete for good stays in these backups until three newer ones have replaced them.
@@ -245,7 +293,7 @@ docker run --rm -v bittery:/data ghcr.io/bittery-org/bittery:0.7.0 \
   restore /data/backups/update-0.7.0-to-0.8.0-2027-01-31-030000 --yes
 ```
 
-Then start Bittery with your usual command, but with `:0.7.0` instead of `:latest`.
+Start Bittery with your manual command or, for the original installer volume, the command starting with `if marker=` under [Update](#update). Keep your custom settings and replace `:latest` with `:0.7.0`.
 
 ## If something doesn’t work
 

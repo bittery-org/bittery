@@ -10,6 +10,8 @@ Lies vorab die [Hinweise zur Version](https://github.com/bittery-org/bittery/rel
 
 ## Docker Compose
 
+Installiere vor dem Update Python 3. Damit prüft das Skript bei der Rückkehr zur vorherigen Version das Ziel der Wiederherstellung. Das Skript aus Version 0.6.0 prüft vor dem Update noch nicht, ob Python 3 vorhanden ist.
+
 1. **Starte das Update im Installationsordner.** Passe den Pfad und die Versionsnummer an.
 
    ```bash

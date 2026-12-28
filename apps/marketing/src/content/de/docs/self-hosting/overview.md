@@ -11,7 +11,7 @@ Auf deinem Server legst du das erste Konto an und lädst dein Team ein. Ihr kön
 - **Auf deinem Laptop.** [Nutze die Desktop-App als Server](/de/docs/self-hosting/desktop) und verbinde weitere Geräte in deinem WLAN.
 - **Du hast ein NAS oder einen kleinen Server zu Hause.** [Mit einem Container](/de/docs/self-hosting/one-container) startest du alles mit einem Befehl. Deine Daten liegen in einem Volume.
 - **Du hast einen Linux-Server mit Domain.** [Server mit Docker Compose einrichten](/de/docs/self-hosting/docker-compose) führt dich von einem Installationsbefehl bis zum ersten Konto.
-- **Du nutzt Railway.** Mit der [Railway-Vorlage](/de/docs/self-hosting/railway) legst du die Dienste auf einmal an. Railway betreibt die PostgreSQL-Datenbank für dich.
+- **Bei einem Anbieter.** Die [Railway-Vorlage](/de/docs/self-hosting/railway) ist in Vorbereitung. Findest du bei einem Dienst wie PikaPods ein Angebot zur Installation mit einem Klick, prüfe, wer es pflegt, welches Image und welche Version es nutzt und wie du deine Daten exportierst. Für einen Container brauchst du dauerhaften lokalen Speicher unter `/data`, HTTPS und einen privaten Zugang für `bittery address`. Du wählst und bezahlst den Anbieter selbst. Bittery stellt kein Hosting bereit und verwaltet kein DNS.
 - **Du verwaltest die Container selbst.** Binde die Images zum Beispiel in Kubernetes oder Nomad ein. Unter [Server konfigurieren](/de/docs/self-hosting/configuration) findest du die Umgebungsvariablen.
 
 ## Was du brauchst
@@ -19,7 +19,7 @@ Auf deinem Server legst du das erste Konto an und lädst dein Team ein. Ihr kön
 - Mindestens 1 vCPU und 1 GB Arbeitsspeicher. Wir empfehlen 2 vCPUs und 2 GB.
 - Für Desktop und Telefon im privaten Netz reicht eine erreichbare IP-Adresse. Für eine öffentliche Website brauchst du eine Domain, die auf den Server zeigt.
 - PostgreSQL ab Version 15, mitgeliefert oder extern. Der eine Container bringt es mit.
-- Für die Installation mit Docker benötigst du Docker und Docker Compose v2.
+- Für einen Container brauchst du Docker. Nur für mehrere Container brauchst du zusätzlich Docker Compose v2.
 
 ## Was auf dem Server läuft
 

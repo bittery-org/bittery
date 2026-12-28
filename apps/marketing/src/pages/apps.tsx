@@ -66,8 +66,8 @@ export function Apps({ lang }: { lang: Lang }) {
 					<li>
 						<b>{t("Need a server?", "Noch keinen Server?")}</b>{" "}
 						{t(
-							"Set one up with a single command or one click on Railway.",
-							"Du richtest ihn mit einem Befehl ein oder mit einem Klick bei Railway.",
+							"Run Bittery on your own computer or choose a hosting provider.",
+							"Betreibe Bittery auf deinem Rechner oder wähle einen Hosting-Anbieter.",
 						)}{" "}
 						<a href={`${PAGES.home[lang]}#setup`}>
 							{t("Set up a server", "Server einrichten")}
