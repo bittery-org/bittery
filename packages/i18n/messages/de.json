@@ -7,7 +7,7 @@
 	"backup_move_claimed": "Dieser Server ist dauerhaft stillgelegt. Der neue Computer hat die Umzugsdatei bereits übernommen. Schließe den Umzug dort ab und prüfe die neue Adresse auf jedem Gerät.",
 	"backup_recheck": "Die Abschrift stimmt nicht überein. Denselben Schlüssel noch einmal anzeigen und erneut versuchen?",
 	"backup_replace_drive": "Der Umzug ist unvollständig. Wähle nur dann einen Ersatzordner, wenn die ursprüngliche Umzugsdatei nie verwendet wurde. Vernichte die alte Kopie. Fortfahren?",
-	"backup_retired": "Dieser Server ist umgezogen. Seine Konten bleiben hier gesperrt. Bewahre die Daten auf diesem Computer auf, bis du die neue Serveradresse geprüft hast.",
+	"backup_retired": "Dieser Server ist umgezogen. Behalte die gesperrte Kopie hier. Wähle „Anderes Konto“ und dann „Konto hinzufügen“. Melde dich mit dem geprüften Kopplungslink des neuen Servers bei deinem bisherigen Konto an.",
 	"backup_retry_restore": "Eine geprüfte Wiederherstellung ist noch nicht abgeschlossen. Schließe das ursprüngliche Laufwerk an und schaffe freien Speicherplatz. Jetzt erneut versuchen?",
 	"backup_retry_move": "Dieser Server wurde während eines Umzugs gestoppt. Schließe das ursprüngliche Laufwerk an und gib den Sicherungsschlüssel ein, um den Umzug abzuschließen.",
 	"backup_move_failed": "Der Umzug ist unvollständig. Lass den neuen Server aus. Verbinde das Laufwerk und öffne Bittery wieder, um die Kopie abzuschließen oder ausstehende Änderungen zu prüfen.",

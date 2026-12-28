@@ -7,7 +7,7 @@
 	"backup_move_claimed": "This Server has stopped permanently. The new computer already claimed the move file. Finish the move there and verify the new address on each device.",
 	"backup_recheck": "The copy did not match. Show the same key and try again?",
 	"backup_replace_drive": "Could not finish the transfer. Choose a replacement folder only if the original move file was never used. Destroy any old copy. Continue?",
-	"backup_retired": "This Server has moved. Its Accounts are locked here. Keep this computer’s data until you have verified the new Server address.",
+	"backup_retired": "This Server has moved. Keep the locked copy here. Choose Other account, then Add account. Use the new Server’s verified pairing link to sign in to your existing Account.",
 	"backup_retry_restore": "A verified restore is waiting to finish. Reconnect the original drive and free up space. Retry this restore now?",
 	"backup_retry_move": "This Server stopped during a move. Reconnect the original drive and enter the backup key to finish the same transfer.",
 	"backup_move_failed": "The move is incomplete. Keep the new Server off. Reconnect the drive and reopen Bittery to finish the copy or check pending changes.",

@@ -263,7 +263,9 @@ Bittery replaces the direct HTTPS key and Server secrets, signs out every device
    ```
 
 3. Start with `-v new-server:/data`. The final file keeps the direct HTTPS key, door secret, Sessions and Sync history. The original Server refuses to restart. Its local Accounts stay locked, including in the browser Extension. Keep the saved data while you verify the new address. The move file is marked `.used`. If a synced folder brings the original file back, keep the receipt and finish the move on the first destination. Don’t duplicate it. No offline file can prevent an owner from running a copy elsewhere. After checking the new Server, remove any recreated copies securely before removing the receipt.
-4. Share the new address from the trusted terminal privately. A saved key cannot tell a phone that the address changed. On each device, including any that missed the move, check the address and pairing code against that terminal. If the key unexpectedly differs, stop. A proxy keeps its own key. Set up backups again on the new computer.
+4. For a container, run `docker exec bittery bittery address` in a trusted terminal on the new Server. For Desktop, sign in on the new computer and turn on **Access for other devices** in Settings. Keep the pairing code private. Set up backups again on the new computer.
+5. On each paired phone or computer, unlock the existing Account. Open **Settings → Server addresses**, scan the new code or paste the link, then choose **Verify and add**. Do the same on a device that was offline during the move. Check that Sync finishes and your latest changes appear. If the Server key differs, stop. Never approve a replacement key to finish a planned move. A proxy keeps its own key.
+6. On the laptop that hosted the old Server, keep the locked copy. Choose **Other account → Add account** and paste the verified link. Sign in with your existing email, Secret Key and master password. Approve the Extension again for that Account.
 
 ## Update
 
