@@ -43,7 +43,7 @@ impl Own {
     async fn open(folder: DataFolder) -> Result<Self, RuntimeError> {
         let taken = folder.take()?;
         // Before the database answers. Nobody makes a backup of one that is empty yet, half restored or half changed.
-        let alone = folder.work_alone()?;
+        let alone = folder.work_alone_async().await?;
         if backup::is_retired(folder.path()) && !folder.restore().try_exists()? {
             return Err(
                 "This Server has moved. Keep it stopped. If interrupted, repeat the move command."

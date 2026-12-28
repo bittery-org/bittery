@@ -3578,7 +3578,7 @@ pub struct RuntimeStatusProjection {
     pub revision: u64,
     pub accounts: Vec<AccountStatus>,
     /// Device-wide readiness for a local Server move. Only an explicit zero permits moving.
-    /// Omit the count if an Account cannot be checked or Travel mode hides pending work.
+    /// Omit the count if an Account cannot be checked or Travel mode is on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(
         feature = "generators",

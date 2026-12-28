@@ -497,11 +497,12 @@ async fn a_move_waits_for_a_rejected_edit_even_when_travel_hides_it() {
 
 #[tokio::test]
 async fn move_readiness_hides_pending_work_during_travel() {
+    let clean = device().await;
     let device = device().await;
     device.server.state().stalled = Some("/items/wiki".into());
     device.accept(device.edit("wiki", "Mine")).await;
     device.settle().await;
-    let pending = || {
+    let pending = |device: &TestRuntime| {
         let runtime = &device.runtime;
         runtime
             .access()
@@ -520,11 +521,18 @@ async fn move_readiness_hides_pending_work_during_travel() {
         };
         serde_json::to_value(status).unwrap()["pendingLocalChanges"].as_u64()
     };
-    assert_eq!(pending(), Some(1));
+    assert_eq!(pending(&device), Some(1));
     device.server.hide_vaults(&[WORK]);
     device.wait_a_while().await;
     assert_eq!(titles(&device), ["Bank"]);
     assert!(device.has_pending_work());
-    assert_eq!(pending(), None);
+    assert_eq!(pending(&device), None);
     assert_eq!(device.runtime.pending_local_changes(), None);
+
+    clean.server.hide_vaults(&[WORK]);
+    clean.wait_a_while().await;
+    assert!(!clean.has_pending_work());
+    assert_eq!(titles(&clean), titles(&device));
+    assert_eq!(pending(&clean), pending(&device));
+    assert!(!clean.runtime.close_for_server_move().await);
 }

@@ -298,6 +298,7 @@ def exercise():
         VALUES ('invite','t','test@example.test','a','hash',now()+interval '1 day')""")
     (source / "files" / "test").write_bytes(b"synthetic attachment" * 10000)
     assert not status(address, token)["enabled"]
+    history = sql("SELECT id FROM sync_history")
     key = setup()
     backup = next(drive.glob("*.bittery"))
     saved = backup.read_bytes()
@@ -388,6 +389,17 @@ def exercise():
     assert move.read_bytes() == original
     replaced_during_restore(move, backup, key)
     print("Verified damaged publication retry and authenticated move receipt", flush=True)
+    # A surviving attachment, update folder or plan is enough to protect a volume,
+    # even if it lost both PostgreSQL and the secrets file.
+    for name in ("files/attachment", "backups/update-old/about.json", "backup.json"):
+        occupied = root / ("occupied-" + name.split("/")[0])
+        env["BITTERY_DATA_DIR"] = str(occupied)
+        saved_file = occupied / name
+        saved_file.parent.mkdir(parents=True)
+        saved_file.write_bytes(b"keep")
+        command("restore", move, "--move", "--yes", "--key-stdin", key=key, refused=True)
+        assert saved_file.read_bytes() == b"keep" and not (occupied / "restore").exists()
+        assert move.read_bytes() == original
     env["BITTERY_DATA_DIR"] = str(root / "new")
     command("restore", backup, "--yes", "--move", "--key-stdin", key=key, refused=True)
     command("restore", move, "--yes", "--key-stdin", key=key, refused=True)
@@ -402,11 +414,20 @@ def exercise():
     (staged / "claim").write_text(json.dumps([str(move), hashlib.sha256(move.read_bytes()).hexdigest()]))
     start(root / "new")
     assert receipt.exists() and not move.exists()
+    assert sql("SELECT id FROM sync_history") == history
     new = command("address")
     assert new.split("#")[1] == address.split("#")[1]
     native_pin(new.split("#")[0] + "#" + address.split("#")[1], True)
     assert sql("SELECT encrypted_data FROM item") == "last-write"
     assert not status(new, token)["enabled"]
+    # Sync can recreate a consumed filename beside its receipt.
+    move.write_bytes(original)
+    another = root / "second-destination"
+    env["BITTERY_DATA_DIR"] = str(another)
+    command("restore", move, "--move", "--yes", "--key-stdin", key=key, refused=True)
+    assert not (another / "restore").exists()
+    assert receipt.read_bytes() == move.read_bytes() == original
+    move.unlink()
     stop()
     # A source interrupted between completing its copy and writing the retirement
     # marker must see the destination's receipt, never issue a second live move.
@@ -428,6 +449,7 @@ def exercise():
     # Restart after staging and marking the start of the transaction, before it committed.
     (lost / "restore" / "has-begun").touch()
     start(lost)
+    assert sql("SELECT id FROM sync_history") != history
     assert sql("SELECT encrypted_data FROM item") == "synthetic-data"
     assert (lost / "files" / "test").read_bytes() == b"synthetic attachment" * 10000
     assert (lost / "tls-key.der").read_bytes() != tls
@@ -479,7 +501,9 @@ def exercise():
     contents = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in private.iterdir()}
     (private / "about.json").write_text(json.dumps({"purpose": "Update", "release": "0.6.0",
         "database": 0, "has_files": True, "contents": contents}))
+    before_rollback = sql("SELECT id FROM sync_history")
     command("restore", private, "--yes")
+    assert sql("SELECT id FROM sync_history") != before_rollback
     assert (lost / "secrets.env").read_bytes() == current and current != secrets
     assert command("address") == replacement
     assert sql("SELECT count(*) FROM verification_code") == "0"

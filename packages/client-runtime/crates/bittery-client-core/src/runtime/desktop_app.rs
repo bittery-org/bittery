@@ -79,22 +79,18 @@ impl Runtime {
         }
         accounts.iter().try_fold(0_u32, |total, id| {
             let state = self.replica.snapshot(id)?;
-            // The projections deliberately omit a rejected edit during Travel mode.
-            // Count the durable queue instead and disclose no count for hidden work.
-            let mut unresolved = 0u32;
-            for operation in state
+            // Availability must not reveal whether a hidden Vault has pending work.
+            if state.is_travelling() {
+                return None;
+            }
+            let unresolved = state
                 .operations
                 .values()
                 .filter(|op| !op.applied || op.rejected.is_some())
-            {
-                if state.is_hidden(operation) {
-                    return None;
-                }
-                unresolved = unresolved.saturating_add(1);
-            }
+                .count();
             Some(
                 total
-                    .saturating_add(unresolved)
+                    .saturating_add(u32::try_from(unresolved).ok()?)
                     .saturating_add(state.lost_changes),
             )
         })

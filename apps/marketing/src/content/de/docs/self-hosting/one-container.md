@@ -186,9 +186,15 @@ Schreibe den ganzen **Sicherungsschlüssel** auf Papier und gib ihn erneut ein. 
 
 Bittery prüft die erste Datei sofort. Solange der Server läuft, prüft er täglich, ob sich etwas geändert hat. Dann schreibt er eine verschlüsselte `.bittery`-Datei. Die letzten drei geprüften automatischen Sicherungen bleiben erhalten. Nur die letzte Umzugsdatei enthält die Servergeheimnisse und den direkten HTTPS-Schlüssel. **Jetzt sichern** oder `docker exec bittery bittery backup` erstellt eine zusätzliche Kopie, die du selbst löschst. Die letzte Sicherung und Warnungen siehst du in der Desktop-App und in der Verwaltung. Lass die versteckte Markierung im Ordner. Verbinde ein fehlendes Laufwerk wieder und versuche es erneut. Eine Datei mit der Endung `.part` ist unvollständig.
 
+Lass auf dem Serverlaufwerk Platz für den Datenbankexport, ein temporäres Archiv und dessen verschlüsselte Kopie. Beide enthalten den Export und die lokalen Dateien. Das Ziellaufwerk braucht Platz für die neue Sicherung, bevor eine ältere gelöscht werden kann.
+
+Unter Linux legt Bittery private Dateien an (`0600`). Bei einem Wechsel zwischen Desktop-App und Container überträgst du das Eigentum an der Datei und ihrem separaten Übertragungsordner auf den empfangenden Benutzer. Ohne `--user` läuft der Container mit der Benutzer-ID `10001`. Beschränke den Zugriff auf diesen Benutzer. Bei einem Umzug muss er die Datei umbenennen können. Wirf ein Wechsellaufwerk vor dem Abziehen sicher aus.
+
 Nur was den Server erreicht hat, kommt mit. Sichere externe Datenbanken, S3-Dateien, Proxy-Schlüssel und Umgebungsvariablen separat. Die privaten Update-Ordner unter `/data/backups` sind unverschlüsselt. Synchronisiere niemals das Datenvolume selbst.
 
 ### Nach Verlust oder bei Verdacht auf Missbrauch wiederherstellen
+
+**Du verwendest die Desktop-App schon?** Die Wiederherstellung erscheint, wenn es keine lokalen Konten gibt. Möchtest du eine ältere Version zurückholen und die aktuellen Daten behalten, beende Bittery und verwende ein separates Benutzerkonto des Betriebssystems oder einen anderen Computer. Lass das ursprüngliche Profil unverändert. Wenn du dem bisherigen Server vertraust, synchronisiere zuerst und kläre ausstehende Änderungen. Entferne nie ein Konto mit unsynchronisierten Änderungen. Bei Verdacht auf Missbrauch bleibt der bisherige Server offline. Verwende dann einen vertrauenswürdigen Computer.
 
 Auf einem neuen Computer wählst du in der Desktop-App **Serversicherung wiederherstellen**. Lass den geplanten Umzug ausgeschaltet, wähle die Datei und gib den Schlüssel vom Papier im Systemdialog ein. Dieselbe Datei funktioniert im Container. Passe Dateinamen und Volume an.
 
@@ -205,7 +211,7 @@ Bittery ersetzt den direkten HTTPS-Schlüssel und die Servergeheimnisse, meldet 
 
 ### Mit einem vertrauenswürdigen Server umziehen
 
-1. Synchronisiere alle Geräte. Kläre ausstehende und ungespeicherte Änderungen. Prüfe jedes Konto außerhalb des Reisemodus. Halte den Sicherungsschlüssel bereit. Wähle in der Desktop-App **Server umziehen** und gib den Schlüssel im Systemdialog ein. Bei einem Container mit eigener Datenbank, eigenen Dateien und eigenen Geheimnissen stoppst du das Original und startest dasselbe Image mit den beiden Volumes.
+1. Synchronisiere alle Geräte. Kläre ausstehende und ungespeicherte Änderungen. Schalte den Reisemodus vor dem Umzug für jedes lokale Konto aus. Halte den Sicherungsschlüssel bereit. Wähle in der Desktop-App **Server umziehen** und gib den Schlüssel im Systemdialog ein. Bei einem Container mit eigener Datenbank, eigenen Dateien und eigenen Geheimnissen stoppst du das Original und startest dasselbe Image mit den beiden Volumes.
 
    ```bash
    docker stop bittery
@@ -220,7 +226,7 @@ Bittery ersetzt den direkten HTTPS-Schlüssel und die Servergeheimnisse, meldet 
      ghcr.io/bittery-org/bittery:latest restore /backup/FILE.bittery --move
    ```
 
-3. Starte mit `-v new-server:/data`. Der direkte HTTPS-Schlüssel, der geheime Teil der Adresse und die Sitzungen bleiben erhalten. Der alte Server verweigert den Neustart. Seine lokalen Konten bleiben gesperrt, auch in der Browsererweiterung. Behalte die gespeicherten Daten, bis du die neue Adresse geprüft hast. Die Datei erhält die Endung `.used`. Dupliziere sie nicht. Eine Offline-Datei kann nicht verhindern, dass jemand eine Kopie anderswo startet. Lösche sie sicher, sobald du den neuen Server geprüft hast.
+3. Starte mit `-v new-server:/data`. Der direkte HTTPS-Schlüssel, der geheime Teil der Adresse, die Sitzungen und der Synchronisierungsverlauf bleiben erhalten. Der alte Server verweigert den Neustart. Seine lokalen Konten bleiben gesperrt, auch in der Browsererweiterung. Behalte die gespeicherten Daten, bis du die neue Adresse geprüft hast. Die Datei erhält die Endung `.used`. Falls ein synchronisierter Ordner die ursprüngliche Datei wiederherstellt, behalte die `.used`-Datei und schließe den Umzug auf dem ersten Zielcomputer ab. Dupliziere die Datei nicht. Eine Offline-Datei kann nicht verhindern, dass jemand eine Kopie anderswo startet. Prüfe den neuen Server und lösche zuerst alle wiederhergestellten Kopien sicher, dann die `.used`-Datei.
 4. Gib die neue Adresse aus dem vertrauenswürdigen Terminal vertraulich weiter. Ein gespeicherter Schlüssel verrät dem Handy die neue Adresse nicht. Prüfe Adresse und Kopplungscode auf jedem Gerät anhand des Terminals, auch wenn ein Gerät beim Umzug ausgeschaltet war. Brich ab, wenn der Schlüssel unerwartet abweicht. Ein Proxy behält seinen eigenen Schlüssel. Richte die Sicherungen auf dem neuen Computer wieder ein.
 
 ## Aktualisieren

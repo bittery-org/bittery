@@ -186,9 +186,15 @@ Write the entire **backup key** on paper and enter it again. Keep it offline, se
 
 Bittery verifies the first file right away. While the Server runs, it checks daily and writes a new encrypted `.bittery` file after changes. It keeps the last three verified automatic copies. Only a final move includes the Server secrets and direct HTTPS key. **Back up now** or `docker exec bittery bittery backup` saves an extra copy that you remove yourself. Check the last backup and any warning in Desktop or Administration. Keep the hidden marker in the folder. Reconnect a missing drive and retry. A `.part` file is unfinished.
 
+Leave room on the Server disk for the database dump, a temporary archive and its encrypted copy. Each copy includes the dump and local files. The destination needs room for the new backup before an older one can be removed.
+
+On Linux, Bittery creates private files (`0600`). For a transfer between Desktop and a container, give the receiving user ownership of the file and its dedicated transfer folder. The container runs as UID `10001` unless you set `--user`. Keep access private. A move needs permission to rename the file. Eject a removable drive safely before unplugging it.
+
 Only changes that reached the Server are included. Back up external databases, S3 files, proxy keys and environment settings separately. The private update folders under `/data/backups` are unencrypted. Never sync the data volume itself.
 
 ### Restore after loss or suspected compromise
+
+**Already using Desktop?** Restore appears when there are no local Accounts. To recover an older version without replacing your current data, quit Bittery and restore in a separate operating system user account or on another computer. Keep the original profile intact. If you trust the original Server, sync and resolve pending changes first. Never remove an Account with unsynced work. After a suspected compromise, keep the original offline and use a trusted computer.
 
 On a new computer, choose **Restore a Server backup** in Desktop. Leave planned move off, choose the file and enter the paper key in the system dialog. The same file works in one container. Replace the filename and volume name as needed.
 
@@ -205,7 +211,7 @@ Bittery replaces the direct HTTPS key and Server secrets, signs out every device
 
 ### Move a trusted Server
 
-1. Sync every device and resolve pending and unsaved changes. Check every Account outside Travel mode. Have the paper key ready. Choose **Move Server** in Desktop and enter the key in the system dialog. For one container with its own database, storage and secrets, stop the original and run the same image with its data and backup mounts.
+1. Sync every device and resolve pending and unsaved changes. Turn off Travel mode for every local Account before moving. Have the paper key ready. Choose **Move Server** in Desktop and enter the key in the system dialog. For one container with its own database, storage and secrets, stop the original and run the same image with its data and backup mounts.
 
    ```bash
    docker stop bittery
@@ -220,7 +226,7 @@ Bittery replaces the direct HTTPS key and Server secrets, signs out every device
      ghcr.io/bittery-org/bittery:latest restore /backup/FILE.bittery --move
    ```
 
-3. Start with `-v new-server:/data`. The final file keeps the direct HTTPS key, door secret and Sessions. The original Server refuses to restart. Its local Accounts stay locked, including in the browser Extension. Keep the saved data while you verify the new address. The move file is marked `.used`. Don’t duplicate it. No offline file can prevent an owner from running a copy elsewhere. Remove it securely after checking the new Server.
+3. Start with `-v new-server:/data`. The final file keeps the direct HTTPS key, door secret, Sessions and Sync history. The original Server refuses to restart. Its local Accounts stay locked, including in the browser Extension. Keep the saved data while you verify the new address. The move file is marked `.used`. If a synced folder brings the original file back, keep the receipt and finish the move on the first destination. Don’t duplicate it. No offline file can prevent an owner from running a copy elsewhere. After checking the new Server, remove any recreated copies securely before removing the receipt.
 4. Share the new address from the trusted terminal privately. A saved key cannot tell a phone that the address changed. On each device, including any that missed the move, check the address and pairing code against that terminal. If the key unexpectedly differs, stop. A proxy keeps its own key. Set up backups again on the new computer.
 
 ## Update

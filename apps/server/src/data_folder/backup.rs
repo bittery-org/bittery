@@ -334,9 +334,18 @@ impl io::Write for HashWriter<'_> {
     }
 }
 
-pub(super) fn pack(parts: &Path, to: &Path) -> io::Result<()> {
-    let mut tar = tar::Builder::new(super::private_file(to)?);
+pub(super) fn pack(parts: &Path, to: &Path, available: u64) -> io::Result<()> {
     let about = read_about(parts)?;
+    // The tar and its encrypted copy overlap on the database disk. Reject
+    // known shortages before writing either one. Other writers can still race us.
+    let mut room = (available / 2).saturating_sub(1024); // two end blocks
+    for name in about.contents.keys().map(String::as_str).chain([ABOUT]) {
+        let bytes = fs::metadata(parts.join(name))?.len().next_multiple_of(512);
+        room = room
+            .checked_sub(512 + bytes)
+            .ok_or(io::ErrorKind::StorageFull)?;
+    }
+    let mut tar = tar::Builder::new(super::private_file(to)?);
     for name in about.contents.keys() {
         tar.append_path_with_name(parts.join(name), name)?;
     }
@@ -472,9 +481,9 @@ fn stage(
         sync_folder(folder.path())?;
         if purpose == Purpose::Move {
             let used = backup.with_extension(format!("{id}.used"));
-            if let Err(error) = fs::rename(backup, &used) {
+            if let Err(error) = drive::claim(backup, &used) {
                 put_away(folder)?;
-                return Err(error.into());
+                return Err(error);
             }
             finish_claim(folder, &id)?;
         }
@@ -499,12 +508,12 @@ fn finish_claim(folder: &DataFolder, id: &str) -> Result<(), Failure> {
         if !from.try_exists()? || schedule::checksum(&from)? != expected {
             return Err("Reconnect the drive with the original move file before starting.".into());
         }
-        fs::rename(from, &used)?;
+        drive::claim(&from, &used)?;
     }
     if schedule::checksum(&used)? != expected {
         return Err("The move file changed during the transfer.".into());
     }
-    sync_folder(used.parent().ok_or("Missing move folder")?)?;
+    drive::sync_directory(used.parent().ok_or("Missing move folder")?)?;
     // Completion is positive evidence. A missing receipt is never success.
     write_whole(
         &claim,
@@ -717,9 +726,8 @@ async fn restored_last(folder: &DataFolder) -> Result<Option<String>, Failure> {
     Ok(id)
 }
 
-/// Everything in one transaction. Without a session each device asks for the master password once, also one that was
-/// signed out after the backup. The new history helps devices that were away for long to see that the Server went back
-/// in time.
+/// Only recovery and rollback go back in time. A final move continues the same
+/// Sync history and keeps existing Sessions. All of this is one transaction.
 async fn restore_database(
     folder: &DataFolder,
     parts: &Path,
@@ -729,7 +737,8 @@ async fn restore_database(
     let end_access = match purpose {
         Purpose::Move => "SELECT 1",
         Purpose::Update | Purpose::Recovery => {
-            "DELETE FROM public.session;
+            "UPDATE public.sync_history SET id = DEFAULT;
+            DELETE FROM public.session;
             DELETE FROM public.login_attempt;
             DELETE FROM public.verification_code;
             DELETE FROM public.team_invitation WHERE status = 'pending';
@@ -748,7 +757,6 @@ async fn restore_database(
         .args(["--command", "CREATE SCHEMA public"])
         .arg("--file")
         .arg(parts.join(DATABASE))
-        .args(["--command", "UPDATE public.sync_history SET id = DEFAULT"])
         .args(["--command", end_access])
         .arg("--command")
         .arg(format!("COMMENT ON SCHEMA public IS '{id}'"))

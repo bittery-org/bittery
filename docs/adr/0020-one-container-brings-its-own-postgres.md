@@ -78,8 +78,10 @@ A planned move is different. After Sync the old Server stops. Holding both folde
 makes a final snapshot with the direct HTTPS key, saves its verified digest and retires the source
 before releasing the file. A retired Desktop keeps its local Accounts and blocks access to them
 until an explicitly verified address change or deliberate recovery. No address is trusted by a move.
-Core supplies the move readiness on Desktop. If work is hidden, the move stays blocked
-and the host receives no count. The move receipt identifies the exact authenticated input.
+Core blocks moving while any local Account is in Travel mode, without revealing whether hidden
+changes exist. A move requires an empty destination and preserves Sync history. Recovery and
+rollback start a new history. The move receipt identifies the authenticated file. A matching
+receipt blocks another import if a synced folder brings the file back.
 An interrupted or failed portable restore stays staged and prevents service until it succeeds.
 If an ordinary recovery cannot finish, keep that installation offline and restore an older good
 file into a separate empty volume or Desktop profile. Never discard a staged move.

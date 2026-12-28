@@ -13181,7 +13181,7 @@
           "type": "boolean"
         },
         "pendingLocalChanges": {
-          "description": "Device-wide readiness for a local Server move. Only an explicit zero permits moving.\nOmit the count if an Account cannot be checked or Travel mode hides pending work.",
+          "description": "Device-wide readiness for a local Server move. Only an explicit zero permits moving.\nOmit the count if an Account cannot be checked or Travel mode is on.",
           "type": [
             "integer",
             "null"

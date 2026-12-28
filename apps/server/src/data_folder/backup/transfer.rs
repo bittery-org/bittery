@@ -42,7 +42,7 @@ pub(in crate::data_folder) async fn manual(folder: &DataFolder) -> Result<PathBu
     if !folder.is_in_use() {
         return Err("Start the Server first.".into());
     }
-    let alone = folder.work_alone()?;
+    let alone = folder.work_alone_async().await?;
     let result = schedule::make(folder, Kind::Manual, &alone, None).await;
     schedule::note_result(folder, &result);
     result?.ok_or_else(|| "No backup made.".into())
@@ -75,7 +75,7 @@ pub(in crate::data_folder) async fn move_stopped(
     replacement: Option<&Path>,
 ) -> Result<PathBuf, Failure> {
     let _taken = folder.take()?;
-    let alone = folder.work_alone()?;
+    let alone = folder.work_alone_async().await?;
     if folder.path().join("moved").try_exists()? {
         return Err("This Server has already moved.".into());
     }
@@ -126,21 +126,13 @@ pub async fn desktop_restore(
     let folder = DataFolder::desktop(path, bin);
     let taken = folder.take()?;
     {
-        let _alone = folder.work_alone()?;
+        let _alone = folder.work_alone_async().await?;
         folder.make_ready()?;
         // Choosing On this computer starts PostgreSQL even if the person then goes
         // Back. Inspect the database under both locks. Never infer emptiness from
         // the absence of a signed-in Account in the Desktop profile.
         if moving {
-            if is_retired(folder.path())
-                || folder.restore().try_exists()?
-                || folder.path().join(KEY).try_exists()?
-                || folder.files().read_dir()?.next().is_some()
-                || folder.backups().read_dir()?.next().is_some()
-                || folder.path().join("backup.json").try_exists()?
-            {
-                return Err("The destination already holds a Server.".into());
-            }
+            require_empty_destination(&folder)?;
             if folder.postgres().try_exists()? {
                 let pg = OwnPostgres::start(&folder).await?;
                 let empty = no_accounts(&folder).await;
@@ -171,6 +163,21 @@ async fn no_accounts(folder: &DataFolder) -> Result<bool, Failure> {
     Ok(empty)
 }
 
+fn require_empty_destination(folder: &DataFolder) -> Result<(), Failure> {
+    if is_retired(folder.path())
+        || folder.restore().try_exists()?
+        || folder.path().join(KEY).try_exists()?
+        || folder.files().read_dir()?.next().is_some()
+        || folder.backups().read_dir()?.next().is_some()
+        || folder.path().join("backup.json").try_exists()?
+        || (!folder.is_desktop()
+            && (folder.secrets().try_exists()? || folder.postgres().try_exists()?))
+    {
+        return Err("Move only into a new, empty Server folder.".into());
+    }
+    Ok(())
+}
+
 pub(in crate::data_folder) fn prepare_file(
     folder: &DataFolder,
     file: &Path,
@@ -182,14 +189,7 @@ pub(in crate::data_folder) fn prepare_file(
         return Err("Choose a finished .bittery backup.".into());
     }
     let purpose = if moving {
-        if folder.restore().try_exists()?
-            || (!folder.is_desktop()
-                && (folder.secrets().try_exists()? || folder.postgres().try_exists()?))
-            || folder.path().join(KEY).try_exists()?
-            || is_retired(folder.path())
-        {
-            return Err("Move only into a new, empty Server folder.".into());
-        }
+        require_empty_destination(folder)?;
         Purpose::Move
     } else {
         Purpose::Recovery

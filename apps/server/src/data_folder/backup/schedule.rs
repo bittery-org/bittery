@@ -195,9 +195,10 @@ impl Plan {
         }
 
         let tar = parts.join("whole.tar");
-        pack(parts, &tar)?;
+        pack(parts, &tar, fs4::available_space(parts)?)?;
         let ready = parts.join("encrypted");
         self.protection.encrypt(&tar, &ready)?;
+        fs::remove_file(tar)?;
         if let Some(key) = key {
             verify_with_key(&ready, key)?;
         }
@@ -352,7 +353,7 @@ pub(super) async fn configure(
     directory: &Path,
     key: &str,
 ) -> Result<PathBuf, Failure> {
-    let alone = folder.work_alone()?;
+    let alone = folder.work_alone_async().await?;
     let destination = directory.canonicalize()?;
     if !destination.is_dir() || destination.starts_with(folder.path().canonicalize()?) {
         return Err("Choose an existing folder outside the Server data folder.".into());
@@ -519,6 +520,35 @@ pub(super) fn reset(folder: &DataFolder) -> io::Result<()> {
 mod tests {
     use super::*;
     use crate::data_folder::{backup, tests::TestFolder};
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "current_thread")]
+    async fn scheduled_and_manual_saves_share_one_worker() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = TestFolder::ready();
+        let drive = TestFolder::ready();
+        let _running = root.take().unwrap();
+        let dump = root.path().join("pg_dump");
+        fs::write(&dump, "#!/bin/sh\nprintf 'SELECT 1;' > \"$4\"\n").unwrap();
+        fs::set_permissions(&dump, fs::Permissions::from_mode(0o700)).unwrap();
+        let folder = DataFolder::desktop(root.path().into(), root.path().into());
+        let control = backup::BackupControl(folder.clone());
+        let key = backup::new_backup_key();
+        control.configure(drive.path(), &key).await.unwrap();
+        fs::write(root.files().join("attachment"), "new").unwrap();
+        let mut plan = Plan::load(&root).unwrap().unwrap();
+        plan.checked = None;
+        plan.save(&root).unwrap();
+
+        // Start the scheduled dump first. Waiting for its lock must let the dump finish.
+        let (automatic, manual) = tokio::join!(biased; scheduled(folder), control.save());
+        automatic.unwrap();
+        verify_with_key(&manual.unwrap(), &key).unwrap();
+        let plan = Plan::load(&root).unwrap().unwrap();
+        assert_eq!(plan.scheduled.len(), 2);
+        assert!(plan.manual.is_some());
+    }
 
     #[test]
     fn a_storage_change_needs_a_compatible_backup_even_if_no_files_exist() {

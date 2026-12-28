@@ -213,7 +213,7 @@ async fn restore(folder: &DataFolder, file: &Path, options: &[&str]) -> Result<(
         None
     } else {
         let taken = folder.take()?;
-        let _alone = folder.work_alone()?;
+        let _alone = folder.work_alone_async().await?;
         folder.make_ready()?;
         Some(taken)
     };
