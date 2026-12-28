@@ -16,8 +16,6 @@ One container has everything: the server, the web app, the database, and your fi
 
 ### Connect Desktop and phones directly
 
-The one-container installer ships with the next release after 0.6.0. Version 0.6.0 still installs Docker Compose.
-
 On a **new Linux server**, run this in a trusted terminal. You need Bash, curl, iproute2 and local Docker. Keep port 3000 private and reserve the server’s address on your router. Your phone must be able to reach it over Wi-Fi. A cloud server’s private address may only work inside the provider’s network. For a public domain, use [Docker Compose with `--domain`](/docs/self-hosting/docker-compose).
 
 ```bash

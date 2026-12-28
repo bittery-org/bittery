@@ -1,37 +1,54 @@
-# Rotation plans coordinate Vault key rotation
+# Revoke access first, then rotate each vault key
 
-Amended 2026-12-23: losing access and replacing the key are two steps. Core seals and shares only under a key that is confirmed. Amended 2026-12-25: a person's own Vault does not trust the first key. Amended 2026-12-26: a Member's wrapped key is bound to its Vault, User and version.
+A departure must succeed even if someone edited an item, a file is unreadable or the departing
+device is offline. Requiring that device to rotate every shared vault in the departure transaction
+made any one of those vaults a blocker.
 
-**Losing access is immediate.** Leaving a Team, being removed from a Team or Vault, and deleting an Account are each one Server transaction. It deletes the wrapped Vault keys of that User, hands Vaults over to the remaining Member with the highest role, revokes Sessions where the Team membership ends, writes audit and Sync events, one audit entry for each handover, and marks every Vault that other Members still use as due for a new key. Nothing about encryption can delay or block it.
+## Revocation
 
-**Replacing the key follows, and only an owner or admin of the Vault does it.** After a removal the client of the person who removed the Member does it right away for the Vaults they manage. Every other Vault shows its owners and admins that a new key is due. The person who lost access takes no part, so they never see the new key. Until the new key is there, the Server already refuses them everything; the new key protects against a copy of the old one.
+The [server](../../apps/server/src/domains/vaults/departure.rs) removes the departing member’s
+wrapped keys, ends their share links for affected items, records the change and marks each vault
+that others still use for rotation. If the owner leaves, the highest-ranking remaining member
+takes over. A [team departure](../../apps/server/src/domains/teams/departure.rs) also ends the
+user’s sessions. Vaults only that user could open go with them as personal vaults.
 
-There is one rotation command, "replace the key of this Vault", and it is online. It creates a short-lived, server-recorded Rotation plan, which fixes the initiating User, the expected key version, the Member set, the Item versions and the Attachment envelopes. The client fetches its input and uploads the encrypted results in bounded pages, and finalization checks everything again and applies the plan in one transaction. A User has at most one open plan for each Vault, taken from one consistent snapshot. Plans expire after 30 minutes of inactivity, never live longer than 24 hours, are single-use, and do not lock ordinary writes. A stale plan starts over; if the app closes midway, the Vault stays due. Core refuses a plan that still names the person who was just removed. Finalizing a completed plan again returns its stored result.
+This transaction ends server access. It cannot recall a copy someone already made. A new key
+protects subsequent writes. After a removal, the remover’s client attempts rotation for the
+affected vaults they manage. A failed or interrupted rotation stays due for a vault owner or admin.
 
-Rotation replaces keys, not content: it raises the Vault's key version but no Item or envelope version. Everything sealed or wrapped with a Vault key names the Vault and the key version, and the Server compares both in the transaction that writes. An Item, Import or Move under an older key gets the retained rejection `vault_key_superseded`; an online request answers `409 VAULT_KEY_SUPERSEDED` and changes nothing. Core then refreshes and repeats the online request once. A file that is already uploaded is not sent again, because only its key is wrapped for the Vault. Somebody who accepts an Invitation whose key was replaced since then joins without that Vault, and the people who manage the Vault see that.
+## One online plan per vault and initiator
 
-**Work accepted offline survives a new key.** Core keeps the Vault key that accepted work is sealed under with that work, wrapped for the Account's own public key in the format of a Member. After the refusal it refreshes, opens the content with that key and seals it again under the current one, as a new Operation. It never guesses whether the first request arrived, because only the refusal starts this. While the Account is locked, the work waits. Pending work therefore does not hold up a rotation. A new Vault that waits to be created keeps its key in the same way: every sign-in wraps it again when the master unlock key has changed, unless the Server already has that Vault.
+1. The [server](../../apps/server/src/domains/vaults/rotation.rs) snapshots the key version,
+   members, roles, keys, item versions and attachment envelopes. A new plan replaces that user’s
+   open plan for the vault. Normal writes can continue.
+2. [Core](../../packages/client-runtime/crates/bittery-client-core/src/runtime/rotation.rs)
+   reads and uploads bounded pages. It checks recipients against the membership shown when the
+   action began, including the initiator and any member just removed. It re-encrypts readable
+   items and rewraps attachment keys. File contents stay in place. Automatic rotation stops on
+   unreadable content. A manual rotation requires explicit consent to carry it over unchanged.
+3. Finalization checks the initiator’s authority, snapshot and staged outputs again. One transaction
+   changes the key version, preserves item and envelope versions and clears the rotation flag.
+   A stale snapshot requires a new plan. Repeating a completed finalization returns the same
+   result while the plan remains available.
 
-**Core seals or shares something under a Vault key only if it is the first key this Device got for that Vault, or a replacement that is confirmed.** This holds for new, edited, moved and imported Items, for files, for work that is sealed again, for Invitations, for adding a Member and for replacing the key once more. `vault_key::sealing_key` is the one place that decides it.
+## Which keys can receive new data?
 
-A replacement is confirmed in one of three ways:
+[Reading and writing use different checks](../../packages/client-runtime/crates/bittery-client-core/src/runtime/vault_key.rs).
+Core can display readable items while it waits for confirmation. New writes and grants require
+a confirmed key. A device remembers the key it created or first accepted. When the user owns
+the vault, a key wrapped for their public key needs additional confirmation even on first use.
 
-- It is wrapped under the person's own master unlock key, and its version is not lower than that of the trusted key. Nobody else can make such a wrapped key.
-- A Member's wrapped key opens only for its Vault, its User and its version ([ADR 0019](0019-vault-keys-for-people-use-x25519-and-ml-kem.md)), but it does not say who made it. So the new key has to open Items that this Device had, to the same content. At least two have to agree, and at least half of the most Items the Vault had here since the last confirmed key. One that differs is a refusal. Items that were deleted or edited say nothing, and leaving them out first does not lower the number.
-- The person confirms it after asking whoever manages the Vault. The request names the key they were shown.
+[Core checks replacements](../../packages/client-runtime/crates/bittery-client-core/src/runtime/confirmed_keys.rs)
+before replacing the local items. It can verify a non-older wrapper under the user’s master
+unlock key, recognize the same key in a new wrapper, or compare unchanged items under a newer
+key. The comparison needs at least two matches covering at least half the remembered item count.
+A mismatch fails the comparison. Otherwise the person can confirm the specific key shown.
+A locked account defers comparison until unlock.
 
-**The person's own Vault does not trust the first key.** Whoever makes a Vault wraps its key under their own master unlock key. A key that is wrapped for their public key could come from anybody, also from the Server. So in a Vault that no other person owns, such a key counts only if the person says yes to it, or if it opens the same Items as a key that they made or said yes to. It does not help that the Vault belonged to somebody else a moment ago, because only the Server says so. This is right for somebody who took a Vault over after its owner left, and for an owner whose admin replaced the key: a new device asks them once, until they replace the key themselves. Whose Vault it is and who is in it comes from the Server. So a Vault that it shows as owned by somebody else still starts with the first key, and the person sees that owner.
+Pending edits can survive rotation. A retained `vault_key_superseded` rejection lets Core
+re-seal the work under the confirmed replacement as a new operation when the original key is
+available. A lost response alone never justifies sending a different operation.
 
-A Vault that was created here starts with the key that was made here, not with what the Server lists. That includes the first Vault of a signup, and a recovery starts with every key that it opened. Which key is trusted stays on the Device when a Vault disappears, as its version, a SHA-256 of the wrapped key and the number of Items. So a Vault that comes back is compared with what it was. A Vault that was hidden by Travel mode comes back without a question unless its key changed. Somebody who was removed and added again gets a newly wrapped key and confirms it once.
-
-While a replacement is not confirmed, the Vault can be read. New work is refused with `VAULT_KEY_UNCONFIRMED`, and accepted work waits and goes on after the confirmation. An honest replacement has to be confirmed by hand where there is too little to compare: a Vault with fewer than two Items, or one of which more than half was edited or deleted while the Device was away.
-
-The Items for the comparison are those the Device had before the refresh, so the refresh compares them in the same step that replaces them. An Item under a newer key changes nothing here before that. While the Account is locked nothing can be compared, and a Vault with another key keeps its old key and Items until the next unlock.
-
-An Item that does not open with the keys on the Device means that these keys are outdated. Core refreshes, and it never treats the Account as broken for that.
-
-The client never carries content over that it cannot open without saying so. After a removal such a Vault stays due. An owner or admin who replaces the key by hand is told how many entries do not open and decides whether to leave them behind, because another Member may still be able to open them.
-
-Attachments use per-Attachment keys wrapped by the Vault key. Rotation rewraps those keys instead of downloading and rewriting the stored files.
-
-Before this amendment the departing Member's own client rotated every shared Vault, and all plans were finalized together with the departure in one transaction. That let any stale Vault block a departure and needed six kinds of retained Operations.
+See [server tests](../../apps/server/src/domains/vaults/http/rotation_tests.rs),
+[confirmation tests](../../packages/client-runtime/crates/bittery-client-core/src/runtime/confirmed_keys_tests.rs)
+and [recipient keys](0017-the-server-is-trusted-for-the-keys-of-other-people.md).

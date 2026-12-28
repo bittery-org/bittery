@@ -16,7 +16,9 @@ To use the browser extension, connect it to Desktop on the same computer and app
 
 ## Find and share the address
 
-Send an invitation from **Team**. It includes the full address. If you need it later for another device, you can find it in any of these places.
+If Desktop runs your server, open **Settings → Access for other devices** there. [Choose your private network](/docs/self-hosting/desktop) and use the link or QR code shown there. The local address on your Emergency Kit only works on the first computer.
+
+On a separate server, an invitation from **Team** includes the whole address. You can also find it in these places.
 
 - On your **Emergency Kit**.
 - Under **Settings → Access → Devices → Another device**, where you can also scan a code with your phone.

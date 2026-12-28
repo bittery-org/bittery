@@ -16,7 +16,9 @@ Verbinde die Browser-Erweiterung mit der Desktop-App auf demselben Computer und 
 
 ## Adresse finden und weitergeben
 
-Verschicke eine Einladung über **Team**. Sie enthält die ganze Adresse. Wenn du sie später für ein anderes Gerät brauchst, findest du sie hier wieder.
+Läuft der Server in der Desktop-App, öffne dort **Einstellungen → Zugriff für andere Geräte**. [Wähle dein privates Netzwerk](/de/docs/self-hosting/desktop) und verwende den Link oder QR-Code, der dort erscheint. Die lokale Adresse auf deinem Notfall-Kit funktioniert nur auf dem ersten Computer.
+
+Bei einem separaten Server enthält jede Einladung aus **Team** die ganze Adresse. Du findest sie auch an diesen Stellen.
 
 - Auf deinem **Notfall-Kit**.
 - Unter **Einstellungen → Zugang → Geräte → Noch ein Gerät**, auch als Code zum Scannen mit dem Telefon.

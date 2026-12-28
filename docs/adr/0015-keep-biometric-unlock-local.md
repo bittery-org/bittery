@@ -1,26 +1,30 @@
 # Keep biometric unlock local
 
-Biometric unlock remains available as the one local exception to password Quick Unlock's fresh
-online SRP ceremony. The operating-system prompt may release the existing Device-bound wrapped
-master unlock key, but it does not create or refresh a Server Session; Server work without a usable
-Session requires password Quick Unlock or Full Sign-in. Bittery will not persist a new Auth key or
-SRP-password equivalent for biometric login because the Auth key and master unlock key are separate,
-the former cannot be reconstructed from the latter, and adding a durable login secret would change
-the crypto and storage specification this evolutionary pivot keeps fixed.
+Biometrics can release a wrapped master unlock key for an installed account. They cannot
+create or renew a server session. Supporting biometric sign-in would require retaining a
+credential that can authenticate to the server. Bittery keeps that capability separate
+from the ability to open local data.
 
-## Amended: the master password opens an Account without a connection
+## Biometric unlock
 
-Quick unlock still asks the Server first. Only if nobody answers does Core derive the keys from the
-master password, the stored Secret Key and the pinned KDF profile, and try them on the encrypted
-private key that is stored with the last Session. If that opens, the Account opens in the same way as
-with biometrics: with the last known Travel policy and without a new Session. An export asks for the
-master password and checks it in the same way, whether there is a connection or not.
+[Core](../../packages/client-runtime/crates/bittery-client-core/src/runtime/biometric.rs)
+requires local unlock material, an unexpired stored session, a current password re-entry
+interval and a usable travel policy. The platform prompts the user and can also protect
+the device key with its key store. Core checks that the account and its unlock material
+still match after the prompt. Expiry or a required password re-entry sends the user back
+to password unlock.
 
-- **A refusal is final.** Whatever the Server says about the person, their password or too many
-  tries is never answered with the local way.
-- **Nothing new is stored.** Somebody with a copy of the Device could already try passwords on this
-  private key, and still needs the Secret Key that lies beside it.
-- **The old password** still opens the old state on a Device that stays offline after the master
-  password was changed elsewhere. That is the price of opening without a connection.
-- **Five wrong tries** bring a pause of 30 seconds. It slows down somebody at the keyboard and is no
-  protection against a copy of the Device.
+## Password unlock without a connection
+
+The main app normally tries [online sign-in](../../packages/client-runtime/crates/bittery-client-core/src/runtime/local_access.rs)
+first. If the server does not respond in time or a paired server presents a different key,
+Core can [verify the password locally](../../packages/client-runtime/crates/bittery-client-core/src/runtime/password_here.rs)
+against the stored encrypted private key. This requires the saved Secret Key, KDF profile
+and a known travel policy. An explicit rejection by the server is final.
+
+Local access opens the existing copy without a fresh session. A password changed elsewhere
+may still open that copy while the device is offline. A server key warning stays visible and
+the saved pin does not change. See [pairing](0018-the-address-opens-the-server.md).
+
+The separate [iOS AutoFill runtime](../../packages/client-runtime/crates/bittery-client-core/src/runtime/answering.rs)
+checks the password locally even when online. It leaves session management to the app.

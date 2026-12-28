@@ -1,29 +1,29 @@
 ---
 title: Host Bittery yourself
-description: See what you need to run Bittery in one container, with Docker Compose, or on Railway.
+description: Compare a single container, Docker Compose and running Bittery on your own computer.
 order: 1
 ---
 
-Create the first account on your server, then invite your team. Everyone can share vaults, send share links, and save attachments. Bittery is open source. You get all the features without a license file or subscription.
+You choose where your vaults live and which devices connect to your server. Bittery is open source and includes every feature without a subscription.
 
 ## Where will you run Bittery?
 
-- **On your laptop.** [Use Desktop as your server](/docs/self-hosting/desktop) and pair other devices over your home Wi-Fi.
-- **At home, on a NAS or a small server.** [Set up with one container](/docs/self-hosting/one-container) starts everything with one command and keeps it in one volume.
-- **On a Linux server with a domain.** [Set up with Docker Compose](/docs/self-hosting/docker-compose) takes you from a single install command to your first account.
-- **With a hosting provider.** The [Railway template](/docs/self-hosting/railway) is in preparation. If you find a one-click listing on a service such as PikaPods, check who maintains it, which image and version it runs, and how to export your data. For one container, you need persistent local storage at `/data`, HTTPS and a private way to run `bittery address`. You choose and pay the provider yourself. Bittery doesn’t provision hosting or manage DNS.
-- **In your own containers.** Run the images in Kubernetes, Nomad, or another system you manage. See [Server settings](/docs/self-hosting/configuration) for the environment variables.
+- **On a home server or NAS.** [One container](/docs/self-hosting/one-container) keeps your devices in sync while your laptop sleeps. It stores everything in one volume.
+- **On your own domain.** [Docker Compose](/docs/self-hosting/docker-compose) sets up the web app and HTTPS on a Linux server. You can send invitation links to your team.
+- **On your computer.** Choose **On this computer** in Desktop to start a [private server](/docs/self-hosting/desktop) with its own database. You can do this offline without Docker. Connect other devices over Wi-Fi when you’re ready. Quitting the app stops the server.
 
-## What you need
+Already have a server? Choose **I have an address** in Desktop and paste the whole link, including the secret part after the `#`.
+
+## What you need for a separate server
 
 - At least 1 vCPU and 1 GB of RAM. We recommend 2 vCPUs and 2 GB.
 - For Desktop and phones on a private network, a reachable IP address is enough. For a public website, point a domain at your server.
 - PostgreSQL 15 or later, either bundled or external. The one container brings its own.
 - Docker for the one container. Only the multi-container setup needs Docker Compose v2.
 
-## What runs on your server
+For custom deployments, see [Server settings](/docs/self-hosting/configuration). The [Railway template](/docs/self-hosting/railway) is in preparation.
 
-One container can provide HTTPS directly to Desktop and phones. For Web you can put your own reverse proxy in front. With Docker Compose, each part has its own container.
+## What Docker Compose starts
 
 | Service | What it does |
 |---|---|
@@ -40,9 +40,7 @@ Docker Compose can run two more services on the same machine. Choose the profile
 
 ## Your first account
 
-1. **Open the full server address.** Include the secret part after the `#`. Without it, outsiders can’t reach the sign-in page. They can still open share links if you allow it.
-2. **[Create your account](/docs/getting-started/create-account).** The first account gets the **Owner** role, which includes all Admin permissions.
-3. **Open Team.** Everyone else needs an invitation link. It includes the full server address. See [Who gets in?](/docs/self-hosting/address) to check access.
+[Create your account](/docs/getting-started/create-account) and save your Emergency Kit. The first account gets the **Owner** role. If you use the web app, open the [whole server address](/docs/self-hosting/address). Invite other people from **Team**.
 
 ## What to protect
 
