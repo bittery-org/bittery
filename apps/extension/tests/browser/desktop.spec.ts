@@ -43,22 +43,24 @@ const shortcut = () =>
 		};
 		onCommand.dispatch("fill-in", tab);
 	});
-const popups = () =>
-	helper.evaluate(() => chrome.extension.getViews({ type: "popup" }).length);
 const open = async () => {
 	// The page can see a fill before Chrome has closed the old popup.
-	await expect.poll(popups).toBe(0);
-	await expect(async () => {
-		// An attempt can fail and still have opened it.
-		if ((await popups()) > 0) return;
-		try {
-			await helper.evaluate(() => chrome.action.openPopup());
-		} catch (error) {
-			// After a popup has closed, Chrome can be left without an active window.
-			await page.bringToFront();
-			throw error;
-		}
-	}).toPass({ timeout: 10_000 });
+	await expect
+		.poll(() =>
+			helper.evaluate(
+				() => chrome.extension.getViews({ type: "popup" }).length,
+			),
+		)
+		.toBe(0);
+	await helper.evaluate(() => chrome.action.openPopup());
+};
+/** A popup that is closed from outside leaves Chrome without an active window, and then none opens. */
+const close = async () => {
+	await helper.evaluate(() =>
+		chrome.extension.getViews({ type: "popup" })[0]?.close(),
+	);
+	await expect.poll(text).toBe("");
+	await page.bringToFront();
 };
 const text = () =>
 	helper.evaluate(
@@ -420,9 +422,7 @@ test("another origin in the same tab cannot receive a matching fill", async () =
 		expect(await text()).not.toContain("Fill in");
 		expect(await text()).not.toContain("never-shown");
 		await expect(page.locator("[name=password]")).toHaveValue("");
-		await helper.evaluate(() =>
-			chrome.extension.getViews({ type: "popup" })[0]?.close(),
-		);
+		await close();
 	} finally {
 		other.close();
 	}
@@ -649,10 +649,7 @@ test("locks apply both ways and quitting Desktop clears the popup", async () => 
 	expect(await text()).toContain("Get the desktop app");
 	expect(await text()).toContain("HTTPS without a certificate warning");
 	expect(await text()).not.toContain("Private bank");
-	await helper.evaluate(() =>
-		chrome.extension.getViews({ type: "popup" })[0]?.close(),
-	);
-	await expect.poll(text).toBe("");
+	await close();
 	// A disconnected shortcut can show how to connect, never queue a fill.
 	await shortcut();
 	await expect.poll(text).toContain("Open the desktop app");
