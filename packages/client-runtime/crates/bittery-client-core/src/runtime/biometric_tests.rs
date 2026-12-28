@@ -165,6 +165,43 @@ async fn a_password_that_was_entered_in_the_future_does_not_count() {
     assert_eq!(sensor.prompts.load(Ordering::SeqCst), 0);
 }
 
+/// The Device has seen a later time already. Only the master password says that the clock is right now.
+#[tokio::test]
+async fn a_clock_that_was_set_back_does_not_put_the_password_off() {
+    for restarts in [false, true] {
+        let (mut device, sensor) = device().await;
+        let period = RuntimeRequest::SetMasterPasswordReentryPeriod {
+            period_ms: 7 * DAY as i64,
+        };
+        device.request(period).await.unwrap();
+        device.server.state().session_ms = 30 * DAY;
+        device.enter_password(PASSWORD).await.unwrap();
+        device.lock().await;
+        device.advance(6 * DAY).await;
+        assert_eq!(failure(device.request(unlock()).await), None);
+        device.lock().await;
+        device.advance(2 * DAY).await;
+        let due = Some(BiometricFailure::PasswordRequired);
+        assert_eq!(failure(device.request(unlock()).await), due);
+
+        device.set_clock_back(5 * DAY);
+        if restarts {
+            device = device.crash_and_restart().await;
+            device.runtime.install_biometric_port(sensor.clone());
+        }
+        assert_eq!(failure(device.request(unlock()).await), due, "{restarts}");
+
+        // Somebody has corrected the clock, and it stays like that.
+        device.enter_password(PASSWORD).await.unwrap();
+        device.lock().await;
+        assert_eq!(failure(device.request(unlock()).await), None);
+        // Every clock is a little wrong.
+        device.lock().await;
+        device.set_clock_back(60_000);
+        assert_eq!(failure(device.request(unlock()).await), None);
+    }
+}
+
 #[tokio::test]
 async fn whoever_takes_too_long_at_the_prompt_enters_the_password() {
     let (device, sensor) = device().await;

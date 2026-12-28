@@ -4,6 +4,16 @@ use crate::{protocol::TotpSetup, TotpAlgorithm, TotpDigits};
 use percent_encoding::percent_decode_str;
 use url::Url;
 
+/// Whether a custom field holds the key of one-time codes. An import keeps a second one there, and one for codes
+/// that Bittery cannot make. `share-preview.tsx` has the same rule.
+pub(super) fn is_key(value: &str) -> bool {
+    let scheme = value.trim_start().split_once("://");
+    scheme.is_some_and(|(scheme, _)| {
+        let mut known = ["otpauth", "otpauth-migration", "steam"].iter();
+        known.any(|known| scheme.eq_ignore_ascii_case(known))
+    })
+}
+
 /// `None` for whatever sets up no codes that Bittery can make.
 pub(super) fn read(link: &str) -> Option<TotpSetup> {
     let link = Url::parse(link.trim()).ok()?;

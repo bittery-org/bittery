@@ -1,6 +1,6 @@
 //! A server can ask who somebody is before it shows a page. It gets only a Login for exactly this host and
 //! port. Where somebody wants to be signed in by itself is remembered on this Device only and sealed.
-use super::logins::{is_here, values_of};
+use super::logins::values_of;
 use super::vault_key::VaultKeyMaterial;
 use super::*;
 use crate::{
@@ -40,7 +40,9 @@ impl Runtime {
         let page = websites::page(address);
         let mut logins = Vec::new();
         let looked = self.each_login(|login| {
-            let Some(page) = &page else { return };
+            let Some(page) = page.as_ref().filter(|_| login.may_be_offered) else {
+                return;
+            };
             let mut addresses = login.addresses();
             if let Some(address) = addresses.find(|address| is_same_server(address, page)) {
                 logins.push((login.used, login.for_page(page, address, true)));
@@ -108,9 +110,7 @@ impl Runtime {
         let page = websites::page(address).ok_or_else(no_server)?;
         let values = {
             let shown = session.shown();
-            let mut items = shown.items.iter().filter(|item| is_here(item));
-            let item = items.find(|item| item.item_id == item_id);
-            let item = item.ok_or_else(no_server)?;
+            let item = shown.chosen(&item_id)?.ok_or_else(no_server)?;
             let crate::PublicItemDraft::Login(login) = &item.data else {
                 return Err(no_server());
             };

@@ -71,11 +71,14 @@ impl Runtime {
             let account = access.accounts.get(account_id);
             account.is_some_and(|account| account.state() != AccountAccessState::SignedOut)
         };
+        // The other tab may have been interrupted before it deleted what opens the Account.
+        let is_marked = self.require_snapshot(account_id)?.is_signed_out;
         Ok(could_open
-            && self
-                .restored_access_state(account_id, &held.incarnation)
-                .await?
-                == AccountAccessState::SignedOut)
+            && (is_marked
+                || self
+                    .restored_access_state(account_id, &held.incarnation)
+                    .await?
+                    == AccountAccessState::SignedOut))
     }
 
     /// Under the catalog lock, so that a Sign-in or a removal of this tab is never half done here.

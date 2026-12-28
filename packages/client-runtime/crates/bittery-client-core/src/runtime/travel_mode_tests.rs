@@ -70,27 +70,28 @@ async fn only_what_stays_is_left_and_nothing_says_what_is_missing() {
     assert!(!serde_json::to_string(&seen).unwrap().contains("vault"));
 }
 
-/// Its key is still compared when a Vault comes back, and its Items are counted from the beginning.
+/// Its key is still compared when a Vault comes back. How many Items it had stays unknown, so the ones that are
+/// back do not pass for all.
 #[tokio::test]
-async fn a_known_key_waits_without_a_number_until_its_vault_is_back() {
+async fn a_known_key_stays_without_a_number_after_a_journey() {
     let device = device().await;
     let known = |vault_id| {
         let state = device.runtime.replica.snapshot(&account()).unwrap();
         state.known_keys.get(vault_id).unwrap().clone()
     };
     let before = known(WORK);
-    assert_eq!(before.item_count, 1);
+    assert_eq!(before.item_count, Some(1));
 
     travel(&device, &[HOME]).await;
     let on_the_way = known(WORK);
-    assert_eq!(on_the_way.item_count, 0);
+    assert_eq!(on_the_way.item_count, None);
     assert_eq!(on_the_way.key_id, before.key_id);
-    assert_eq!(known(HOME).item_count, 1);
+    assert_eq!(known(HOME).item_count, Some(1));
 
     device.server.add_item(WORK, "forum", &login("Forum"));
     device.server.hide_vaults(&[]);
     device.settle().await;
-    assert_eq!(known(WORK).item_count, 2);
+    assert_eq!(known(WORK).item_count, None);
     assert_eq!(known(WORK).key_id, before.key_id);
 }
 

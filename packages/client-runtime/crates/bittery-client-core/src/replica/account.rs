@@ -21,6 +21,9 @@ pub(crate) struct AccountState {
     pub revision: u64,
     /// Raised by every Lock, so a tab that missed one can no longer write.
     pub lock_epoch: u64,
+    /// The person signed out, or had to. What opens the Account goes after this is stored, and a start finishes
+    /// that if it was interrupted. The next sign-in takes it back.
+    pub is_signed_out: bool,
     /// Which private key the last unlock got. Another one means new credentials, and whoever still
     /// works with the old ones has to lock.
     pub opened_with: Option<String>,
@@ -159,6 +162,17 @@ pub(crate) struct AuthorityVaultRecord {
     pub members: Vec<VaultMember>,
     /// Who lost access to it, for those who manage it. Everybody else gets nobody.
     pub former_members: Vec<FormerMemberRecord>,
+    /// Another key that the Server names, until the person says yes to it or it proves itself. The Vault keeps
+    /// the key and the Items that it had, because whoever made up a key can make up Items for it too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offered_key: Option<OfferedKey>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct OfferedKey {
+    pub key_version: i32,
+    pub encrypted_vault_key: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -210,6 +224,35 @@ impl AuthorityVaultRecord {
             && members.any(|it| it.user_id != user_id && it.role == AuthorityVaultRole::Owner);
         !belongs_to_another && !is_owner_vault_key(&self.encrypted_vault_key)
     }
+
+    /// The wrapped key that the Server has for it, and its version.
+    fn key_at_the_server(&self) -> (&str, i32) {
+        match &self.offered_key {
+            Some(offered) => (&offered.encrypted_vault_key, offered.key_version),
+            None => (&self.encrypted_vault_key, self.key_version),
+        }
+    }
+
+    /// The Vault with the key that the person is asked about.
+    pub(crate) fn as_offered(&self) -> Self {
+        let (encrypted_vault_key, key_version) = self.key_at_the_server();
+        Self {
+            encrypted_vault_key: encrypted_vault_key.to_owned(),
+            key_version,
+            offered_key: None,
+            ..self.clone()
+        }
+    }
+
+    /// What the Server says about the Vault, under the key that it has here.
+    pub(crate) fn with_the_key_of(self, here: &Self, offered_key: Option<OfferedKey>) -> Self {
+        Self {
+            encrypted_vault_key: here.encrypted_vault_key.clone(),
+            key_version: here.key_version,
+            offered_key,
+            ..self
+        }
+    }
 }
 
 fn key_id(encrypted_vault_key: &str) -> String {
@@ -236,9 +279,10 @@ pub(crate) struct KnownKey {
     /// the same Items as such a key.
     #[serde(default)]
     pub is_vouched_for: bool,
-    /// The most Items the Vault had here since this key is trusted, or since it came back from Travel
-    /// mode. Items that went away still count when a replacement is compared.
-    pub item_count: usize,
+    /// The most Items the Vault had here since this key is trusted. Items that went away still count when a
+    /// replacement is compared. `None` once Travel mode has hidden the Vault: the number is deleted then, and
+    /// counting again would let a few Items speak for all.
+    pub item_count: Option<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -293,6 +337,23 @@ impl AuthorityItemRecord {
     pub(crate) fn is_older_than(&self, version: i32, encryption_version: i32) -> bool {
         self.version < version || self.encryption_version < encryption_version
     }
+
+    /// This Item with what the Server says about it now, apart from the content. That is sealed under a key that
+    /// nobody has confirmed.
+    pub(crate) fn with_the_marks_of(&self, now: &Self) -> Self {
+        let mut item = self.clone();
+        item.favorite = now.favorite;
+        item.deleted_at.clone_from(&now.deleted_at);
+        let is_there = |id: &String| now.attachments.iter().any(|file| file.id == *id);
+        item.attachments.retain(|file| is_there(&file.id));
+        // The next change names the version that it builds on. It must not build on one that nobody saw here.
+        if now.encryption_version == self.encryption_version && now.version > self.version {
+            item.version = now.version;
+            item.updated_at.clone_from(&now.updated_at);
+            item.last_modified_by.clone_from(&now.last_modified_by);
+        }
+        item
+    }
 }
 
 /// What this person noted about a Vault and its Items on this Device, sealed under the master unlock
@@ -312,6 +373,7 @@ impl AccountState {
             incarnation,
             revision: 0,
             lock_epoch: 0,
+            is_signed_out: false,
             opened_with: None,
             cursor: SyncCursor::Cold,
             needs_refresh: true,
@@ -397,11 +459,18 @@ impl AccountState {
         let Some(change) = self.waiting_change_of(item_id) else {
             return Some((self.item(item_id)?.clone(), None));
         };
+        let item = self.item_after(change)?;
+        Some((item, change.sealed_under.clone()))
+    }
+
+    /// The Item as this change leaves it. `None` when it is gone then.
+    fn item_after(&self, change: &OperationRecord) -> Option<AuthorityItemRecord> {
+        let item_id = change.target.item_id()?;
         let overlay = change.overlay.as_ref()?;
         if overlay.permanently_deleted {
             return None;
         }
-        let item = AuthorityItemRecord {
+        Some(AuthorityItemRecord {
             id: item_id.to_owned(),
             vault_id: change.vault_id().to_owned(),
             category: overlay.category.clone(),
@@ -418,8 +487,7 @@ impl AccountState {
             in_vault_since: overlay.created_at.clone(),
             deleted_at: overlay.deleted_at.clone(),
             attachments: overlay.attachments.clone(),
-        };
-        Some((item, change.sealed_under.clone()))
+        })
     }
 
     /// The Server will never take this change. Whatever the person did to the same Item afterwards
@@ -554,6 +622,7 @@ impl AccountState {
         let Some(operation) = self.operations.remove(operation_id) else {
             return;
         };
+        self.keep_own_content(&operation);
         self.applied.push(AppliedOperation {
             given_id: operation.given_id().to_owned(),
             kind: operation.kind,
@@ -561,6 +630,19 @@ impl AccountState {
         });
         let surplus = self.applied.len().saturating_sub(KEPT_ANSWERS);
         self.applied.drain(..surplus);
+    }
+
+    /// The Server has this content under a key that nobody has confirmed. The person wrote it, and here it is
+    /// under the key that the Vault still has.
+    fn keep_own_content(&mut self, operation: &OperationRecord) {
+        let key_version = operation.sealed_under.as_ref().map(|key| key.key_version);
+        let vault = self.vaults.get(operation.vault_id());
+        let waits = vault.is_some_and(|vault| {
+            vault.offered_key.is_some() && key_version == Some(vault.key_version)
+        });
+        if let Some(item) = self.item_after(operation).filter(|_| waits) {
+            self.items.insert(item.id.clone(), Arc::new(item));
+        }
     }
 
     pub(crate) fn is_travelling(&self) -> bool {
@@ -663,6 +745,11 @@ impl AccountState {
     /// In the person's own Vault it is not enough that a key was the first one: whose Vault it is, is only
     /// what the Server says at that moment.
     pub(crate) fn is_key_confirmed(&self, vault: &AuthorityVaultRecord) -> bool {
+        vault.offered_key.is_none() && self.is_key_trusted(vault)
+    }
+
+    /// Whether the key that the Vault has here is confirmed, whatever the Server offers since then.
+    pub(crate) fn is_key_trusted(&self, vault: &AuthorityVaultRecord) -> bool {
         self.known_keys.get(&vault.id).is_some_and(|known| {
             if known.key_id == vault.key_id() {
                 known.is_vouched_for || !vault.has_a_foreign_key(&self.user_id)
@@ -671,6 +758,16 @@ impl AccountState {
                     && vault.key_version > known.key_version
             }
         })
+    }
+
+    /// Whether Bittery may propose this Vault for something new. Its name and who is in it come from the Server,
+    /// so the key has to rest on more than that, and the person has to know everybody who gets it.
+    pub(crate) fn may_be_suggested(&self, vault: &AuthorityVaultRecord) -> bool {
+        let known = self.known_keys.get(&vault.id);
+        let mut members = vault.members.iter();
+        known.is_some_and(|known| known.is_vouched_for)
+            && self.is_key_confirmed(vault)
+            && members.all(|member| self.is_member_confirmed(&vault.id, &member.user_id))
     }
 
     /// Whether the person has said on this Device that this User belongs in the Vault.
@@ -732,21 +829,26 @@ impl AccountState {
     pub(crate) fn trust_key(&mut self, vault: &AuthorityVaultRecord) {
         let before = self.known_keys.remove(&vault.id);
         self.remember(vault);
-        if before.is_some_and(|before| before.is_vouched_for) {
-            self.vouch_for_key(&vault.id);
+        let now = self.known_keys.get_mut(&vault.id);
+        if let Some((before, now)) = before.zip(now) {
+            now.is_vouched_for |= before.is_vouched_for;
+            now.item_count = before.item_count.and(now.item_count);
         }
     }
 
-    fn vouch_for_key(&mut self, vault_id: &str) {
-        if let Some(known) = self.known_keys.get_mut(vault_id) {
-            known.is_vouched_for = true;
-        }
-    }
-
-    /// The person was asked about this key and said yes.
+    /// The person was asked about this key and said yes. What the Vault has with it counts from now on.
     pub(crate) fn confirm_key(&mut self, vault: &AuthorityVaultRecord) {
-        self.trust_key(vault);
-        self.vouch_for_key(&vault.id);
+        self.known_keys.remove(&vault.id);
+        self.remember(vault);
+        let here = self.vaults.get(&vault.id);
+        let is_to_come = here.is_some_and(|here| here.offered_key.is_some());
+        let known = self.known_keys.get_mut(&vault.id);
+        let known = known.expect("it was remembered just now");
+        known.is_vouched_for = true;
+        if is_to_come {
+            known.item_count = Some(0);
+            self.needs_refresh = true;
+        }
     }
 
     /// A key that this person made or just opened with their own master unlock key. The Server cannot
@@ -758,7 +860,7 @@ impl AccountState {
             key_id: key_id(wrapped),
             key_digest: None,
             is_vouched_for: true,
-            item_count: 0,
+            item_count: Some(0),
         });
     }
 
@@ -803,10 +905,14 @@ impl AccountState {
         }
     }
 
-    /// Whether the Vault here still has the key that this Device has replaced a moment ago.
+    /// Whether the next refresh brings a key that is trusted already: this Device has replaced it a moment ago,
+    /// or the person has just said yes to it.
     pub(crate) fn awaits_new_key(&self, vault: &AuthorityVaultRecord) -> bool {
         let known = self.known_keys.get(&vault.id);
-        self.needs_refresh && known.is_some_and(|known| known.key_version > vault.key_version)
+        self.needs_refresh
+            && known.is_some_and(|known| {
+                known.key_version > vault.key_version || known.key_id == vault.as_offered().key_id()
+            })
     }
 
     /// The Server said that the Account was deleted, and the person has signed in to it again. A recovery may
@@ -819,6 +925,7 @@ impl AccountState {
                 known.clone_from(before);
             } else if known.key_version == before.key_version {
                 known.key_digest.clone_from(&before.key_digest);
+                known.item_count = before.item_count;
             }
         }
         self.known_members.clone_from(&before.members);
@@ -849,9 +956,9 @@ impl AccountState {
             key_id: vault.key_id(),
             key_digest: None,
             is_vouched_for: is_owner_vault_key(&vault.encrypted_vault_key),
-            item_count,
+            item_count: Some(item_count),
         });
-        known.item_count = known.item_count.max(item_count);
+        known.item_count = known.item_count.map(|most| most.max(item_count));
     }
 
     /// Takes responsibility for a change. Several of one Item arrive one after the other.
@@ -899,6 +1006,16 @@ impl AccountState {
             return;
         };
         let vault = Arc::clone(vault);
+        if vault.offered_key.is_some() {
+            // Only what was in the Vault before is here until its key is confirmed.
+            let stored = self.item(&item.id);
+            let stored = stored.filter(|stored| stored.vault_id == item.vault_id);
+            match stored.map(|stored| stored.with_the_marks_of(&item)) {
+                Some(stored) => self.items.insert(item.id, Arc::new(stored)),
+                None => self.items.remove(&item.id),
+            };
+            return;
+        }
         if self.items.insert(item.id.clone(), Arc::new(item)).is_none() {
             self.remember(&vault);
         }
@@ -907,10 +1024,8 @@ impl AccountState {
     /// Whether these are the Vaults that are here, with the same keys. Then their Items fit as well.
     pub(crate) fn has_vaults(&self, vaults: &[AuthorityVaultRecord]) -> bool {
         let is_here = |vault: &AuthorityVaultRecord| {
-            self.vault(&vault.id).is_some_and(|here| {
-                here.encrypted_vault_key == vault.encrypted_vault_key
-                    && here.key_version == vault.key_version
-            })
+            self.vault(&vault.id)
+                .is_some_and(|here| here.key_at_the_server() == vault.key_at_the_server())
         };
         let mut staying = vaults.iter().filter(|vault| self.stays(&vault.id));
         staying.clone().count() == self.vaults.len() && staying.all(is_here)
@@ -918,7 +1033,14 @@ impl AccountState {
 
     pub(crate) fn replace_vaults(&mut self, mut vaults: Vec<AuthorityVaultRecord>) {
         vaults.retain(|vault| self.stays(&vault.id));
-        self.vaults = shared(vaults, &self.vaults, |vault| &vault.id);
+        let vaults = vaults.into_iter().map(|vault| {
+            let here = self.vaults.get(&vault.id);
+            match here.filter(|here| here.offered_key.is_some()) {
+                Some(here) => vault.with_the_key_of(here, here.offered_key.clone()),
+                None => vault,
+            }
+        });
+        self.vaults = shared(vaults.collect(), &self.vaults, |vault| &vault.id);
         self.forget_former_members();
     }
 
@@ -992,9 +1114,9 @@ impl AccountState {
         self.items.retain(|_, item| !goes.contains(&item.vault_id));
         let away = self.known_keys.keys().filter(|id| !self.stays(id));
         for id in away.cloned().collect::<Vec<_>>() {
-            // The key is enough to compare a Vault that comes back. Its Items are counted again then.
+            // The key is enough to compare a Vault that comes back. If it has another one then, the person is asked.
             let known = self.known_keys.get_mut(&id);
-            known.expect("it was listed just now").item_count = 0;
+            known.expect("it was listed just now").item_count = None;
         }
         let hidden = self
             .operations
@@ -1015,6 +1137,7 @@ impl AccountState {
     /// What a Sign out leaves of an Account: its name, the settings of this Device, which Vault keys it
     /// trusts, and the IDs of whom it knows in them. After the next sign-in everything is fetched again.
     pub(crate) fn forget_everything(&mut self) {
+        self.is_signed_out = true;
         self.made_passwords = None;
         self.quiet_websites = None;
         self.shown_forms = None;

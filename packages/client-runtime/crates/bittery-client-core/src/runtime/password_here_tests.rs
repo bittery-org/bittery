@@ -220,28 +220,17 @@ async fn everything_that_asks_for_the_password_shares_one_pause() {
         current_master_password: password.into(),
         kind: crate::protocol::AccountKeyKind::RecoveryKey,
     };
-    let passkey = |password: &str| RuntimeRequest::UsePasskey {
-        account_id: account(),
-        passkey: crate::protocol::PasskeyUse {
-            origin: "https://shop.example".into(),
-            rp_id: None,
-            challenge: "Y2hhbGxlbmdl".into(),
-            item_id: "bank".into(),
-            credential_id: "none".into(),
-            master_password: Some(password.into()),
-        },
-    };
     for wrong in [
-        passkey("1"),
+        export("1"),
         new_key("2"),
         export("3"),
-        passkey("4"),
+        export("4"),
         new_key("5"),
     ] {
         let refused = device.request(wrong).await.unwrap_err();
         assert_eq!(refused.code, RuntimeErrorCode::CredentialsRejected);
     }
-    for right in [passkey(PASSWORD), new_key(PASSWORD), export(PASSWORD)] {
+    for right in [new_key(PASSWORD), export(PASSWORD)] {
         let paused = device.request(right).await.unwrap_err();
         assert_eq!(paused.code, RuntimeErrorCode::RateLimited);
         assert_eq!(wait_of(&paused), Some(30));

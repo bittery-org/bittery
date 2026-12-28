@@ -23,7 +23,7 @@ pub enum HttpMethod {
     Delete,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct HttpHeader {
@@ -31,7 +31,14 @@ pub struct HttpHeader {
     pub value: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// The Session and what opens the Server travel in headers.
+impl std::fmt::Debug for HttpHeader {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}: [redacted]", self.name)
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct HttpRequest {
@@ -46,6 +53,20 @@ pub struct HttpRequest {
     pub max_response_bytes: u32,
     /// It still has to arrive when the page closes or loads again. Then nobody hears the answer.
     pub outlives_page: bool,
+}
+
+/// Neither what it sends nor what is signed into its address.
+impl std::fmt::Debug for HttpRequest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("HttpRequest")
+            .field("dispatch_id", &self.dispatch_id)
+            .field("method", &self.method)
+            .field("url", &self.url.split(['?', '#']).next())
+            .field("headers", &self.headers)
+            .field("body_bytes", &self.body.len())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Drop for HttpRequest {
@@ -208,7 +229,7 @@ fn is_absolute_url(value: &str) -> bool {
         && !remainder.is_empty()
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
@@ -226,6 +247,27 @@ pub enum HttpResponse {
     NetworkFailure,
     ResponseTooLarge,
     Cancelled,
+}
+
+/// The answer to a sign-in has the Session in its body.
+impl std::fmt::Debug for HttpResponse {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Completed {
+                status,
+                headers,
+                body,
+            } => formatter
+                .debug_struct("Completed")
+                .field("status", status)
+                .field("headers", headers)
+                .field("body_bytes", &body.len())
+                .finish(),
+            Self::NetworkFailure => formatter.write_str("NetworkFailure"),
+            Self::ResponseTooLarge => formatter.write_str("ResponseTooLarge"),
+            Self::Cancelled => formatter.write_str("Cancelled"),
+        }
+    }
 }
 
 impl HttpResponse {
@@ -868,5 +910,33 @@ mod tests {
         assert!(release
             .send(r#"{"type":"completed","status":200,"headers":[],"body":[]}"#.to_owned())
             .is_err());
+    }
+
+    #[test]
+    fn debug_output_says_nothing_of_a_session() {
+        let header = || HttpHeader {
+            name: "Authorization".into(),
+            value: "Bearer secret-token".into(),
+        };
+        let request = HttpRequest {
+            dispatch_id: "one".into(),
+            method: HttpMethod::Get,
+            url: "https://vault.test/files/a?signature=secret-token".into(),
+            tls_pin: None,
+            headers: vec![header()],
+            body: b"secret-token".to_vec(),
+            max_response_bytes: 1,
+            outlives_page: false,
+        };
+        let response = HttpResponse::Completed {
+            status: 200,
+            headers: vec![header()],
+            body: b"secret-token".to_vec(),
+        };
+        let bytes = format!("{:?}", b"secret-token");
+        for shown in [format!("{request:?}"), format!("{response:?}")] {
+            assert!(!shown.contains("secret-token") && !shown.contains(&bytes[1..9]));
+            assert!(shown.contains("Authorization"), "{shown}");
+        }
     }
 }

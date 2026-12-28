@@ -396,7 +396,7 @@ mod tests {
         shown.leak_check = Arc::new(leaks);
         let vaults = ShownVaults {
             list: vaults.to_vec(),
-            next_color: None,
+            ..ShownVaults::default()
         };
         let report = password_report(&account(), &shown, &vaults, &[], &ratings);
         let title = |it: &ReportedPassword| it.item.title.clone();

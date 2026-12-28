@@ -96,6 +96,7 @@ fn tables<'a>(members: impl Iterator<Item = (&'a str, &'a [u8])>, out: &mut Prev
             _ => table.layouts(&[PERSONAL])?,
         }
         for (i, row) in table.rows() {
+            out.spend(0)?;
             let id = format!("dashlane-{name}-{i}");
             let get = |key| row.get(key);
             let vault = out.folder(if get("category").is_empty() {

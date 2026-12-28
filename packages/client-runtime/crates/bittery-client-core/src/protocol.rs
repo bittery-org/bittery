@@ -60,9 +60,7 @@ pub use logins::{
 };
 pub use made_passwords::MadePassword;
 pub use my_invitations::{MyInvitationAction, MyTeamInvitation};
-pub use passkeys::{
-    CreatedPasskey, NewPasskey, PasskeyAssertion, PasskeyChoice, PasskeyPlace, PasskeyUse,
-};
+pub use passkeys::{CreatedPasskey, PasskeyAssertion, PasskeyChoice, PasskeyPlace};
 #[cfg(feature = "mobile")]
 pub use password_report::{
     LeakProgress, PasswordGroup, PasswordProblem, PasswordReportProjection, Protects,
@@ -812,31 +810,6 @@ pub enum RuntimeRequest {
         item_id: String,
         link: crate::SecretString,
     },
-    /// The passkeys that a website may be signed in with, in every open Account. The host takes
-    /// `origin` from the browser or the system. Without `allowed` every one of them fits.
-    FindPasskeys {
-        origin: String,
-        #[serde(default)]
-        rp_id: Option<String>,
-        allowed: Vec<String>,
-    },
-    /// Where a new passkey could go: the Logins of this website, the one of the same user first, and
-    /// then a new Login in each Vault. Nothing that this person may only read.
-    FindPasskeyPlaces {
-        origin: String,
-        #[serde(default)]
-        rp_id: Option<String>,
-        user_name: String,
-    },
-    UsePasskey {
-        account_id: AccountId,
-        passkey: PasskeyUse,
-    },
-    /// Answers once the passkey is stored here.
-    CreatePasskey {
-        account_id: AccountId,
-        passkey: NewPasskey,
-    },
     /// The Logins for another app on the phone: those whose website names it, and those that the person
     /// wants for it.
     #[cfg(feature = "mobile")]
@@ -882,7 +855,7 @@ pub enum RuntimeRequest {
         item_id: String,
         package_name: String,
     },
-    /// `FindPasskeys` for whatever asks a phone.
+    /// The passkeys that a website or an app may be signed in with, in every open Account.
     #[cfg(feature = "mobile")]
     #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
     FindPhonePasskeys {
@@ -1301,8 +1274,6 @@ impl RuntimeRequest {
             | Self::ReadTotpLink { .. }
             | Self::FindWhatToSave { .. }
             | Self::FillInNext { .. }
-            | Self::FindPasskeys { .. }
-            | Self::FindPasskeyPlaces { .. }
             | Self::QuickUnlockAccounts { .. }
             | Self::BiometricAvailability { .. }
             | Self::BiometricUnlockAccounts { .. }
@@ -1334,8 +1305,6 @@ impl RuntimeRequest {
             | Self::SetLoginAddress { account_id, .. }
             | Self::SetLoginPassword { account_id, .. }
             | Self::SetLoginCode { account_id, .. }
-            | Self::UsePasskey { account_id, .. }
-            | Self::CreatePasskey { account_id, .. }
             | Self::DuplicateItem { account_id, .. }
             | Self::SetItemFavorite { account_id, .. }
             | Self::NoteItemUsed { account_id, .. }

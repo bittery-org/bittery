@@ -346,7 +346,7 @@ impl Runtime {
         let installed = async {
             storage.store_device_catalog(&staged).await?;
             storage.store_account_metadata(metadata).await?;
-            storage.store_quick_unlock(&prepared.quick_unlock).await?;
+            self.store_password_entry(&prepared.quick_unlock).await?;
             if let Some(biometric_unlock) = &prepared.biometric_unlock {
                 self.keep_biometric_unlock(biometric_unlock).await?;
             }
@@ -419,7 +419,7 @@ impl Runtime {
         // Another tab that starts meanwhile may take an unfinished sign-in back. It does that once.
         if !self.is_listed(account_id, incarnation).await? {
             storage.store_account_metadata(metadata).await?;
-            storage.store_quick_unlock(&prepared.quick_unlock).await?;
+            self.store_password_entry(&prepared.quick_unlock).await?;
             storage.store_device_catalog(&installed).await?;
             if !self.is_listed(account_id, incarnation).await? {
                 return Err(crate::replica::unreadable_local_data());

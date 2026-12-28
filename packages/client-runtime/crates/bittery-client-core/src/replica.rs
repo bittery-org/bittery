@@ -25,7 +25,7 @@ mod work;
 pub(crate) use account::{
     AccountState, AuthorityAttachmentRecord, AuthorityItemCategory, AuthorityItemRecord,
     AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType, DeviceNotesRecord,
-    FormerMemberRecord, KnownKey, SyncCursor, TravelPolicy, VaultMember,
+    FormerMemberRecord, KnownKey, OfferedKey, SyncCursor, TravelPolicy, VaultMember,
 };
 #[cfg(any(test, feature = "binding-test-harness"))]
 pub(crate) use memory::InMemoryReplica;
@@ -171,6 +171,7 @@ impl Replica {
                     revision: stored.revision + 1,
                     incarnation: incarnation.clone(),
                     lock_epoch: 0,
+                    is_signed_out: false,
                     opened_with: None,
                     needs_refresh: true,
                     ..AccountState::clone(stored)

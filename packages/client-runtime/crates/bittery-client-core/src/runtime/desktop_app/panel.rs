@@ -112,11 +112,15 @@ impl Runtime {
             .collect();
         wanted.extend(hits.iter().map(String::as_str));
         wanted.extend(include.as_deref());
-        wanted.extend(available.iter().take(12).map(|it| it.item_id.as_str()));
+        // The rest is offered to the page. What the person searches for or opens is only shown.
+        let offered = available.iter();
+        let offered = offered.filter(|it| shown.vaults.is_confirmed(&it.vault_id));
+        let offered: Vec<_> = offered.collect();
+        wanted.extend(offered.iter().take(12).map(|it| it.item_id.as_str()));
         for kind in [ItemCategory::CreditCard, ItemCategory::Identity] {
             let limit = if category == Some(kind) { 20 } else { 3 };
             wanted.extend(
-                available
+                offered
                     .iter()
                     .filter(|it| item_list::category(&it.data) == kind)
                     .take(limit)

@@ -40,7 +40,7 @@ Bittery uses a **dual-key architecture**: your master password and a randomly ge
 | Private key | AES-GCM-AAD-V1 encrypted | No |
 | Vault encryption keys | AES-GCM-AAD-V1 encrypted, or wrapped for the public key of a person | Not from what is stored. For shared vaults see below |
 | Vault item data | AES-GCM-AAD-V1 encrypted | Not from what is stored. For shared vaults see below |
-| Shared item snapshots | AES-GCM-AAD-V1 encrypted | No |
+| Shared item snapshots | AES-GCM-AAD-V1 encrypted | Not from what is stored. For the running server see [Secure Sharing](#secure-sharing-share-links) |
 | Session tokens | SHA-256 hashed | No (only hash stored) |
 
 A stolen copy of the database opens nothing. The running server is another matter for vaults that are shared: it names the public key of the person who gets a vault. A server under somebody else's control can name a false key when a vault is given to a person for the first time, and then read that vault. Bittery does not promise that whoever runs the server can never read a shared vault. Anybody who wants to be sure compares eight words with the other person. See [Shared Vaults (Teams)](#shared-vaults-teams).
@@ -226,7 +226,7 @@ The client bounds come from `packages/crypto/kdf-policy.json`, which the crypto 
 
 ### Signing Out a Device
 
-You can sign out another of your devices, for example one that you lost. The server remembers why a session ended until it would have expired anyway, and tells the device that comes back with it. That device then deletes everything of your account: its keys, its encrypted copy, the Secret Key, and changes that it has not sent yet. It needs no password for that and also does it while it is locked. The same happens on every device of a person who is removed from a team, or who deleted their account. If the server says that the account was deleted, the device keeps one record without a name or an address: random IDs of vaults and people, and the checksums of their keys. It counts if you can still sign in, because then the server was wrong, or lied. Every other end of a session keeps the encrypted copy and asks for the master password.
+You can sign out another of your devices, for example one that you lost. The server remembers why a session ended until it would have expired anyway, and tells the device that comes back with it. That device then deletes its keys, its encrypted copy, the Secret Key, and changes that it has not sent yet. It keeps your email address, your name, the server address with its secret part, and the random IDs of vaults and people with the checksums of their keys, to check them after the next sign-in. The same is left when you sign out yourself. Removing the account from the device deletes that as well. A browser does not erase at once what it deletes, see [What the Web App Stores](#what-the-web-app-stores-on-your-device). It needs no password for that and also does it while it is locked. The same happens on every device of a person who is removed from a team, or who deleted their account. If the server says that the account was deleted, the device keeps one record without a name or an address: random IDs of vaults and people, and the checksums of their keys. It counts if you can still sign in, because then the server was wrong, or lied. Every other end of a session keeps the encrypted copy and asks for the master password.
 
 What this cannot do:
 
@@ -245,11 +245,11 @@ An app on a phone keeps an encrypted copy of your vaults, so that it works witho
 | Files | Unreadable while the phone is locked | Encrypted by the system, and unreadable until the phone is unlocked for the first time after a start |
 | Backups | Left out | Left out |
 
-An attachment that you open or save on iOS lies decrypted in a folder of the app until you are done with it, because the system takes files only from there. It is unreadable while the phone is locked and in no backup. It goes when you close it and with the next lock of Bittery, and after a crash when the app starts again. On Android it stays in memory.
+An attachment that you open or save on iOS lies decrypted in a folder of the app until you are done with it, because the system takes files only from there. It is unreadable while the phone is locked and in no backup. It goes when you close it and with the next lock of Bittery, and after a crash when the app starts again. A new Emergency Kit lies there until you have said where it goes. Bittery shows a PDF itself. Every other file is shown by Quick Look, a part of iOS, which can leave a copy of its own that Bittery cannot delete. On Android an attachment stays in memory.
 
-To fill in other apps, iOS starts a process of its own that knows nothing of an open app, so it needs your face, your finger or your master password for each answer. On Android, Bittery fills in as long as it is unlocked, and only after you touched a login. While it is locked, it asks you to unlock and does not say whether there is a login. Android learns the names and user names of the logins that fit while it shows them, and the password only of the one you touched.
+To fill in other apps, iOS starts a process of its own that knows nothing of an open app, so it needs your face, your finger or your master password for each answer. On Android, Bittery fills in as long as it is unlocked, and only after you touched a login. While it is locked, it asks you to unlock and does not say whether there is a login. Android learns the names and user names of the logins that fit while it shows them, and for which host one was saved if that is not the page itself. It learns the password only of the one you touched.
 
-If you choose suggestions above the keyboard on iOS, the system learns for which websites you have a login and with which user name, and for a passkey its ID and the ID of your account at that website. It never learns a password or a code. iOS keeps this list itself and shows it while Bittery is locked. Without suggestions it learns nothing.
+If you choose suggestions above the keyboard on iOS, the system learns for which websites you have a login and with which user name, and for a passkey its ID and the ID of your account at that website. It never learns a password or a code. When you choose such a suggestion, iOS tells Bittery only the domain and not whether the page is encrypted. So Bittery cannot warn you there. It does in its own list, which you open with the key above the keyboard. iOS keeps this list itself and shows it while Bittery is locked. Without suggestions it learns nothing.
 
 ### The Clipboard
 
@@ -265,9 +265,11 @@ A program that keeps a history of the clipboard may keep a copy. The desktop app
 
 For a journey you name the vaults that stay with you. The server then leaves every other vault out of everything it sends you, and your devices delete theirs as soon as Bittery runs there and is online, together with the passwords that Bittery made before the journey. A new sign-in does not bring them back, and neither does somebody who shares a vault with you on the way. Only your master password ends it. While it is on you cannot change your master password, your email or your Secret Key, because that has to reach every vault.
 
+**Do not take the web app on such a journey as it is.** A browser only marks what a page deletes, and erases it some time later. Until then the names of vaults and of the people in them, and after a sign-out also your Secret Key, can stay in the files of the browser profile, where somebody with special tools finds them. Use the desktop app, which overwrites what it deletes in its database, or delete the browser profile before you leave and sign in with a new one.
+
 A recovery is the exception. It needs your Recovery Key and, if the server sends email, a code from your email. It replaces every vault key that you have wrapped yourself. So the server then sends the ID and the wrapped key of every vault whose key you have wrapped yourself, also of those at home, but neither their names nor what is in them. Travel Mode stays on. Leave your Recovery Key at home if that matters.
 
-The app does not show that something is missing. Somebody who reads the files of the device with special tools can still see that Travel Mode is on, which vaults stay, and for each vault the device has had an ID and two checksums, of its key and of the encrypted key. These say nothing about what a vault is called or what is in it, but there are as many as there were vaults. The device keeps them to check the keys of the vaults that come back. Names and stored items are deleted, and so is the number of items. Changes that the server has not taken stay, encrypted.
+The app does not show that something is missing. Somebody who reads the files of the device with special tools can still see that Travel Mode is on, which vaults stay, and for each vault the device has had an ID and two checksums, of its key and of the encrypted key. These say nothing about what a vault is called or what is in it, but there are as many as there were vaults. The device keeps them to check the keys of the vaults that come back. Names and stored items are deleted, and so is the number of items. So after the journey the app asks you when somebody else has replaced the key of one of them. Changes that the server has not taken stay, encrypted.
 
 ### Login Rate Limiting
 
@@ -365,12 +367,12 @@ Every request that carries something encrypted or wrapped with a vault key names
 For a shared vault the server hands out your wrapped copy of the key. Every app of Bittery encrypts or shares something under a vault key only if it is the first key this device got for that vault, or a replacement that is confirmed. This covers new, edited, moved and imported items, files, giving access and replacing the key again. A replacement is confirmed if:
 
 - it is encrypted with your own Master Unlock Key and is newer than the key your device trusts, or is the same key, or
-- it opens items your device already had, with the same content. At least two items and at least half of all that the vault had on this device have to agree, and none may differ, or
+- it opens items your device already had, with the same content. At least two items and at least half of all that the vault had on this device have to agree, and none may differ. After a journey with [Travel Mode](#travel-mode) that number is unknown, so items prove nothing then, or
 - you confirm it yourself, after asking the person who manages the vault.
 
 **In a vault of your own, the first key does not count by itself.** You wrap the key of a vault that you make with your own Master Unlock Key, which nobody else can do. If the server names another kind of key for a vault that belongs to you, the app asks whether you know who it comes from. That is right if you took the vault over after its owner left, or if an admin of the vault replaced the key. Otherwise say no.
 
-Until then you can read the vault. New changes are refused, and changes you made before wait on your device. A vault you created starts with the key your device made, also the first one of a new account. A vault that disappears and comes back is compared with the key it had.
+Until then a vault that was on your device keeps the items it had, and you see nothing new of others in it. A vault that is new on the device is shown as the server sends it. Nothing of either is offered for a website or an app. New changes are refused, and changes you made before wait on your device. A vault you created starts with the key your device made, also the first one of a new account. A vault that disappears and comes back is compared with the key it had.
 
 This does not cover everything:
 
@@ -386,6 +388,7 @@ Without a key of its own in a shared vault (see [above](#which-vault-key-an-app-
 
 - **Show an old state.** It can send an earlier version of an item, or leave items out. A device that had the newer version keeps it, says so, and asks you which one counts, also if the server gives the old content a new number or only says that it has saved your change. A new device has nothing to compare with.
 - **Hang a file on another item of the same vault.** A file is tied to its vault, and not to its item.
+- **Bring back an earlier name of a file.** The name is tied to the file and to no version. The content of a file never changes.
 - **Exchange the names of two vaults.** The name, the icon and the color of a vault are not encrypted. Look at what is in a vault before you put something into it that others must not see.
 - **Refuse, delay or delete.** Keep a backup if the server is yours, and export your vaults from time to time if it is not.
 
@@ -404,6 +407,8 @@ Items can be shared via encrypted links:
 2. The item data is decrypted with the vault key, then re-encrypted with the share key (`AES-GCM-AAD-V1`)
 3. The app makes a random share token of 32 characters. The server gets the encrypted snapshot and the SHA-256 hash of the token
 4. The link holds the token and, behind the `#`, the share key. Browsers do not send that part to the server, so the key is only in the link
+
+The snapshot alone tells the server nothing. But the running server delivers the page that opens a link, and names the address that a new link begins with. A server under somebody else's control could change either and get the key as soon as somebody opens the link.
 
 **Access controls**:
 - **Email-restricted**: Only verified email addresses can access the link (6-digit verification code, five tries for each)
@@ -569,7 +574,9 @@ The browser profile keeps what you need to unlock again and to read your items o
 - your vaults and items as the server stores them, encrypted, with the wrapped vault keys
 - the session token, until the tab is closed
 
-It keeps neither your master password nor any copy of the Master Unlock Key, wrapped or not. Unlocking derives that key again from your password and the stored Secret Key. Somebody with a copy of the profile therefore still needs your master password. The Secret Key does not protect it in that case, so its strength matters: every guess costs six passes of Argon2id over 48 MiB of memory.
+Signing out, removing the account and Travel Mode delete what has to go. The browser only marks it as deleted, though, and it can stay in the files of the profile until the browser cleans up, also after a restart. That includes the Secret Key and the names of vaults and members. Only deleting the browser profile is sure.
+
+The web app keeps neither your master password nor any copy of the Master Unlock Key, wrapped or not. Unlocking derives that key again from your password and the stored Secret Key. Somebody with a copy of the profile therefore still needs your master password. The Secret Key does not protect it in that case, so its strength matters: every guess costs six passes of Argon2id over 48 MiB of memory.
 
 Every app also remembers, on this device only, the last 20 passwords that Bittery made and you took along, and every older one that a login still waits for, so that a password you set on a website is not lost when Bittery locks before you saved it. It shows them for 30 days. They are sealed under the Master Unlock Key, never reach the server, and go when you sign out. One that is older than 30 days is deleted when the next password is made, and stays sealed on the device until then.
 

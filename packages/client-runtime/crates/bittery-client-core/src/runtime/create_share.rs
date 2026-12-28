@@ -287,11 +287,18 @@ fn generate_share_token() -> String {
     token
 }
 
-/// Not even the name it has in an app for codes stays.
+/// Not even the name it has in an app for codes stays, and no other key that lies in a field of its own.
 fn remove_one_time_secret(content: &mut serde_json::Value) {
-    let content = content.as_object_mut().into_iter();
-    for content in content {
-        content.retain(|field, _| !field.starts_with("totp"));
+    let Some(content) = content.as_object_mut() else {
+        return;
+    };
+    content.retain(|field, _| !field.starts_with("totp"));
+    let fields = content.get_mut("customFields");
+    if let Some(fields) = fields.and_then(serde_json::Value::as_array_mut) {
+        fields.retain(|field| {
+            let value = field["value"].as_str();
+            !value.is_some_and(super::totp_link::is_key)
+        });
     }
 }
 

@@ -302,17 +302,36 @@ impl<'transport> AuthHttpClient<'transport> {
 
     /// Folder grants sign the method, path, size and expiry. A container
     /// advertises its primary origin even when a paired route just answered.
-    pub(crate) fn file_address(&self, address: String) -> String {
+    pub(crate) fn file_address(&self, address: String) -> Result<String, RuntimeError> {
+        let url = Url::parse(&address).ok();
+        let url = url.filter(|url| self.may_be_storage(url));
+        url.ok_or_else(|| {
+            RuntimeError::invariant("the Server names a storage that may not be one")
+        })?;
         let Some(path) = address.strip_prefix(&self.normalized_server_url()) else {
-            return address;
+            return Ok(address);
         };
         if self.tls_pin().is_none() || !path.starts_with("/files/") {
-            return address;
+            return Ok(address);
         }
         let Some(route) = self.routes.candidates(&self.base_url).into_iter().next() else {
-            return address;
+            return Ok(address);
         };
-        format!("{}{path}", route.origin().ascii_serialization())
+        Ok(format!("{}{path}", route.origin().ascii_serialization()))
+    }
+
+    /// The Server says where the files are, and this Device goes there. So that cannot be nearer to the Device than
+    /// the Server is, such as a router at home, and it has encryption if the Server has it.
+    fn may_be_storage(&self, storage: &Url) -> bool {
+        let is_the_server = storage.origin() == self.base_url.origin()
+            || self
+                .routes
+                .contains(&storage.origin().ascii_serialization());
+        let is_plain = storage.scheme() == "http" && self.base_url.scheme() != "https";
+        let has_no_name = storage.username().is_empty() && storage.password().is_none();
+        has_no_name
+            && (storage.scheme() == "https" || is_plain)
+            && (is_the_server || distance(storage) >= distance(&self.base_url))
     }
 
     /// The one container serves files itself. A separate S3 origin uses its own certificate.
@@ -1877,6 +1896,47 @@ fn has_explicit_scheme(value: &str) -> bool {
             b'0'..=b'9' | b'+' | b'-' | b'.' => index > 0,
             _ => false,
         })
+}
+
+/// How far away a host is, as far as its name says it.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Distance {
+    ThisDevice,
+    ThisNetwork,
+    Elsewhere,
+}
+
+fn distance(url: &Url) -> Distance {
+    use std::net::IpAddr::{V4, V6};
+    let address = match url.host() {
+        Some(Host::Ipv4(address)) => V4(address),
+        Some(Host::Ipv6(address)) => address.to_canonical(),
+        Some(Host::Domain(name)) => {
+            let name = name.trim_end_matches('.');
+            return if name == "localhost" || name.ends_with(".localhost") {
+                Distance::ThisDevice
+            } else if !name.contains('.') || crate::websites::is_at_home(name) {
+                Distance::ThisNetwork
+            } else {
+                Distance::Elsewhere
+            };
+        }
+        None => return Distance::ThisDevice,
+    };
+    let is_in_this_network = match address {
+        V4(address) => {
+            let is_shared = matches!(address.octets(), [100, 64..=127, ..]);
+            address.is_private() || address.is_link_local() || is_shared
+        }
+        V6(address) => address.is_unique_local() || address.is_unicast_link_local(),
+    };
+    if address.is_loopback() || address.is_unspecified() {
+        Distance::ThisDevice
+    } else if is_in_this_network {
+        Distance::ThisNetwork
+    } else {
+        Distance::Elsewhere
+    }
 }
 
 fn is_loopback_host(host: &Host<&str>) -> bool {

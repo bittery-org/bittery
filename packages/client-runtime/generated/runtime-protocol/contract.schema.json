@@ -5472,70 +5472,6 @@
         "role"
       ]
     },
-    "NewPasskey": {
-      "description": "What a website or an app wants a new passkey for. Bytes are base64url without padding, as WebAuthn\nspells them.",
-      "type": "object",
-      "properties": {
-        "challenge": {
-          "type": "string"
-        },
-        "excluded": {
-          "description": "The passkeys that the website knows already. With one of them here nothing is created.",
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "masterPassword": {
-          "description": "From somebody who just typed it. Only then the website hears that the person was verified.",
-          "type": [
-            "string",
-            "null"
-          ],
-          "default": null
-        },
-        "origin": {
-          "description": "Where it was asked for. The host takes it from the browser or the system, never from the page.",
-          "type": "string"
-        },
-        "place": {
-          "$ref": "#/$defs/PasskeyPlace"
-        },
-        "rpId": {
-          "description": "Absent when the website means its own host.",
-          "type": [
-            "string",
-            "null"
-          ],
-          "default": null
-        },
-        "rpName": {
-          "type": "string"
-        },
-        "userDisplayName": {
-          "type": "string"
-        },
-        "userId": {
-          "type": "string"
-        },
-        "userName": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "origin",
-        "rpId",
-        "rpName",
-        "userId",
-        "userName",
-        "userDisplayName",
-        "challenge",
-        "excluded",
-        "place",
-        "masterPassword"
-      ]
-    },
     "NewPassword": {
       "type": "object",
       "properties": {
@@ -6189,44 +6125,6 @@
         "vaultName"
       ]
     },
-    "PasskeyPlace": {
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "itemId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "login"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "itemId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "newLogin"
-            },
-            "vaultId": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "vaultId"
-          ]
-        }
-      ]
-    },
     "PasskeyStatus": {
       "type": "string",
       "enum": [
@@ -6241,49 +6139,6 @@
         "unknown-credential",
         "signing-error",
         "other"
-      ]
-    },
-    "PasskeyUse": {
-      "description": "Signing in with a passkey that the person chose.",
-      "type": "object",
-      "properties": {
-        "challenge": {
-          "type": "string"
-        },
-        "credentialId": {
-          "type": "string"
-        },
-        "itemId": {
-          "type": "string"
-        },
-        "masterPassword": {
-          "description": "See `NewPasskey::master_password`.",
-          "type": [
-            "string",
-            "null"
-          ],
-          "default": null
-        },
-        "origin": {
-          "description": "See `NewPasskey::origin`.",
-          "type": "string"
-        },
-        "rpId": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "default": null
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "origin",
-        "rpId",
-        "challenge",
-        "itemId",
-        "credentialId",
-        "masterPassword"
       ]
     },
     "PasswordHistoryEntry": {
@@ -9756,112 +9611,6 @@
             "accountId",
             "itemId",
             "link"
-          ]
-        },
-        {
-          "description": "The passkeys that a website may be signed in with, in every open Account. The host takes\n`origin` from the browser or the system. Without `allowed` every one of them fits.",
-          "type": "object",
-          "properties": {
-            "allowed": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "origin": {
-              "type": "string"
-            },
-            "rpId": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "default": null
-            },
-            "type": {
-              "type": "string",
-              "const": "findPasskeys"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "origin",
-            "rpId",
-            "allowed"
-          ]
-        },
-        {
-          "description": "Where a new passkey could go: the Logins of this website, the one of the same user first, and\nthen a new Login in each Vault. Nothing that this person may only read.",
-          "type": "object",
-          "properties": {
-            "origin": {
-              "type": "string"
-            },
-            "rpId": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "default": null
-            },
-            "type": {
-              "type": "string",
-              "const": "findPasskeyPlaces"
-            },
-            "userName": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "origin",
-            "rpId",
-            "userName"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "passkey": {
-              "$ref": "#/$defs/PasskeyUse"
-            },
-            "type": {
-              "type": "string",
-              "const": "usePasskey"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId",
-            "passkey"
-          ]
-        },
-        {
-          "description": "Answers once the passkey is stored here.",
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "passkey": {
-              "$ref": "#/$defs/NewPasskey"
-            },
-            "type": {
-              "type": "string",
-              "const": "createPasskey"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId",
-            "passkey"
           ]
         },
         {

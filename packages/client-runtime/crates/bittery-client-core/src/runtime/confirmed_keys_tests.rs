@@ -708,3 +708,192 @@ async fn a_change_that_waits_for_a_key_can_be_saved_elsewhere_or_let_go() {
         assert!(device.unconfirmed_key("shared").is_some());
     }
 }
+
+/// How many Items there were is not kept on a journey, so a few of them prove nothing afterwards.
+#[tokio::test]
+async fn a_key_that_somebody_replaces_after_a_journey_is_asked_about() {
+    for own in [false, true] {
+        let holds = match own {
+            true => Holds::AsOwner,
+            false => Holds::AsMember,
+        };
+        let server = server(holds);
+        for index in 0..8 {
+            server.add_item(WORK, &format!("old-{index}"), &login("Old"));
+        }
+        let device = TestRuntime::start(&server).await;
+        server.hide_vaults(&[WORK]);
+        device.settle().await;
+        assert_eq!(device.vault_ids(), [HOME]);
+
+        server.hide_vaults(&[]);
+        server.change(|state| state.items.retain(|item| !item.id.starts_with("old-")));
+        device.wait_a_while().await;
+        assert_eq!(device.vault_ids(), [HOME, WORK]);
+        assert!(is_confirmed(&device, WORK).await);
+        device.deliver().await;
+
+        server.replace_key(WORK, NEW_KEY);
+        device.settle().await;
+        assert_eq!(is_confirmed(&device, WORK).await, own);
+        if !own {
+            confirm_shown(&device, WORK).await;
+            assert!(is_confirmed(&device, WORK).await);
+        }
+    }
+}
+
+const SHOP: &str = "https://shop.example";
+
+fn at_the_shop(title: &str, password: &str) -> crate::ItemDraft {
+    let mut draft = login(title);
+    if let crate::ItemDraft::Login(login) = &mut draft {
+        login.url = Some(SHOP.into());
+        login.password = Some(password.into());
+    }
+    draft
+}
+
+async fn offered(device: &TestRuntime) -> Vec<String> {
+    let address = SHOP.into();
+    let found = device.request(RuntimeRequest::FindLogins { address }).await;
+    let Ok(RuntimeResponse::LoginsFound { logins }) = found else {
+        panic!("expected logins, got {found:?}")
+    };
+    logins.logins.into_iter().map(|it| it.item_id).collect()
+}
+
+async fn fill(device: &TestRuntime, item_id: &str) -> Result<String, RuntimeErrorCode> {
+    let request = RuntimeRequest::FillIn {
+        account_id: account(),
+        item_id: item_id.into(),
+        address: SHOP.into(),
+        wanted: vec![crate::protocol::PageValue::Password],
+        is_foreign: true,
+        place: None,
+    };
+    match device.request(request).await {
+        Ok(RuntimeResponse::FilledIn { values, .. }) => Ok(values[0].text.clone()),
+        Err(error) => Err(error.code),
+        other => panic!("expected values, got {other:?}"),
+    }
+}
+
+/// Whoever makes up a key can make up Items for it.
+#[tokio::test]
+async fn a_vault_keeps_its_items_until_its_new_key_is_confirmed() {
+    let server = TestServer::new();
+    server.add_vault(HOME, Holds::AsOwner);
+    server.add_item(HOME, "shop", &at_the_shop("Shop", "mine"));
+    server.add_item(HOME, "mail", &login("Mail"));
+    server.add_vault(WORK, Holds::AsOwner);
+    server.add_item(WORK, "wiki", &login("Wiki"));
+    let device = TestRuntime::start(&server).await;
+    server.change(|state| {
+        state.reseal_items(HOME, &OTHER_KEY, |_| at_the_shop("Made up", "forged"));
+        name_a_foreign_key(state, HOME);
+    });
+    server.add_item(HOME, "new", &at_the_shop("Made up", "forged"));
+    let titles = |device: &TestRuntime| {
+        let titles = device.titles().into_iter();
+        titles.map(|(title, _)| title).collect::<Vec<_>>()
+    };
+    device.settle().await;
+    assert_eq!(titles(&device), ["Mail", "Shop", "Wiki"]);
+    takes_nothing(&device, HOME).await;
+
+    // A change in the Vault, a restart and one more key do not bring them either.
+    server.edit_item("mail", &at_the_shop("Made up", "forged"));
+    device.settle().await;
+    let device = device.crash_and_restart().await;
+    device.unlock().await;
+    device.wait_a_while().await;
+    server.change(|state| {
+        state.reseal_items(HOME, &NEW_KEY, |_| at_the_shop("Made up", "forged"));
+        name_key(state, HOME, NEW_KEY, 2);
+    });
+    device.wait_a_while().await;
+    assert_eq!(titles(&device), ["Mail", "Shop", "Wiki"]);
+    assert!(device.unreadable().is_empty());
+    assert!(offered(&device).await.is_empty());
+    assert_eq!(
+        fill(&device, "shop").await,
+        Err(RuntimeErrorCode::VaultKeyUnconfirmed)
+    );
+
+    confirm_shown(&device, HOME).await;
+    assert_eq!(titles(&device), ["Made up", "Made up", "Made up", "Wiki"]);
+    assert_eq!(offered(&device).await.len(), 3);
+}
+
+#[tokio::test]
+async fn nothing_of_a_new_vault_goes_into_a_page_until_its_key_is_confirmed() {
+    let device = member().await;
+    device.server.add_vault("vault-new", Holds::AsMember);
+    device
+        .server
+        .change(|state| name_a_foreign_key(state, "vault-new"));
+    let mut shop = at_the_shop("Shop", "forged");
+    if let crate::ItemDraft::Login(login) = &mut shop {
+        login.passkeys = vec![serde_json::from_value(serde_json::json!({
+            "credentialId": "AQ", "rpId": "shop.example", "rpName": "Shop",
+            "userHandle": "AQ", "userName": "user", "userDisplayName": "User",
+            "privateKey": "", "publicKey": "", "algorithm": -7, "signCount": 0,
+            "transports": [], "createdAt": "2026-01-01T00:00:00Z",
+        }))
+        .unwrap()];
+    }
+    device.server.add_item("vault-new", "shop", &shop);
+    device.settle().await;
+    let passkeys = async || {
+        let answer = device.runtime.find_passkeys(SHOP, None, &[]).outcome;
+        let Ok(RuntimeResponse::PasskeyChoices { choices }) = answer else {
+            panic!("expected passkeys")
+        };
+        choices.len()
+    };
+
+    assert!(device.item("shop").is_some());
+    assert!(offered(&device).await.is_empty());
+    assert_eq!(passkeys().await, 0);
+    assert_eq!(
+        fill(&device, "shop").await,
+        Err(RuntimeErrorCode::VaultKeyUnconfirmed)
+    );
+
+    confirm_shown(&device, "vault-new").await;
+    assert_eq!(offered(&device).await, ["shop"]);
+    assert_eq!(passkeys().await, 1);
+    assert_eq!(fill(&device, "shop").await, Ok("forged".into()));
+}
+
+/// The person goes on with what they had, and nothing of their own work goes away while they are asked.
+#[tokio::test]
+async fn work_that_the_server_took_stays_in_view_while_a_key_is_not_confirmed() {
+    let device = member().await;
+    device.server.state().lose_replies = 1;
+    device.accept(device.edit("bank", "Bank, mine")).await;
+    device.settle().await;
+    assert_eq!(device.server.state().effects.len(), 1);
+    replace_key_after_a_cleanup(&device.server);
+    device.wait_a_while().await;
+    assert!(device.unconfirmed_key(HOME).is_some());
+    let shown = |item_id: &str| device.item(item_id).map(|item| title(&item.data));
+    assert_eq!(shown("bank").as_deref(), Some("Bank, mine"));
+    assert!(!device.has_pending_work() && device.unsaved().is_empty());
+
+    device.accept(favorite("bank")).await;
+    device.deliver().await;
+    assert!(device.item("bank").unwrap().favorite);
+    device.accept(trash("bank")).await;
+    device.deliver().await;
+    assert!(device.item("bank").unwrap().deleted_at.is_some());
+    assert!(!device.has_pending_work() && device.unsaved().is_empty());
+    assert_eq!(shown("bank").as_deref(), Some("Bank, mine"));
+
+    confirm_shown(&device, HOME).await;
+    let bank = device.item("bank").unwrap();
+    assert!(bank.favorite && bank.deleted_at.is_some());
+    assert_eq!(title(&bank.data), "Bank, mine");
+    assert!(device.unsaved().is_empty());
+}

@@ -1,5 +1,5 @@
 //! What the system of a phone gets for its suggestions.
-use super::passkeys_tests::{at_the_shop, wanted};
+use super::passkeys_tests::{at_the_shop, create_passkey, wanted};
 use super::test_runtime::*;
 use super::test_server::*;
 use super::*;
@@ -88,13 +88,7 @@ async fn it_is_a_website_and_a_user_name_and_nothing_else() {
 #[tokio::test]
 async fn a_passkey_comes_with_what_the_system_compares() {
     let device = device().await;
-    let new = RuntimeRequest::CreatePasskey {
-        account_id: account(),
-        passkey: wanted(at_the_shop()),
-    };
-    let RuntimeResponse::PasskeyCreated { created } = device.request(new).await.unwrap() else {
-        panic!("expected a passkey")
-    };
+    let created = create_passkey(&device, wanted(at_the_shop())).await;
     let passkey = LoginSuggestion::Passkey {
         item_id: "shop".into(),
         rp_id: "shop.example".into(),

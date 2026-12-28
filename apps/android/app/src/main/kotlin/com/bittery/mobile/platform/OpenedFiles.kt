@@ -81,7 +81,7 @@ class OpenedFiles(private val context: Context, private val core: CoreClient, pr
 			return outcome.value.code
 		}
 		forget()
-		val opened = OpenedFile(attachment.name, attachment.contentType.ifEmpty { ANY_TYPE }, memory)
+		val opened = OpenedFile(attachment.name, typeOf(attachment.name), memory)
 		file = opened
 		untilLock =
 			scope.launch {

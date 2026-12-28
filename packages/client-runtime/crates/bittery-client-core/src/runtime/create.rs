@@ -356,6 +356,7 @@ impl Runtime {
             if let Some(origin) = automatic_for {
                 let vault = writable_vault(state, &vault_id)?;
                 let personal = vault.vault_type == crate::replica::AuthorityVaultType::Personal
+                    && state.may_be_suggested(vault)
                     && vault
                         .members
                         .iter()

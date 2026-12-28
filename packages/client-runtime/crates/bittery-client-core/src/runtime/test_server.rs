@@ -174,6 +174,10 @@ pub(super) const SESSION_MS: u64 = 24 * 3_600_000;
 
 pub(super) struct ServerState {
     pub(super) credentials: Credentials,
+    /// The email address in the answer to a sign-in.
+    pub(super) names_email: String,
+    /// Where the files are, in every address for one.
+    pub(super) storage: String,
     /// What this User is called, and when they showed that they have their Emergency Kit.
     pub(super) name: String,
     pub(super) kit_checked_at: Option<&'static str>,
@@ -615,7 +619,7 @@ impl ServerState {
                 "expiresAt": super::create::rfc3339(ends_at_ms).unwrap(),
                 "serverProof": proof, "sessionId": format!("session-of-{token}"), "token": token,
                 "user": {
-                    "id": USER, "email": EMAIL, "name": self.name,
+                    "id": USER, "email": self.names_email, "name": self.name,
                     "publicKey": own_key_pair().public_key,
                     "encryptedPrivateKey": self.credentials.encrypted_private_key,
                     "secretKeyHint": &SECRET_KEY[..9]
@@ -1093,7 +1097,7 @@ impl ServerState {
                         "attachmentId": id, "itemId": file.item_id, "vaultId": file.vault_id,
                         "blobVaultId": file.blob_vault_id, "storageKey": file.storage_key,
                         "envelopeVersion": file.envelope_version, "uploadedBy": file.uploaded_by,
-                        "downloadUrl": format!("https://objects.example.test/{id}?signature={}", self.received.len()),
+                        "downloadUrl": format!("{}/{id}?signature={}", self.storage, self.received.len()),
                         "encryptedName": file.encrypted_name, "encryptionIv": file.encryption_iv,
                         "encryptedContentType": file.encrypted_content_type,
                         "encryptedContentTypeIv": file.encrypted_content_type_iv,
@@ -1138,7 +1142,7 @@ impl ServerState {
                 let id = format!("uploaded-{}", self.received.len());
                 json!({
                     "attachmentId": id, "key": format!("attachments/{id}"),
-                    "uploadUrl": format!("https://objects.example.test/{id}")
+                    "uploadUrl": format!("{}/{id}", self.storage)
                 })
             }
             "register" => {
@@ -1537,6 +1541,8 @@ impl TestServer {
                 credentials: Credentials::first().clone(),
                 name: "User One".into(),
                 kit_checked_at: None,
+                names_email: EMAIL.into(),
+                storage: "https://objects.example.test".into(),
                 login_attempts: BTreeMap::new(),
                 kdf_iterations: None,
                 signed_out: Vec::new(),

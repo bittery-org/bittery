@@ -310,7 +310,7 @@ impl Runtime {
             RuntimeError::invariant("Attachment blob encryptor could not be created")
         })?;
         let failed = |error: TransferFailed| error.explain("Attachment binary upload failed");
-        let address = flow.http.file_address(grant.upload_url.clone());
+        let address = flow.http.file_address(grant.upload_url.clone())?;
         let sending = storage
             .upload(&address, flow.http.pin_for_file(&address))
             .await;
@@ -589,9 +589,8 @@ async fn download_address(
     });
     let grant = grant.await?;
     let grant = grant.ok_or_else(|| retryable("Attachment download grant failed"))?;
-    Ok(flow
-        .http
-        .file_address(validate_download_grant(grant, source)?.download_url))
+    flow.http
+        .file_address(validate_download_grant(grant, source)?.download_url)
 }
 
 /// The encrypted content of a download. It is never longer than its file can be.
@@ -1098,13 +1097,6 @@ fn validate_download_grant(
         || grant.file_size != source.file_size
     {
         return Err(retryable("Attachment download grant authority is stale"));
-    }
-    let url = url::Url::parse(&grant.download_url)
-        .map_err(|_| RuntimeError::invariant("Attachment download grant URL is invalid"))?;
-    if !matches!(url.scheme(), "http" | "https") {
-        return Err(RuntimeError::invariant(
-            "Attachment download grant URL is invalid",
-        ));
     }
     Ok(grant)
 }

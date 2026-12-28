@@ -1,3 +1,4 @@
+import JSZip from "jszip";
 import { nanoid } from "nanoid";
 import {
 	expect,
@@ -24,6 +25,8 @@ import {
 	openItem,
 	openItemId,
 	openNewItem,
+	openSetting,
+	openSettings,
 	reloadRoute,
 	revealValue,
 	toastWithText,
@@ -499,32 +502,62 @@ test("a passkey that its website has forgotten goes with the edit that takes it 
 }) => {
 	test.setTimeout(TEST_BUDGET_MS);
 	await signIn(page, user);
-	await createVault(page, `Passkeys ${nanoid(6)}`);
-	const itemId = await createItem(page, "login", (sheet) =>
-		sheet.locator("#title").fill("Shop"),
-	);
+	const vaultName = `Passkeys ${nanoid(6)}`;
 	const label = uiText("item_value_passkey");
 	const names = ["Old shop", "New shop"];
-	// Only the Extension creates one for a website. This asks Core for the same.
-	await page.evaluate(
-		async ([module, itemId, ...names]) => {
-			const { runtimeClient } = await import(module ?? "");
-			for (const rpName of names)
-				await runtimeClient.createPasskey(runtimeClient.resolveAccount(), {
-					origin: "https://shop.example",
-					rpId: null,
-					rpName,
-					userId: "dXNlci03",
-					userName: "lena",
-					userDisplayName: "Lena",
-					challenge: "Zmlyc3Q",
-					excluded: [],
-					place: { type: "login", itemId },
-					masterPassword: null,
-				});
-		},
-		["/src/lib/runtime.ts", itemId, ...names],
+	// Only the Extension and the phones create one for a website. An import brings them along.
+	const archive = new JSZip();
+	archive.file(
+		"export.json",
+		JSON.stringify({
+			version: "1",
+			exportDate: "2026-01-01T00:00:00Z",
+			exportedBy: { email: user.email },
+			vaults: [{ id: "passkeys", name: vaultName, type: "personal" }],
+			items: [
+				{
+					id: "shop",
+					vaultId: "passkeys",
+					category: "login",
+					favorite: false,
+					createdAt: "2026-01-01T00:00:00Z",
+					updatedAt: "2026-01-01T00:00:00Z",
+					data: {
+						title: "Shop",
+						passkeys: names.map((rpName, index) => ({
+							credentialId: `cGFzc2tleS0${index}`,
+							rpId: "shop.example",
+							rpName,
+							userHandle: "dXNlci03",
+							userName: "lena",
+							userDisplayName: "Lena",
+							privateKey: "cHJpdmF0ZQ==",
+							publicKey: "cHVibGlj",
+							algorithm: -7,
+							signCount: 0,
+							transports: ["internal"],
+							createdAt: "2026-01-01T00:00:00Z",
+						})),
+					},
+				},
+			],
+			metadata: { totalItems: 1, totalVaults: 1 },
+		}),
 	);
+	await openSettings(page);
+	const settings = await openSetting(page, "import");
+	await settings.getByTestId("import-provider-bittery-bttrx").click();
+	await settings.getByTestId("import-file-input").setInputFiles({
+		name: "passkeys.bttrx",
+		mimeType: "application/zip",
+		buffer: await archive.generateAsync({ type: "nodebuffer" }),
+	});
+	await settings.getByTestId("import-confirm-button").click();
+	await settings
+		.getByTestId("import-done")
+		.getByRole("button", { name: uiText("import_to_items") })
+		.click({ timeout: VAULT_READY_TIMEOUT_MS });
+	await openItem(page, "Shop");
 	const card = itemCard(page);
 	for (const name of names) await expect(card).toContainText(name);
 

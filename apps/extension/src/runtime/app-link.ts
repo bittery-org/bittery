@@ -13,6 +13,11 @@ type Port = Pick<
 >;
 type Request = { finish(answer: BrowserAnswer): void; epoch: string };
 const refused = { type: "refused" } as const;
+/** Desktop ends the connection for a longer message. `browsers/frames.rs` there has the same limit. */
+const MOST_BYTES = 64 * 1024;
+
+const isTooLong = (message: ToDesktopApp) =>
+	new TextEncoder().encode(JSON.stringify(message)).length > MOST_BYTES;
 
 /** The native Port is never exposed to an Extension page or a content script. */
 export function createAppLink(
@@ -140,6 +145,16 @@ export function createAppLink(
 					return resolve(refused);
 				const id = crypto.randomUUID();
 				const { epoch } = scope;
+				// A website decides how long some of it is.
+				const message = {
+					type: "act",
+					id,
+					epoch,
+					page,
+					accountId,
+					action,
+				} as const;
+				if (isTooLong(message)) return resolve(refused);
 				const finish = (answer: BrowserAnswer) => {
 					pending.delete(id);
 					clearTimeout(timeout);
@@ -153,7 +168,7 @@ export function createAppLink(
 				const timeout = setTimeout(cancel, 65_000);
 				signal.addEventListener("abort", cancel, { once: true });
 				pending.set(id, { finish, epoch });
-				send({ type: "act", id, epoch, page, accountId, action });
+				send(message);
 			});
 		},
 	};

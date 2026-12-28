@@ -32,11 +32,24 @@ impl Moment {
         let by_clock = now.clock_ms.saturating_sub(self.clock_ms);
         by_clock.max(now.timer_ms.saturating_sub(self.timer_ms))
     }
+
+    /// The same moment as `now`, by a clock that nobody has set back since this one.
+    fn latest(self, now: Self) -> Self {
+        Self {
+            clock_ms: self.clock_ms.saturating_add(self.until(now)),
+            timer_ms: now.timer_ms,
+        }
+    }
 }
+
+/// A clock is corrected by this much without anybody wanting it.
+const CORRECTION_MS: u64 = 5 * 60_000;
 
 #[derive(Default)]
 pub(super) struct InactivityState {
     last: Mutex<Option<Activity>>,
+    /// The latest time that this process has seen.
+    seen: Mutex<Option<Moment>>,
     pub(super) wake: tokio::sync::Notify,
 }
 
@@ -44,9 +57,65 @@ impl InactivityState {
     fn last(&self) -> std::sync::MutexGuard<'_, Option<Activity>> {
         self.last.lock().expect("activity lock poisoned")
     }
+
+    fn seen(&self) -> std::sync::MutexGuard<'_, Option<Moment>> {
+        self.seen.lock().expect("time lock poisoned")
+    }
 }
 
 impl Runtime {
+    /// The time that counts for the master password and the end of the Session. `None` when the clock is behind a time
+    /// that this Device has seen already, because somebody who sets it back would put both off.
+    pub(super) async fn time_that_counts(&self) -> Result<Option<u64>, RuntimeError> {
+        let now = self.moment()?;
+        let latest_ms = self.note_time(now).await?;
+        let is_right = latest_ms <= now.clock_ms.saturating_add(CORRECTION_MS);
+        Ok(is_right.then_some(latest_ms))
+    }
+
+    /// Answers the latest time that this Device has seen, now included.
+    async fn note_time(&self, now: Moment) -> Result<u64, RuntimeError> {
+        let stored_ms = self.platform_storage.load_latest_time().await?;
+        let stored_ms = stored_ms.unwrap_or(0);
+        let latest_ms = {
+            let mut seen = self.inactivity.seen();
+            let mut latest = seen.map_or(now, |seen| seen.latest(now));
+            latest.clock_ms = latest.clock_ms.max(stored_ms);
+            *seen = Some(latest);
+            latest.clock_ms
+        };
+        if latest_ms >= stored_ms.saturating_add(CORRECTION_MS) {
+            self.platform_storage.store_latest_time(latest_ms).await?;
+        }
+        Ok(latest_ms)
+    }
+
+    /// Somebody uses the Account, so this time counts later. It is only a note, and what cannot be stored now is
+    /// stored the next time.
+    async fn note_time_while_open(&self) {
+        let (Ok(now), seen) = (self.moment(), *self.inactivity.seen()) else {
+            return;
+        };
+        let is_old = seen.is_none_or(|seen| seen.until(now) >= CORRECTION_MS);
+        if is_old {
+            let _ = self.note_time(now).await;
+        }
+    }
+
+    /// Stores that somebody typed the master password. They may have corrected the clock, so it counts from here
+    /// on, whatever this Device has seen before.
+    pub(super) async fn store_password_entry(
+        &self,
+        entered: &crate::platform_storage::QuickUnlockDocument,
+    ) -> Result<(), RuntimeError> {
+        self.platform_storage.store_quick_unlock(entered).await?;
+        let now = self.moment()?;
+        *self.inactivity.seen() = Some(now);
+        // Without it the password is only asked for once more.
+        let _ = self.platform_storage.store_latest_time(now.clock_ms).await;
+        Ok(())
+    }
+
     pub(super) async fn request_local_security(
         &self,
         request: RuntimeRequest,
@@ -156,6 +225,7 @@ impl Runtime {
         if self.unlocked_accounts().is_empty() {
             return Ok(None);
         }
+        self.note_time_while_open().await;
         self.take_over_shared_activity().await;
         let Some(last) = self.inactivity.last().clone() else {
             return Ok(None);
