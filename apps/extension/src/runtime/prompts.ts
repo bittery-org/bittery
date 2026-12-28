@@ -163,10 +163,7 @@ export function createPrompts(
 		port.onMessage.addListener(async (message: unknown) => {
 			if (used || gone) return;
 			used = true;
-			const question =
-				JSON.stringify(message).length < 48_000
-					? readQuestion(message)
-					: undefined;
+			const question = readQuestion(message);
 			if (
 				!question ||
 				current ||
