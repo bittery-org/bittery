@@ -8,19 +8,19 @@ Once Bittery is running, you can create your first account at your own domain. C
 
 ## What you need
 
-- A Linux server with Docker, Docker Compose v2, Bash, curl, and OpenSSL. Ports 80 and 443 must be free and reachable so Caddy can use them.
+- A Linux server with Docker, Docker Compose v2, Bash, curl, and OpenSSL. Install Python 3 before updating so you can restore the previous release if needed. Ports 80 and 443 must be free and reachable so Caddy can use them.
 - A domain. Create a DNS A record pointing to your server’s public IPv4 address. Once the record takes effect, Caddy can get the certificate.
 - The examples use `bittery.example.com` and version `0.6.0`. Substitute your own domain and release.
 
 ## Run the installer
 
-1. **Run this command on your server.** The installer downloads the latest release, generates secrets, and starts the services.
+1. **Replace the domain and run this command on your server.** The `--domain` option selects Compose. Without it, the new installer sets up [one container](/docs/self-hosting/one-container) on a private network.
 
    ```bash
-   curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash
+   curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash -s -- --domain bittery.example.com
    ```
 
-2. **Answer the three prompts.** Enter your domain. Choose the built-in PostgreSQL database or enter the connection string for your own. Accept `~/bittery` or choose another directory.
+2. **Let the installer finish.** It creates a new directory at `~/bittery`, generates secrets and starts the latest stable release with PostgreSQL. It asks no questions.
 3. **Check the output.** The installer checks the server, database, and web app. It stops Bittery if anyone can reach sign-in without the secret part of the address.
 4. **Open the full address.** Copy it from the output, including the part after the `#`. [Create your account](/docs/getting-started/create-account) before you invite anyone. The first account gets the **Owner** role and can manage the server.
 
@@ -42,7 +42,9 @@ curl -fsSLO https://github.com/bittery-org/bittery/releases/latest/download/inst
 bash install.sh --domain bittery.example.com --release 0.6.0 --install-dir /opt/bittery
 ```
 
-If you omit `--release`, the script picks the latest release. It still asks which database to use. Press Enter for the built-in PostgreSQL database. To use an external database and skip the prompt, add `--database-url` followed by the connection string.
+Choose a new directory or an empty one you own. Each installation on the same Docker host needs a distinct Compose project. Compose normally uses the last part of the path, lowercases it and removes characters such as dots. For example, `Tenant.One` and `tenantone` use the same project. An exported `COMPOSE_PROJECT_NAME` overrides the directory name. Unset it before you begin.
+
+To use your own PostgreSQL database, add `--database-url` followed by the connection string. Command arguments can appear in shell history and process lists. For credentials, use the manual setup below and enter the connection string in the private `.env` file. If you redirect installer output, run `./bittery address` in the install directory to see the full address privately.
 
 ## Install manually
 
@@ -185,6 +187,20 @@ You can also back up the database another way, such as with `pg_dump` or a disk 
 
 ### Restore a backup
 
+Check the destination before confirming. In an existing installation, `docker compose config --volumes` lists the configured volumes and `docker compose ps -a` shows the containers. Keep database and storage settings in `.env`. Remove exported overrides such as `DATABASE_URL` from the shell first. Older backups may contain a helper without these checks.
+
+The database tools use the default Compose network. On a fresh restore, keep the Server and bundled PostgreSQL on that network alone. For a custom network, check that the Server and tools reach the same database before restoring into a matching installation.
+
+After `docker compose down`, volumes and host folders can remain without a container that identifies their installation. Check the displayed names and paths against your original project. If they belong to it, run the restore without `--yes` and type them exactly as shown. If you are unsure, stop and leave the data intact.
+
+If you moved or renamed the installation directory, existing containers may still name the old path. Use the original directory for the restore if possible. Otherwise, verify that the containers and volumes belong to this installation before recreating the containers from the new location. Keep the same Compose project name. Restore the original external database and object storage settings before retrying.
+
+A fresh directory needs an unused Compose project. For a new installation, changed settings or an override file, the helper uses Python 3 to check the resolved database, writable mounts and default network. Keep HTTPS reachable on port 443 on the server computer for the final check. If a first restore fails, keep the directory and its hidden files. The helper records the Docker resources it left in `.bittery-restore` so you can retry in the same directory.
+
+**After a power loss or a forced stop**, that record may be missing. If Docker resources remain and the helper refuses a retry, leave them intact. Check which database and storage the restore reached before trying again. An external database may already have been restored. Start again in a new directory with an unused project only after verifying the intended destinations. Never reuse an external database or bucket for a test restore.
+
+**External database or storage.** The backup brings back its original connection settings. Changing the directory or project does not change an external database or bucket. Restoring can replace the original database. Use an isolated host and separate external resources for a test restore.
+
 > **Important:** Restoring a backup replaces the data on your server and brings back the release that made the backup. Later changes on the server will be lost. Back up the current state first if you need to keep it.
 
 Choose a file from `backups`. Replace the example filename. Check the prompt before you type `yes` to confirm.
@@ -203,7 +219,11 @@ ls backups
 
 ### On a new server
 
-Install Docker and Docker Compose, point your domain to the new server, and copy the archive to your home directory. You don’t need the installer. If you’ve already run it, the backup replaces what’s there. Use only a backup you trust. These commands extract the program from the archive and start the restore. Replace the filename in both lines.
+Install Docker, Docker Compose and Python 3. Point your domain to the new server and copy the archive to your home directory. You don’t need the installer. Use only a backup you trust.
+
+**Custom storage.** If the installation used a fixed volume name or a host folder for the database, prepare a matching, empty installation first. On an isolated replacement host, put the original `.env`, Compose files and Caddyfile in the installation directory. Check every writable path, volume, network and external service before running the restore. Make sure none points at the old installation. Keep the default Compose network named `<project>_default` so the database tools can join it. The helper compares the settings with the archive. It cannot tell whether an external service is safe to replace.
+
+These commands extract the program from the archive and start the restore. Replace the filename in both lines.
 
 ```bash
 mkdir -p ~/bittery && cd ~/bittery
