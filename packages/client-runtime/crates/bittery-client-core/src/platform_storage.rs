@@ -509,6 +509,11 @@ pub(crate) struct AccountMetadataDocument {
     /// What opens this Server. It is no part of who the Account is, so nothing compares it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) door: Option<DoorSecret>,
+    /// Non-secret HTTPS hints, independent of the stored address fragment.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) routes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) uses_desktop_server: Option<bool>,
     pub(crate) team_name: Option<String>,
     pub(crate) team_avatar_url: Option<String>,
     pub(crate) secret_key_hint: String,
@@ -545,6 +550,8 @@ impl AccountMetadataDocument {
             name,
             normalized_server_url,
             door: None,
+            routes: Vec::new(),
+            uses_desktop_server: None,
             team_name,
             team_avatar_url,
             secret_key_hint,

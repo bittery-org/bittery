@@ -33,6 +33,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 tokio = { version = "1", features = ["full"] }
 tempfile = "3"
+socket2 = { version = "0.6", features = ["all"] }
 percent-encoding = "2"
 
 # Native crypto
@@ -113,5 +114,9 @@ windows-sys = { version = "0.61", features = [
 	"Win32_System_Memory",
 	"Win32_System_Ole",
 	"Win32_System_Pipes",
+	"Win32_NetworkManagement_IpHelper",
+	"Win32_NetworkManagement_Ndis",
+	"Win32_NetworkManagement_WiFi",
+	"Win32_Networking_WinSock",
 	"Win32_System_Threading",
 ] }

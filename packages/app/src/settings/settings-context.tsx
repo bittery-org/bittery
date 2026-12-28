@@ -19,6 +19,7 @@ export type SettingId =
 	| "kit"
 	| "words"
 	| "devices"
+	| "privateAccess"
 	| "outside-links"
 	| "import"
 	| "backups"

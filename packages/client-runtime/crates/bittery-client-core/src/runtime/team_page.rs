@@ -124,6 +124,8 @@ impl ForegroundServerFlow<'_> {
             ));
         }
         let members = self.pages(ServerList::Members(&team.id)).await?;
+        let mut details = details;
+        self.http.stable_picture(&mut details.image_url);
         Ok(Some((details, members)))
     }
 }
@@ -134,9 +136,10 @@ pub(super) fn team_details(
 ) -> TeamPageDetails {
     let mut image_url = details.image_url;
     let key = picture_key(account.door.as_ref());
-    open_picture(
+    crate::server_address::account_picture(
         &mut image_url,
         &account.normalized_server_url,
+        &account.routes,
         key.as_deref(),
     );
     TeamPageDetails {

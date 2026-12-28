@@ -107,7 +107,7 @@ fun SignInScreen(
 /** Android asks without saying why, so Bittery says it first. */
 @SuppressLint("InlinedApi")
 @Composable
-private fun LocalNetworkQuestion(onAnswer: (isAllowed: Boolean) -> Unit) {
+internal fun LocalNetworkQuestion(onAnswer: (isAllowed: Boolean) -> Unit) {
 	val ask = rememberLauncherForActivityResult(RequestPermission(), onAnswer)
 	Question(
 		stringResource(R.string.mobile_local_network_title),

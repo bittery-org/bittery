@@ -6,7 +6,7 @@ import { usePlatform } from "../platform";
 /** Whoever runs the Server has given it a new secret. Everything here stays and waits. */
 export function NewAddressNotice() {
 	const { m } = useI18n();
-	const { onNewAddress } = usePlatform();
+	const { onNewAddress, onRepairAddress } = usePlatform();
 	const session = useRuntimeSession();
 	const reason = session.state === "unlocked" ? session.waitingReason : null;
 	const isClosed = reason === "serverClosed" || reason === "serverKeyMismatch";
@@ -23,8 +23,15 @@ export function NewAddressNotice() {
 						? m.door_new_address()
 						: null}
 			</p>
+			{reason === "serverKeyMismatch" && onRepairAddress && (
+				<Button onClick={onRepairAddress}>{m.private_routes()}</Button>
+			)}
 			{isClosed && onNewAddress && (
-				<Button onClick={onNewAddress}>{m.door_new_address_action()}</Button>
+				<Button onClick={onNewAddress}>
+					{reason === "serverKeyMismatch"
+						? m.private_pair_again()
+						: m.door_new_address_action()}
+				</Button>
 			)}
 		</div>
 	);

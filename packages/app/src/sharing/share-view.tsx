@@ -23,7 +23,7 @@ import { useItemActions } from "../items/item-actions";
 import { type Item, useItems } from "../items/items-provider";
 import { MoveChooser } from "../items/move-chooser";
 import { isLocalServer } from "../local-server";
-import { usePlatform } from "../platform";
+import { useDesktopServer, usePlatform } from "../platform";
 import { useRuntimeShareHistory } from "../runtime/use-runtime-share-history";
 import { useServerSendsMail } from "../runtime/use-server-meta";
 import { peopleWord } from "../vaults/people";
@@ -67,9 +67,9 @@ function LinkForm({ item }: { item: Item }) {
 	const { closeView } = useItemActions();
 	const { create, draftOf, changeDraft } = useCreatedLinks();
 	const { publicApi, serverUrl } = usePlatform();
-	const local = isLocalServer(serverUrl);
+	const desktop = useDesktopServer();
 	const sendsMail =
-		useServerSendsMail(publicApi, serverUrl) !== false && !local;
+		useServerSendsMail(publicApi, serverUrl) !== false && !desktop;
 	const history = useRuntimeShareHistory(item.accountId, item.id, true);
 	const draft = draftOf(item);
 	const { who, duration, isOnce, isNamed, hasCode, isCreating, problem } =
@@ -80,7 +80,7 @@ function LinkForm({ item }: { item: Item }) {
 	const { offline } = useRuntimeSession();
 	const validMs = DURATIONS[duration].ms;
 
-	if (history.baseShareUrl === "" || (local && !history.baseShareUrl))
+	if (history.baseShareUrl === "" || (desktop && !history.baseShareUrl))
 		return (
 			<div className={formLook}>
 				{history.failed ? (
@@ -94,9 +94,11 @@ function LinkForm({ item }: { item: Item }) {
 					<p className="text-pretty text-ink-soft" role="status">
 						{history.isLoading
 							? m.share_links_loading()
-							: local
+							: isLocalServer(serverUrl)
 								? m.outside_links_needed()
-								: m.share_admin_disabled()}
+								: desktop
+									? m.private_links_unavailable()
+									: m.share_admin_disabled()}
 					</p>
 				)}
 				<OpenLinks item={item} history={history} />

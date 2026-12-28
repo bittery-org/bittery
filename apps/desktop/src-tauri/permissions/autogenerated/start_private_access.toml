@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-start-private-access"
+description = "Enables the start_private_access command without any pre-configured scope."
+commands.allow = ["start_private_access"]
+
+[[permission]]
+identifier = "deny-start-private-access"
+description = "Denies the start_private_access command without any pre-configured scope."
+commands.deny = ["start_private_access"]

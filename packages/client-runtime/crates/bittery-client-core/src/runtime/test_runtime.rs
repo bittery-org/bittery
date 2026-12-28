@@ -682,8 +682,12 @@ impl TestRuntime {
 
     /// The same person with a phone, whose system names a page without its port.
     pub(super) async fn on_a_phone(server: &Arc<TestServer>) -> Self {
+        Self::phone_at(server, HOME_SERVER).await
+    }
+
+    pub(super) async fn phone_at(server: &Arc<TestServer>, origin: &str) -> Self {
         let rows = PlainReplica::new(InMemoryReplica::default());
-        let disk = installed_disk(rows, &[(account(), HOME_SERVER)], &server.steps).await;
+        let disk = installed_disk(rows, &[(account(), origin)], &server.steps).await;
         let mut config = auth_config();
         config.platform = crate::ClientPlatform::Mobile;
         // A phone keeps its Session, and there is no tab.
@@ -717,6 +721,42 @@ impl TestRuntime {
         let tab = new_tab(server).await;
         sign_in(&tab, other_account(), other).await;
         let device = Self::open(server.clone(), disk, tab, Arc::default()).await;
+        device.unlock_as(&other_account()).await;
+        device.unlock().await;
+        device
+    }
+
+    pub(super) async fn two_paired_accounts(
+        server: &Arc<TestServer>,
+        other: &Arc<TestServer>,
+    ) -> Self {
+        server.set_neighbour(other);
+        let accounts = [(account(), HOME_SERVER), (other_account(), NEIGHBOUR)];
+        let rows = PlainReplica::new(InMemoryReplica::default());
+        let disk = installed_disk(rows, &accounts, &server.steps).await;
+        let mut config = auth_config();
+        config.platform = crate::ClientPlatform::Mobile;
+        for (id, source) in [(account(), server), (other_account(), other)] {
+            let storage = PlatformStorage::for_platform(disk.clone(), config.platform);
+            let mut metadata = storage
+                .load_account_metadata(&id, &crate::Incarnation::from(INCARNATION))
+                .await
+                .unwrap()
+                .unwrap();
+            metadata.door.as_mut().unwrap().pin = Some([0xab; 32]);
+            metadata.routes = vec!["https://vpn.test".into()];
+            storage.store_account_metadata(&metadata).await.unwrap();
+            sign_in_to(storage, id, source).await;
+        }
+        let device = Self::start_as(
+            config,
+            server.clone(),
+            disk,
+            MemoryPlatform::new(),
+            Arc::default(),
+        )
+        .opened()
+        .await;
         device.unlock_as(&other_account()).await;
         device.unlock().await;
         device

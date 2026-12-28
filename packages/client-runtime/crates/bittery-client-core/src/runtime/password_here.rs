@@ -96,6 +96,10 @@ impl Runtime {
         let entered = quick_unlock.record_master_password_entry(self.clock.now_ms()?)?;
         self.platform_storage.store_quick_unlock(&entered).await?;
         let keys = VaultKeyMaterial::new(key, private_key);
+        if silence.code == RuntimeErrorCode::ServerKeyMismatch {
+            self.access().account(account_id).waiting_reason =
+                Some(AccountWaitingReason::ServerKeyMismatch);
+        }
         self.open_session(alive.clone(), &self.require_snapshot(account_id)?, keys)
     }
 

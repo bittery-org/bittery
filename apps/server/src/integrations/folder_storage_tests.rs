@@ -347,3 +347,35 @@ async fn nothing_is_deleted_while_a_backup_reads_the_files() {
     storage.delete(KEY).await.unwrap();
     assert_eq!(storage.head(KEY).await.unwrap(), None);
 }
+
+#[tokio::test]
+async fn closing_a_connection_during_upload_removes_the_partial_file() {
+    let folder = TestFolder::ready();
+    let storage = storage(&folder);
+    let server = server(&storage);
+    let address = upload_address(&storage).await;
+    let length = FILE.len().to_string();
+    let partial = Body::from_stream(async_stream::stream! {
+        yield Ok::<_, std::io::Error>(Bytes::from_static(b"the encrypted "));
+        std::future::pending::<()>().await;
+    });
+    let written = async {
+        while !std::fs::read_dir(folder.unfinished())
+            .unwrap()
+            .any(|entry| entry.unwrap().metadata().unwrap().len() > 0)
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    };
+    // Off drops the in-flight service future, without sending an error frame.
+    tokio::select! {
+        _ = put(&server, &address, TYPE, &length, partial) => panic!("the upload should still be pending"),
+        result = tokio::time::timeout(std::time::Duration::from_secs(5),written) => result.unwrap(),
+    }
+    assert_eq!(unfinished(&folder), 0);
+    assert_eq!(storage.head(KEY).await.unwrap(), None);
+    assert_eq!(
+        put(&server, &address, TYPE, &length, FILE.into()).await,
+        StatusCode::OK
+    );
+}

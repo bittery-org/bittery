@@ -19,6 +19,7 @@ pub(crate) struct LocalServer {
 }
 
 struct Running {
+    access: Arc<crate::private_access::Controller>,
     backups: bittery_server::BackupControl,
     address: String,
     shares: Arc<DesktopShareLinks>,
@@ -84,6 +85,9 @@ impl LocalServer {
             result = start => result.map_err(|error| eprintln!("[server] {error}"))?,
             _ = quit.wait_for(|quitting| *quitting) => return Err(()),
         };
+        let access = Arc::new(crate::private_access::Controller::new(
+            server.private_access().ok_or(())?,
+        ));
         let backups = server.backups().ok_or(())?;
         let resources = self.bin.parent().and_then(|path| path.parent()).ok_or(())?;
         let shares = Arc::new(
@@ -118,6 +122,7 @@ impl LocalServer {
             }
         });
         *running = Some(Running {
+            access,
             backups,
             address: address.clone(),
             shares,
@@ -125,6 +130,20 @@ impl LocalServer {
             task,
         });
         Ok(address)
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn private_access(&self) -> Result<bittery_server::PrivateAccess, ()> {
+        Ok(self.controller().await?.access.clone())
+    }
+    pub(crate) async fn controller(&self) -> Result<Arc<crate::private_access::Controller>, ()> {
+        self.running
+            .lock()
+            .await
+            .as_ref()
+            .filter(|server| !server.task.is_finished())
+            .map(|server| server.access.clone())
+            .ok_or(())
     }
 
     pub(crate) async fn share_links(&self) -> Result<Arc<DesktopShareLinks>, ()> {
@@ -145,6 +164,7 @@ impl LocalServer {
     async fn end(&self) {
         let mut running = self.running.lock().await;
         if let Some(server) = running.take() {
+            let _ = server.access.off().await;
             let _ = server.stop.send(());
             if let Err(error) = server.task.await {
                 eprintln!("[server] {error}");

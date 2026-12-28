@@ -12,8 +12,10 @@ including those on the in-process Server. It never needs a Server address (ADR 0
 
 Desktop offers "On this computer" or the address of an existing Server. With "On this computer"
 Desktop starts the same Server with its own PostgreSQL and data folder (ADR 0020). Signup uses
-the person's email address as on any Server. No mail has to be sent. By default only Desktop can reach this
-Server. It stays up when the Vaults lock or the window closes to the menu bar or tray, and ends
+the person's email address as on any Server. No mail has to be sent. Only Desktop can reach this
+Server by default. From an open local Account the person may also allow other Devices on selected
+private networks (ADR 0020). They pair as in ADR 0018 and sign in with their own Emergency Kit.
+The Server stays up when the Vaults lock or the window closes to the menu bar or tray, and ends
 when Desktop quits. Closing the window keeps approved Accounts available to the Extension until
 Lock or the usual inactivity timeout. Where the desktop has no tray, closing the last window quits
 the app.

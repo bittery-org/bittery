@@ -1,5 +1,5 @@
 fn main() {
-    // The menu is available before the page loads. Include just its two labels.
+    // The menu is available before the page loads. Include just its labels.
     for locale in ["en", "de"] {
         let path = format!("../../../packages/i18n/messages/{locale}.json");
         println!("cargo:rerun-if-changed={path}");
@@ -7,6 +7,7 @@ fn main() {
         let messages: serde_json::Value = serde_json::from_slice(&messages).expect("app messages");
         for key in [
             "desktop_tray_show",
+            "private_access_stop",
             "desktop_tray_quit",
             "backup_write_key",
             "backup_key",
@@ -56,6 +57,10 @@ fn main() {
         "restore_backup",
         "abandon_local_setup",
         "resume_local_server",
+        "start_private_access",
+        "private_access_status",
+        "request_private_networks",
+        "stop_private_access",
         "outside_links",
         "set_outside_links",
         "restart",

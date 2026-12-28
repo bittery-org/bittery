@@ -8,6 +8,7 @@ mod clipboard;
 mod keychain;
 mod local_server;
 mod picture;
+mod private_access;
 mod runtime_host;
 mod save_file;
 mod server_link;
@@ -57,6 +58,10 @@ pub fn run() {
             local_server::abandon_local_setup,
             local_server::resume_local_server,
             local_server::start_local_server,
+            private_access::start_private_access,
+            private_access::private_access_status,
+            private_access::request_private_networks,
+            private_access::stop_private_access,
             save_file::save_file,
             server_link::take_server_link,
             share_links::outside_links,

@@ -351,3 +351,59 @@ async fn an_interruption_at_the_last_moment_never_leaves_both_in_the_trash() {
     two.device.wait_a_while().await;
     assert_eq!(found(&two.there).len(), 1);
 }
+
+#[tokio::test]
+async fn withdrawing_either_accounts_route_cancels_its_part_of_a_move() {
+    for uploading in [false, true] {
+        let here = TestServer::new();
+        let there = TestServer::new();
+        here.add_vault(HOME, Holds::AsOwner);
+        here.add_item(HOME, "bank", &whole_login());
+        here.add_file("bank");
+        there.add_vault(THERE, Holds::AsOwner);
+        let device = TestRuntime::two_paired_accounts(&here, &there).await;
+        let gate = Arc::new(tokio::sync::Semaphore::new(if uploading {
+            1000
+        } else {
+            1
+        }));
+        let files = Objects::waiting(&gate);
+        files
+            .stored
+            .lock()
+            .unwrap()
+            .insert("file".into(), stored_file(HOME));
+        *files.meanwhile.lock().unwrap() = Some(Box::new(move || {
+            gate.forget_permits(1000);
+        }));
+        device
+            .runtime
+            .install_object_storage(Arc::new(files.clone()));
+        let action = device.begin(moving(), None);
+        device.settle().await;
+        assert_eq!(files.uploads.load(Ordering::SeqCst), usize::from(uploading));
+        assert_eq!(files.running.load(Ordering::SeqCst), 1);
+        let issuing = if uploading {
+            other_account()
+        } else {
+            account()
+        };
+        device
+            .request(RuntimeRequest::ChangeServerRoute {
+                account_id: issuing,
+                address: "https://vpn.test".into(),
+                remove: true,
+            })
+            .await
+            .unwrap();
+        device.settle().await;
+        assert_eq!(
+            files.running.load(Ordering::SeqCst),
+            0,
+            "withdrawal must drop the pending transfer"
+        );
+        assert!(action.is_finished());
+        assert!(action.await.unwrap().is_err());
+        assert_eq!(found(&here).len(), 1);
+    }
+}

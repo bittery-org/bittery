@@ -168,6 +168,18 @@ impl Runtime {
         })
     }
 
+    /// Only an open Account on this computer may show a code or allow a network.
+    pub fn local_account_is_open(&self) -> bool {
+        let access = self.access();
+        access.accounts.iter().any(|(id, account)| {
+            account
+                .identity
+                .as_ref()
+                .is_some_and(|identity| identity.server_url == crate::LOCAL_ORIGIN)
+                && access.session(id).is_some()
+        })
+    }
+
     pub fn is_local_account(&self, id: &AccountId) -> bool {
         Self::local_accounts_for_move(&self.access()).contains(id)
     }

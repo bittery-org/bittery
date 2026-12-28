@@ -87,6 +87,7 @@ enum Fate {
 
 #[derive(Default)]
 struct SetupState {
+    primary_gone: bool,
     users: HashMap<String, StoredUser>,
     attempts: HashMap<String, (String, bittery_crypto_core::srp6a::Ephemeral)>,
     recovery_token: Option<String>,
@@ -529,10 +530,31 @@ fn problem(status: u16, detail: &str) -> Value {
 
 #[async_trait]
 impl SerializedHttpExecutor for SetupServer {
+    async fn verify_route(&self, origin: &str, pin: crate::TlsPin) -> Result<(), RuntimeError> {
+        assert_eq!(origin, super::test_server::SAVED_ROUTE);
+        assert_eq!(pin, [0xab; 32]);
+        Ok(())
+    }
+
     async fn invoke(&self, request_json: Zeroizing<String>) -> Result<String, RuntimeError> {
         let lost = || Ok(json!({ "type": "networkFailure" }).to_string());
         let request: Value = serde_json::from_str(&request_json).unwrap();
         let url = request["url"].as_str().unwrap();
+        if url.starts_with("https://vault.example.com/") && self.state.lock().unwrap().primary_gone
+        {
+            return lost();
+        }
+        if url.ends_with("/api/meta") {
+            if self.state.lock().unwrap().offline {
+                return lost();
+            }
+            assert_eq!(request["tlsPin"], json!([0xab; 32].to_vec()));
+            return Ok(super::test_server::completed(
+                200,
+                &super::find_server_tests::metadata_with(&["desktop-server"]),
+            )
+            .to_string());
+        }
         let path = url.split_once("/api/v1/").unwrap().1.to_owned();
         let deletion = request["method"] == "DELETE" && path == "users/me";
         let bytes: Vec<u8> = serde_json::from_value(request["body"].clone()).unwrap();
@@ -1564,4 +1586,142 @@ async fn a_recovery_goes_on_after_a_look_into_another_app() {
             account_id: Some(_)
         }
     ));
+}
+
+#[tokio::test]
+async fn a_recovered_account_remembers_the_paired_desktop_after_restart() {
+    recover_through_alternate(Fate::Answered).await;
+}
+
+#[tokio::test]
+async fn a_reset_acknowledged_before_a_disconnect_keeps_the_account_after_restart() {
+    recover_through_alternate(Fate::AnsweredThenOffline).await;
+}
+
+#[tokio::test]
+async fn a_reset_with_a_lost_reply_keeps_the_account_after_restart() {
+    recover_through_alternate(Fate::AppliedThenOffline).await;
+}
+
+async fn recover_through_alternate(fate: Fate) {
+    use super::test_server::SAVED_ROUTE;
+    let server = SetupServer::new();
+    server.state.lock().unwrap().sends_no_mail = true;
+    let replica = new_replica();
+    let disk = MemoryPlatform::new();
+    let open_phone = async || {
+        let runtime = Runtime::with_configured_serialized_executors(
+            replica.clone(),
+            disk.clone(),
+            server.clone(),
+            AuthClientConfig::new("phone".into(), ClientPlatform::Mobile, "0.5.2-test".into())
+                .unwrap(),
+        );
+        runtime.open().await.unwrap();
+        Device {
+            runtime,
+            platform: disk.clone(),
+        }
+    };
+    let device = open_phone().await;
+    let kit = device.prepare().await;
+    let mut create = signup();
+    let RuntimeRequest::CompleteSignup { server_url, .. } = &mut create else {
+        unreachable!()
+    };
+    *server_url = format!("{WHOLE_ADDRESS}?pin={}", "ab".repeat(32));
+    let link = server_url.replace("https://vault.example.com", SAVED_ROUTE);
+    let RuntimeResponse::SignupCompleted {
+        account_id: Some(original),
+    } = device.request(create).await.unwrap()
+    else {
+        panic!("signup")
+    };
+    device
+        .request(RuntimeRequest::ChangeServerRoute {
+            account_id: original.clone(),
+            address: SAVED_ROUTE.into(),
+            remove: false,
+        })
+        .await
+        .unwrap();
+    let waiting = device.create_vault(&original).await;
+    server.state.lock().unwrap().primary_gone = true;
+    device
+        .request(RuntimeRequest::SendRecoveryCode {
+            server_url: link.clone(),
+            email: EMAIL.into(),
+            insecure_transport_confirmed: false,
+        })
+        .await
+        .unwrap();
+    let RuntimeResponse::RecoveryPrepared { kit } =
+        device.try_recovery_key(&kit.recovery_key).await.unwrap()
+    else {
+        panic!("kit")
+    };
+    assert!(kit.server_url.as_str() == link);
+    server.set_offline(true);
+    assert_eq!(
+        device.recover().await.unwrap_err().code,
+        RuntimeErrorCode::ConnectionRequired
+    );
+    server.set_offline(false);
+    server.next_submission(fate);
+    let result = device.recover().await;
+    match fate {
+        Fate::Answered => assert_eq!(
+            result.unwrap(),
+            RuntimeResponse::AccountRecovered {
+                account_id: Some(original.clone())
+            }
+        ),
+        Fate::AnsweredThenOffline => assert!(matches!(
+            result,
+            Ok(RuntimeResponse::AccountRecovered { account_id: None })
+        )),
+        Fate::AppliedThenOffline => {
+            assert_eq!(result.unwrap_err().code, RuntimeErrorCode::OutcomeUnknown)
+        }
+        _ => unreachable!(),
+    }
+    device.runtime.close().await;
+    let again = open_phone().await;
+    if fate != Fate::Answered {
+        server.set_offline(false);
+        let answer = again
+            .request(RuntimeRequest::SignIn {
+                server_url: kit.server_url.to_string(),
+                email: EMAIL.into(),
+                master_password: NEW_PASSWORD.into(),
+                secret_key: kit.secret_key.unwrap().to_string(),
+                insecure_transport_confirmed: false,
+            })
+            .await
+            .unwrap();
+        assert!(
+            matches!(answer, RuntimeResponse::SignedIn { account_id, .. } if account_id == original)
+        );
+    }
+    let pending = again.waiting_vault(&original);
+    assert_eq!(pending.target, waiting.target);
+    assert_eq!(pending.accepted_as, Some(waiting.operation_id));
+    let state = again.runtime.require_snapshot(&original).unwrap();
+    let metadata = again
+        .runtime
+        .platform_storage
+        .load_account_metadata(&original, &state.incarnation)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(metadata.routes, [SAVED_ROUTE]);
+    assert_eq!(runtime_status(&again.runtime).accounts.len(), 1);
+    assert_eq!(
+        runtime_status(&again.runtime).accounts[0]
+            .display_identity
+            .as_ref()
+            .unwrap()
+            .uses_desktop_server,
+        Some(true)
+    );
 }

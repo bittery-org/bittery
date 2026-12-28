@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -73,12 +74,14 @@ import com.bittery.mobile.ui.account.PersonViewModel
 import com.bittery.mobile.ui.account.TravelPage
 import com.bittery.mobile.ui.account.TravelViewModel
 import com.bittery.mobile.ui.account.WordsPage
+import com.bittery.mobile.ui.components.Button
 import com.bittery.mobile.ui.components.LocalMessages
 import com.bittery.mobile.ui.components.MessageLine
 import com.bittery.mobile.ui.components.rememberLeavingPageDecorator
 import com.bittery.mobile.ui.items.Copying
 import com.bittery.mobile.ui.items.ItemsScreen
 import com.bittery.mobile.ui.items.ItemsViewModel
+import com.bittery.mobile.ui.items.LocalDesktopServer
 import com.bittery.mobile.ui.items.LocalServerUrl
 import com.bittery.mobile.ui.items.MoveChooser
 import com.bittery.mobile.ui.items.OpenItem
@@ -129,6 +132,7 @@ import com.bittery.mobile.ui.team.TeamToday
 import com.bittery.mobile.ui.team.TeamViewModel
 import com.bittery.mobile.ui.team.TeamWays
 import com.bittery.mobile.ui.text
+import com.bittery.mobile.ui.theme.Type
 import com.bittery.mobile.ui.theme.appGround
 import com.bittery.mobile.ui.theme.look
 import com.bittery.mobile.ui.vaults.MembersScreen
@@ -158,6 +162,7 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 		LocalViewModelStoreOwner provides rememberViewModelStoreOwner(),
 		LocalMessages provides messages,
 		LocalServerUrl provides account.displayIdentity?.serverUrl.orEmpty(),
+		LocalDesktopServer provides (account.displayIdentity?.usesDesktopServer == true),
 		LocalIconServer provides account.iconServer,
 	) {
 		val items = viewModel { ItemsViewModel(graph.core, accountId, graph.settings) }
@@ -195,7 +200,7 @@ when {
 				account.shownName,
 				onPerson = { isAccountOpen = true },
 				notice = {
-					Waiting(graph.core, account, root)
+					Waiting(graph.core, account, root) { places.open(Place.Settings) }
 					UnsavedNotice(ways?.unsaved.orEmpty(), accountId, graph.deeds) { wasLeft -> places.open(Place.Unsaved(wasLeft)) }
 				},
 			) {
@@ -398,11 +403,14 @@ when {
 
 /** Why nothing is sent at the moment, and what somebody can do about it. */
 @Composable
-private fun Waiting(core: CoreClient, account: AccountStatus, root: RootViewModel) {
+private fun Waiting(core: CoreClient, account: AccountStatus, root: RootViewModel, repair: () -> Unit) {
 	var isAsking by remember { mutableStateOf(false) }
 	when (account.waitingReason) {
 		AccountWaitingReason.ServerKeyMismatch ->
-			WaitingNotice(stringResource(R.string.error_server_key_mismatch), stringResource(R.string.door_new_address_action)) { root.enterNewAddress(account.accountId) }
+			WaitingNotice({ Text(stringResource(R.string.error_server_key_mismatch), style = Type.small) }) {
+				Button(stringResource(R.string.private_routes), repair)
+				Button(stringResource(R.string.private_pair_again), { root.enterNewAddress(account.accountId) })
+			}
 		AccountWaitingReason.ServerClosed ->
 			WaitingNotice(stringResource(R.string.door_new_address), stringResource(R.string.door_new_address_action)) { root.enterNewAddress(account.accountId) }
 		AccountWaitingReason.ReauthenticationRequired -> WaitingNotice(stringResource(R.string.session_ended_notice), stringResource(R.string.session_ended_action)) { isAsking = true }

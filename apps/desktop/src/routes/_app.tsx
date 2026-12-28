@@ -28,6 +28,7 @@ function AppLayout() {
 	const platform = useMemo(
 		(): Omit<Platform, "onLogOut"> => ({
 			serverUrl,
+			usesDesktopServer: identity?.usesDesktopServer === true,
 			version: import.meta.env.VITE_APP_VERSION,
 			releasesUrl: RELEASES_PAGE_URL,
 			publicApi: () =>
@@ -44,6 +45,11 @@ function AppLayout() {
 					serverUrl,
 					askServer(serverUrl, { ...allowed, asStranger: true }),
 				),
+			onRepairAddress: () =>
+				void navigate({
+					to: "/settings",
+					search: { setting: "privateAccess" },
+				}),
 			onNewAddress: () =>
 				void navigate({ to: "/login", search: { isAdding: true } }),
 			openFile: async (bytes, name) =>
@@ -55,7 +61,7 @@ function AppLayout() {
 					ignoreBlocker: true,
 				}),
 		}),
-		[serverUrl, identity?.pictureKey, navigate],
+		[serverUrl, identity?.pictureKey, identity?.usesDesktopServer, navigate],
 	);
 	return (
 		<OpenApp platform={platform} onRetryStorage={() => void restart()}>

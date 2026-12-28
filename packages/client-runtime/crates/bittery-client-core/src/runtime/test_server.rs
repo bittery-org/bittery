@@ -23,6 +23,9 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 pub(super) const USER: &str = "user-1";
+pub(super) const SAVED_ROUTE: &str = "https://vpn.example.test";
+pub(super) const DHCP_FIRST: &str = "https://192.168.0.4:48220";
+pub(super) const DHCP_NEXT: &str = "https://192.168.0.5:48220";
 /// Somebody else, whom a test does not name.
 const NEIGHBOUR_USER: &str = "user-2";
 pub(super) const CREATED_AT: &str = "2026-08-23T00:00:00Z";
@@ -211,6 +214,8 @@ pub(super) struct ServerState {
     /// The secret part of its address.
     pub(super) door: String,
     pub(super) tls_key: Option<crate::TlsPin>,
+    pub(super) desktop: bool,
+    pub(super) bare_probes: usize,
     /// The transport is a browser with the cookie, so the secret is in no header.
     pub(super) has_cookie: bool,
     /// Accepted work gets no answer, everything else does.
@@ -1312,6 +1317,16 @@ impl ServerState {
             return network_failure();
         }
         if request.path == "/api/meta" {
+            if request.header("authorization").is_none() && request.header("bittery-door").is_none()
+            {
+                self.bare_probes += 1;
+            }
+            if self.desktop {
+                return completed(
+                    200,
+                    &super::find_server_tests::metadata_with(&["desktop-server"]),
+                );
+            }
             return completed(200, &super::find_server_tests::metadata());
         }
         if !self.has_cookie && request.header("bittery-door") != Some(&self.door) {
@@ -1539,6 +1554,8 @@ impl TestServer {
                 offline: false,
                 door: DOOR.into(),
                 tls_key: None,
+                desktop: false,
+                bare_probes: 0,
                 has_cookie: false,
                 writes_fail: false,
                 lose_replies: 0,
@@ -1935,6 +1952,17 @@ fn received(request: &Value) -> Received {
 
 #[async_trait]
 impl SerializedHttpExecutor for TestServer {
+    async fn verify_route(&self, origin: &str, pin: crate::TlsPin) -> Result<(), RuntimeError> {
+        if origin == SAVED_ROUTE && self.state().tls_key == Some(pin) {
+            Ok(())
+        } else {
+            Err(RuntimeError::new(
+                crate::RuntimeErrorCode::ServerKeyMismatch,
+                "unverified route",
+            ))
+        }
+    }
+
     async fn invoke(&self, request: zeroize::Zeroizing<String>) -> Result<String, RuntimeError> {
         if let Some(other) = self.neighbour().filter(|_| request.contains(NEIGHBOUR)) {
             return other.invoke(request).await;
@@ -1943,10 +1971,12 @@ impl SerializedHttpExecutor for TestServer {
         let request: Value = serde_json::from_str(&request).unwrap();
         let url = request["url"].as_str().unwrap_or_default();
         let opening = request.get("request").unwrap_or(&request);
-        if opening["url"]
-            .as_str()
-            .is_some_and(|url| url.starts_with("https://vault.example.test/"))
-        {
+        if opening["url"].as_str().is_some_and(|url| {
+            url.starts_with("https://vault.example.test/")
+                || url.starts_with(SAVED_ROUTE)
+                || url.starts_with(DHCP_FIRST)
+                || url.starts_with(DHCP_NEXT)
+        }) {
             if let Some(key) = self.state().tls_key {
                 if opening["tlsPin"] != json!(key) {
                     return Err(RuntimeError::new(
@@ -1959,7 +1989,11 @@ impl SerializedHttpExecutor for TestServer {
         let has_door = request.to_string().to_lowercase().contains("bittery-door");
         if has_door && request["type"].is_null() {
             assert!(
-                url.starts_with("https://vault.example.test/") || url.starts_with(NEIGHBOUR),
+                url.starts_with("https://vault.example.test/")
+                    || url.starts_with(NEIGHBOUR)
+                    || url.starts_with(SAVED_ROUTE)
+                    || url.starts_with(DHCP_FIRST)
+                    || url.starts_with(DHCP_NEXT),
                 "the secret goes to {url}"
             );
         }

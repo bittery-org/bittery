@@ -459,6 +459,9 @@ async fn abandoned_local_setup_stops_and_does_not_resume() {
     device.shutdown().await.unwrap();
 }
 
+#[path = "private_access_tests.rs"]
+mod private_access;
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the PostgreSQL prepared for Desktop"]
 async fn protected_backup_recovers_a_laptop_and_only_a_final_move_keeps_access() {

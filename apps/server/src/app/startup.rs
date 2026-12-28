@@ -3,6 +3,7 @@ use std::{
     time::Duration,
 };
 
+use super::private_access::{PrivateAccess, PrivateServer};
 use super::share_listener::{DesktopShareLinks, ShareService};
 use crate::data_folder::https::{Https, Identity};
 use axum::{serve::ListenerExt, Router};
@@ -72,6 +73,7 @@ pub struct ServerRuntime {
     shares: Option<ShareService>,
     bind_address: String,
     https: Option<Identity>,
+    private: Option<PrivateServer>,
     shutdown_grace: Duration,
     job_runner: Option<JobRunner>,
     own: Option<Own>,
@@ -86,7 +88,7 @@ impl ServerRuntime {
     }
 
     /// The Server that lives inside Desktop, and the whole address that opens it.
-    /// No environment, no device outside this process and no address in the log.
+    /// No environment, no listener at startup and no address in the log.
     pub async fn on_this_computer(
         folder: PathBuf,
         postgres_bin: PathBuf,
@@ -197,6 +199,9 @@ impl ServerRuntime {
 
         state.backups = own_database.cloned();
         let app = web_app::around(create_app(state.clone(), edge_config), &config)?;
+        let private = own_database
+            .filter(|folder| folder.is_desktop())
+            .map(|_| PrivateServer::new(state.clone()));
         let shares = ShareService::start(&state).await?;
         let mut job_runner = JobRunner::start(pool, state.object_storage, state.remote_documents);
         if let Some(folder) = own_database {
@@ -210,6 +215,7 @@ impl ServerRuntime {
             https: None,
             shutdown_grace: SHUTDOWN_GRACE,
             job_runner: Some(job_runner),
+            private,
             own: None,
         })
     }
@@ -223,6 +229,10 @@ impl ServerRuntime {
 
     pub fn app(&self) -> Router {
         self.app.clone()
+    }
+
+    pub fn private_access(&self) -> Option<PrivateAccess> {
+        self.private.as_ref().map(|server| server.access.clone())
     }
 
     pub fn desktop_share_links(&self, assets: PathBuf, port: u16) -> Option<DesktopShareLinks> {
@@ -243,6 +253,10 @@ impl ServerRuntime {
         shutdown: impl Future<Output = ()> + Send,
     ) -> Result<Ended, RuntimeError> {
         let result = tokio::select! {
+            () = async {
+                if let Some(server) = self.private.take() { server.run().await; }
+                std::future::pending::<()>().await;
+            } => unreachable!(),
             () = shutdown => Ok(Ended::AsAsked),
             ended = own_ended(self.own.as_mut()) => ended,
         };
@@ -400,6 +414,7 @@ mod tests {
             https: None,
             shutdown_grace: Duration::from_secs(1),
             job_runner: Some(job_runner),
+            private: None,
             shares: None,
             own: None,
         };
@@ -447,6 +462,7 @@ mod tests {
             https: None,
             shutdown_grace: Duration::from_millis(20),
             job_runner: Some(job_runner),
+            private: None,
             shares: None,
             own: None,
         };

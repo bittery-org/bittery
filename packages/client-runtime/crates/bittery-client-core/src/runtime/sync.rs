@@ -286,7 +286,7 @@ impl Runtime {
                     *unfinished() = Some(refresh);
                     return Err(Failure::NoAnswer);
                 }
-                page => read_page(page?).ok_or(Failure::NoAnswer)?,
+                page => read_page(page?, &link.http).ok_or(Failure::NoAnswer)?,
             };
             pages += 1;
             let is_first = refresh.cursor == SyncCursor::Cold;
@@ -330,7 +330,7 @@ impl Runtime {
         let mut read = Refresh::default();
         loop {
             let page = self.fetch_page(link, PHASES[0], &read).await?;
-            let page = read_page(page).ok_or(Failure::NoAnswer)?;
+            let page = read_page(page, &link.http).ok_or(Failure::NoAnswer)?;
             read.vaults.extend(page.vaults);
             read.cursor = page.watermark;
             if !page.has_more {
@@ -771,7 +771,7 @@ struct Page {
 }
 
 /// `None` when it says something that cannot be.
-fn read_page(page: BootstrapItemsResponse) -> Option<Page> {
+fn read_page(page: BootstrapItemsResponse, http: &AuthHttpClient<'_>) -> Option<Page> {
     Some(match page {
         BootstrapItemsResponse::Vaults {
             has_more,
@@ -779,7 +779,10 @@ fn read_page(page: BootstrapItemsResponse) -> Option<Page> {
             sync_cursor,
             vaults,
         } => {
-            let vaults = vaults.iter().map(authority_vault).collect::<Result<_, _>>();
+            let vaults = vaults
+                .iter()
+                .map(|vault| authority_vault(vault, http))
+                .collect::<Result<_, _>>();
             Page {
                 phase: "vaults",
                 has_more,
@@ -805,7 +808,10 @@ fn read_page(page: BootstrapItemsResponse) -> Option<Page> {
     })
 }
 
-fn authority_vault(vault: &BootstrapVaultSummary) -> Result<AuthorityVaultRecord, RuntimeError> {
+fn authority_vault(
+    vault: &BootstrapVaultSummary,
+    http: &AuthHttpClient<'_>,
+) -> Result<AuthorityVaultRecord, RuntimeError> {
     if vault.key_version <= 0 {
         return Err(RuntimeError::new(
             RuntimeErrorCode::VersionEvidenceUnavailable,
@@ -820,7 +826,11 @@ fn authority_vault(vault: &BootstrapVaultSummary) -> Result<AuthorityVaultRecord
             VaultType::Team => AuthorityVaultType::Team,
         },
         icon: vault.icon.clone(),
-        image_url: vault.image_url.clone(),
+        image_url: {
+            let mut picture = vault.image_url.clone();
+            http.stable_picture(&mut picture);
+            picture
+        },
         short_form: vault.short_form.clone(),
         color: vault.color,
         encrypted_vault_key: vault.encrypted_vault_key.clone(),

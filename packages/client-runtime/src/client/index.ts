@@ -520,6 +520,14 @@ export interface RuntimeClient {
 	/** What a camera or a file found, or `null` when that is no Emergency Kit. */
 	readEmergencyKit(text: string): Promise<EmergencyKit | null>;
 	readServerCode(text: string): Promise<string | null>;
+	readServerRoutes(
+		input: AskFor<"readServerRoutes">,
+		options?: RuntimeCallOptions,
+	): Promise<AnswerTo<"serverRoutes">["origins"]>;
+	changeServerRoute(
+		input: AskFor<"changeServerRoute">,
+		options?: RuntimeCallOptions,
+	): Promise<AnswerTo<"serverRoutes">["origins"]>;
 	/** Works without an Account. The strength follows from how the password was made. */
 	makePassword(recipe: PasswordRecipe): Promise<NewPassword>;
 	readDeviceSessions(
@@ -1338,6 +1346,22 @@ export function createRuntimeClient(
 					options,
 				)
 			).user,
+		readServerRoutes: async (input, options) =>
+			(
+				await call(
+					{ type: "readServerRoutes", ...input },
+					"serverRoutes",
+					options,
+				)
+			).origins,
+		changeServerRoute: async (input, options) =>
+			(
+				await call(
+					{ type: "changeServerRoute", ...input },
+					"serverRoutes",
+					options,
+				)
+			).origins,
 		readDeviceSessions: async (input, options) =>
 			(
 				await call(

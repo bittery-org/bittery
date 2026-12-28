@@ -170,6 +170,24 @@ pub(crate) fn is_picture(url: &Url, server_url: &str) -> bool {
         .any(|path| url.as_str().starts_with(&format!("{server}{path}")))
 }
 
+/// Present a known direct route as the stable Account origin, so the host sends it
+/// through Core's picture transport even after the laptop changes address again.
+pub(crate) fn account_picture(
+    picture: &mut Option<String>,
+    server: &str,
+    routes: &[String],
+    key: Option<&str>,
+) {
+    if let Some(address) = picture.as_mut() {
+        if let Ok(url) = Url::parse(address) {
+            if let Some(route) = routes.iter().find(|route| is_picture(&url, route)) {
+                *address = address.replacen(route, server, 1);
+            }
+        }
+    }
+    open_picture(picture, server, key);
+}
+
 /// Adds the key to a picture that comes from this Server, and to no address of anybody else. The storage
 /// may stand below the same name, so the path counts as well.
 pub(crate) fn open_picture(picture: &mut Option<String>, server_url: &str, key: Option<&str>) {

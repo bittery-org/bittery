@@ -78,3 +78,42 @@ test("what somebody chose for an Invitation is still there when it could not be 
 	);
 	await account.runtime.close();
 });
+
+test("a paired Desktop can withdraw an Invitation but cannot make a broken link", async () => {
+	const { PlatformProvider } = await import("../platform");
+	const account = await openAccounts("mine");
+	await account.show([], []);
+	account.render(
+		<PlatformProvider
+			platform={{
+				serverUrl: "https://192.168.10.8:48220",
+				usesDesktopServer: true,
+				publicApi: () => {
+					throw new Error("no connection required");
+				},
+				openFile: async () => {},
+				onLogOut: () => {},
+			}}
+		>
+			<ItemsProvider>
+				<OpenInvitations
+					teamId="team"
+					invitations={[
+						{
+							id: "one",
+							email: "friend@example.test",
+							invitedBy: "Ada",
+							role: "member",
+							status: "pending",
+							createdAt: "2026-12-01T10:00:00Z",
+							expiresAt: "2099-12-01T10:00:00Z",
+							vaults: [],
+						} as never,
+					]}
+				/>
+			</ItemsProvider>
+		</PlatformProvider>,
+	);
+	expect(screen.queryByTestId("invitation-new-link")).toBeNull();
+	expect(screen.getByTestId("invitation-withdraw")).toBeTruthy();
+});
