@@ -52,7 +52,11 @@ const open = async () => {
 			),
 		)
 		.toBe(0);
-	await helper.evaluate(() => chrome.action.openPopup());
+	// On Linux without a desktop, Chrome has no active window for a moment after a popup has closed.
+	await expect(async () => {
+		await page.bringToFront();
+		await helper.evaluate(() => chrome.action.openPopup());
+	}).toPass({ timeout: 10_000 });
 };
 const text = () =>
 	helper.evaluate(
