@@ -5,7 +5,6 @@
 	"scripts": {
 		"check-types": "tsc --noEmit",
 		"dev": "vite dev --port 3003",
-		"start": "node .output/server/index.mjs",
 		"build": "vite build",
 		"preview": "vite preview",
 		"test": "bun test src",
