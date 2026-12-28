@@ -21,8 +21,10 @@ interface Details {
 	removedUserId?: string;
 	changedUserId?: string;
 	newOwnerId?: string;
-	/** Of somebody who is not in the Team any more. */
+	/** Of somebody who is not in the Team any more, or the new one of the Team. */
 	name?: string;
+	/** Of an Invitation. */
+	email?: string;
 }
 
 const detailsOf = ({ metadataJson }: AuditLogEvent): Details => {
@@ -94,6 +96,14 @@ export function eventWord(event: AuditLogEvent, known: KnownNames): string {
 			return m.event_vault_hidden({ vault: vaultNamed() });
 		case "item_created":
 			return m.event_item_created({ item: itemNamed() });
+		case "item_updated":
+			return m.event_item_updated({ item: itemNamed() });
+		case "item_file_added":
+			return m.event_file_added({ item: itemNamed() });
+		case "item_file_renamed":
+			return m.event_file_renamed({ item: itemNamed() });
+		case "item_file_deleted":
+			return m.event_file_deleted({ item: itemNamed() });
 		case "item_deleted":
 			return m.event_item_deleted({ item: itemNamed() });
 		case "item_permanently_deleted":
@@ -110,10 +120,30 @@ export function eventWord(event: AuditLogEvent, known: KnownNames): string {
 			return m.event_link_opened();
 		case "share_access_failed":
 			return m.event_link_refused();
+		case "share_links_closed":
+			return m.event_links_closed();
+		case "share_links_opened":
+			return m.event_links_opened();
 		case "team_member_joined":
 			return m.event_team_joined();
 		case "team_member_removed":
-			return m.event_team_left({ person: personNamed() });
+			return details.reason === "voluntary_leave"
+				? m.event_team_gone()
+				: m.event_team_left({ person: details.name ?? personNamed() });
+		case "team_renamed":
+			return m.event_team_renamed({ name: details.name ?? "" });
+		case "team_picture_changed":
+			return m.event_team_picture();
+		case "team_invitation_sent":
+			return m.event_invited({ email: details.email ?? m.admin_somebody() });
+		case "team_invitation_resent":
+			return m.event_invited_again({
+				email: details.email ?? m.admin_somebody(),
+			});
+		case "team_invitation_cancelled":
+			return m.event_invitation_gone({
+				email: details.email ?? m.admin_somebody(),
+			});
 		case "team_account_locked":
 			return m.event_account_locked({ person: details.name ?? personNamed() });
 		case "team_account_unlocked":

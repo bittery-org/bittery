@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use axum::http::{Method, StatusCode};
 use serde_json::json;
 use sqlx::{query, PgPool};
@@ -12,17 +10,6 @@ use crate::test_support::{
     assert_problem, assign_user_to_team, authenticated_json_headers, own_vault_key, seed_item,
     seed_team, seed_user, seed_vault, seed_vault_key, with_api_test_app,
 };
-
-fn sample_member_map() -> HashMap<String, TeamMemberRow> {
-    HashMap::from([(
-        "user_1".to_string(),
-        TeamMemberRow {
-            id: "user_1".to_string(),
-            name: Some("Alice".to_string()),
-            email: Some("alice@example.com".to_string()),
-        },
-    )])
-}
 
 #[test]
 fn normalize_input_applies_defaults_and_trims_search() {
@@ -173,6 +160,8 @@ fn to_audit_event_maps_actor_entity_network_and_metadata() {
     let row = AuditEventRow {
         id: "audit_1".to_string(),
         user_id: "user_1".to_string(),
+        name: Some("Alice".to_string()),
+        email: Some("alice@example.com".to_string()),
         action: "password_changed".to_string(),
         entity_type: Some("user".to_string()),
         entity_id: Some("user_1".to_string()),
@@ -183,7 +172,7 @@ fn to_audit_event_maps_actor_entity_network_and_metadata() {
         created_at: datetime!(2025-05-02 12:30 UTC),
     };
 
-    let event = to_audit_event(row, &sample_member_map());
+    let event = to_audit_event(row);
 
     assert_eq!(event.id, "audit_1");
     assert_eq!(event.timestamp, "2025-05-02T12:30:00Z");
@@ -207,6 +196,8 @@ fn to_share_access_event_maps_failure_metadata() {
         id: "share_access_1".to_string(),
         share_link_id: "share_link_1".to_string(),
         created_by_id: "user_1".to_string(),
+        created_by_name: Some("Alice".to_string()),
+        created_by_email: Some("alice@example.com".to_string()),
         accessed_by_email: Some("guest@example.com".to_string()),
         success: false,
         failure_reason: Some("expired".to_string()),
@@ -214,7 +205,7 @@ fn to_share_access_event_maps_failure_metadata() {
         accessed_at: datetime!(2025-05-02 12:45 UTC),
     };
 
-    let event = to_share_access_event(row, &sample_member_map());
+    let event = to_share_access_event(row);
 
     assert_eq!(event.id, "share_access_1");
     assert_eq!(event.timestamp, "2025-05-02T12:45:00Z");
@@ -299,6 +290,8 @@ fn to_audit_event_drops_non_object_metadata() {
     let row = AuditEventRow {
         id: "audit_2".to_string(),
         user_id: "user_1".to_string(),
+        name: Some("Alice".to_string()),
+        email: Some("alice@example.com".to_string()),
         action: "custom_event".to_string(),
         entity_type: None,
         entity_id: None,
@@ -309,7 +302,7 @@ fn to_audit_event_drops_non_object_metadata() {
         created_at: OffsetDateTime::UNIX_EPOCH,
     };
 
-    let event = to_audit_event(row, &sample_member_map());
+    let event = to_audit_event(row);
 
     assert_eq!(event.action_group, AuditActionGroup::Other);
     assert_eq!(event.metadata, None);
@@ -497,12 +490,12 @@ async fn team_events_return_paginated_merged_results_with_cursor() {
 async fn a_filter_finds_what_is_older_than_everything_else_and_pages_miss_nothing() {
     with_api_test_app("audit_team_events_all", |app| async move {
         let fixture = build_audit_router_fixture(&app.pool).await;
-        query("INSERT INTO audit_log (id, user_id, action, created_at) SELECT 'event-' || n, $1, CASE WHEN n = 700 THEN 'custom_event' ELSE 'item_updated' END, timestamptz '2025-05-03 09:00+00' - (n / 3) * interval '0.5 seconds' FROM generate_series(1, 700) AS n")
+        query("INSERT INTO audit_log (id, user_id, team_id, action, created_at) SELECT 'event-' || n, $1, 'audit_team_main', CASE WHEN n = 700 THEN 'custom_event' ELSE 'item_updated' END, timestamptz '2025-05-03 09:00+00' - (n / 3) * interval '0.5 seconds' FROM generate_series(1, 700) AS n")
             .bind(&fixture.owner_user_id)
             .execute(&app.pool)
             .await
             .unwrap();
-        query("INSERT INTO share_access_log (id, share_link_id, success, accessed_at) SELECT 'opened-' || n, $1, true, timestamptz '2025-05-03 09:00+00' - n * interval '1 second' FROM generate_series(1, 50) AS n")
+        query("INSERT INTO share_access_log (id, share_link_id, team_id, success, accessed_at) SELECT 'opened-' || n, $1, 'audit_team_main', true, timestamptz '2025-05-03 09:00+00' - n * interval '1 second' FROM generate_series(1, 50) AS n")
             .bind(&fixture.share_link_id)
             .execute(&app.pool)
             .await
@@ -840,7 +833,7 @@ async fn build_audit_router_fixture(pool: &PgPool) -> AuditRouterFixture {
         pool,
         &vault_id,
         "Audit Vault",
-        "personal",
+        "team",
         &owner_user_id,
         Some(&team_id),
     )
@@ -905,7 +898,7 @@ async fn seed_audit_event(
     created_at: OffsetDateTime,
 ) {
     query(
-			"INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, ip_address, user_agent, metadata, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+			"INSERT INTO audit_log (id, user_id, team_id, action, entity_type, entity_id, ip_address, user_agent, metadata, created_at) VALUES ($1, $2, (SELECT team_id FROM \"user\" WHERE id = $2), $3, $4, $5, $6, $7, $8, $9)",
 		)
 		.bind(event_id)
 		.bind(user_id)
@@ -932,7 +925,7 @@ async fn seed_share_access_event(
     accessed_at: OffsetDateTime,
 ) {
     query(
-			"INSERT INTO share_access_log (id, share_link_id, accessed_by_email, success, failure_reason, accessed_at) VALUES ($1, $2, $3, $4, $5, $6)",
+			"INSERT INTO share_access_log (id, share_link_id, team_id, accessed_by_email, success, failure_reason, accessed_at) VALUES ($1, $2, (SELECT v.team_id FROM share_link sl JOIN item i ON i.id = sl.item_id JOIN vault v ON v.id = i.vault_id WHERE sl.id = $2), $3, $4, $5, $6)",
 		)
 		.bind(event_id)
 		.bind(share_link_id)

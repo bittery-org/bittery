@@ -18,7 +18,7 @@ pub(crate) async fn record<'e>(
     action: &str,
     metadata: Option<Value>,
 ) -> Result<(), AppError> {
-    query("INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, ip_address, user_agent, metadata, created_at) VALUES ($1, $2, $3, 'user', $2, $4, left($5, 512), $6, now())")
+    query("INSERT INTO audit_log (id, user_id, user_name, team_id, action, entity_type, entity_id, ip_address, user_agent, metadata, created_at) VALUES ($1, $2, (SELECT name FROM \"user\" WHERE id = $2), (SELECT team_id FROM \"user\" WHERE id = $2), $3, 'user', $2, $4, left($5, 512), $6, now())")
         .bind(generate_resource_id("audit"))
         .bind(user_id)
         .bind(action)
@@ -69,7 +69,7 @@ async fn count_failure(
         .execute(&mut *transaction)
         .await
         .map_err(failed)?;
-    let events: Vec<(String, Option<String>)> = query_as("SELECT id, ip_address FROM audit_log WHERE user_id = $1 AND action = $2 AND created_at > now() - interval '1 hour' ORDER BY created_at DESC")
+    let events: Vec<(String, Option<String>)> = query_as("SELECT id, ip_address FROM audit_log WHERE user_id = $1 AND action = $2 AND team_id IS NOT DISTINCT FROM (SELECT team_id FROM \"user\" WHERE id = $1) AND created_at > now() - interval '1 hour' ORDER BY created_at DESC")
         .bind(user_id)
         .bind(action)
         .fetch_all(&mut *transaction)

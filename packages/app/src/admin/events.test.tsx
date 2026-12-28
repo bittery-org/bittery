@@ -74,3 +74,18 @@ test("whoever was added is named so that nobody else is meant", () => {
 	expect(rows()[1]).toContain("Added Ada to");
 	expect(rows()[1]).not.toContain("ada@example.test");
 });
+
+test("somebody who has left is named where others did something to them", () => {
+	const ada = person("ada", "Ada Example");
+	const gone = person("gone", "Oskar Lindner");
+	const added = event("2", ada, {
+		action: "vault_member_added",
+		entity: { id: "club", type: "vault" },
+		metadataJson: JSON.stringify({ addedUserId: "gone" }),
+	});
+	render(<Events events={[event("1", gone), added]} people={[ada]} />, {
+		wrapper: I18nProvider,
+	});
+	expect(rows()[0]).toContain("Oskar Lindner");
+	expect(rows()[1]).toContain("Added Oskar Lindner to");
+});

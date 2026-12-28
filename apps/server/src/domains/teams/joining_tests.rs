@@ -475,7 +475,7 @@ async fn a_team_sees_what_a_member_does_from_joining_on() {
     with_api_test_app("join_history", |app| async move {
         seed(&app.pool).await;
         let act = async |moment: &str| {
-            query("INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, ip_address) VALUES ($1, 'bob', 'item_created', 'item', $1, '203.0.113.7')")
+            query("INSERT INTO audit_log (id, user_id, team_id, action, entity_type, entity_id, ip_address) VALUES ($1, 'bob', (SELECT team_id FROM \"user\" WHERE id = 'bob'), 'item_created', 'item', $1, '203.0.113.7')")
                 .bind(moment)
                 .execute(&app.pool)
                 .await

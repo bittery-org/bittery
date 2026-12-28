@@ -4154,15 +4154,10 @@ async fn vault_attachment_handlers_cover_presign_and_access_paths() {
 					"second Rename must not replace Attachment key-envelope authority",
 				);
 
-				let blocked_delete_response = app
+				let deleted_by_member = app
 					.api_json(Method::DELETE, &format!("/api/v1/attachments/{}", fixture.attachment_id), None, member_headers)
 					.await;
-				blocked_delete_response.assert_contract_status();
-				assert_problem(
-					&blocked_delete_response.body,
-					"FORBIDDEN",
-					"You can only delete your own attachments",
-				);
+				assert_eq!(deleted_by_member.status, StatusCode::OK, "{}", deleted_by_member.body);
         },
     )
     .await;

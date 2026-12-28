@@ -55,7 +55,7 @@ pub(crate) async fn end_vault_access(
         .map(|_| generate_resource_id("audit"))
         .collect();
     let (handed_over, new_owners): (Vec<String>, Vec<String>) = handovers.into_iter().unzip();
-    query("INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, metadata, created_at) SELECT handover.id, $4, 'vault_ownership_transferred', 'vault', vault_id, jsonb_build_object('previousOwnerId', $5::text, 'newOwnerId', new_owner_id), now() FROM unnest($1::text[], $2::text[], $3::text[]) AS handover(id, vault_id, new_owner_id) JOIN vault ON vault.id = vault_id AND vault.team_id IS NOT NULL")
+    query("INSERT INTO audit_log (id, user_id, user_name, team_id, action, entity_type, entity_id, metadata, created_at) SELECT handover.id, $4, (SELECT name FROM \"user\" WHERE id = $4), vault.team_id, 'vault_ownership_transferred', 'vault', vault_id, jsonb_build_object('previousOwnerId', $5::text, 'newOwnerId', new_owner_id), now() FROM unnest($1::text[], $2::text[], $3::text[]) AS handover(id, vault_id, new_owner_id) JOIN vault ON vault.id = vault_id AND vault.team_id IS NOT NULL")
         .bind(&ids)
         .bind(&handed_over)
         .bind(&new_owners)

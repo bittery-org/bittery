@@ -4,11 +4,13 @@ pub(crate) use upload_reservation::{
     grant as create_vault_attachment_upload, register as create_vault_attachment,
 };
 
+use serde_json::json;
 use sqlx::{query, query_as, query_scalar, PgPool};
 use time::OffsetDateTime;
 
 use super::{
     access::{assert_item_write_access, assert_read_access, load_item_row},
+    items::insert_item_audit_log,
     key::{is_storable_ciphertext, require_current_vault_key, FILE_NAME_CIPHERTEXT_MAX_BYTES},
     AttachmentDownloadResponse, CreateAttachmentInput, CreateAttachmentResponse,
     CreateAttachmentUploadInput, CreateAttachmentUploadResponse, UpdateAttachmentInput,
@@ -92,7 +94,15 @@ async fn insert_registered_attachment(
         user_id,
     )
     .await?;
-    Ok(())
+    insert_item_audit_log(
+        &mut **transaction,
+        "item_file_added",
+        &input.item_id,
+        user_id,
+        &scoped_item.vault_id,
+        json!({}),
+    )
+    .await
 }
 
 pub(crate) async fn list_vault_attachments_page(
@@ -242,6 +252,15 @@ pub(crate) async fn update_vault_attachment(
         user_id,
     )
     .await?;
+    insert_item_audit_log(
+        &mut *transaction,
+        "item_file_renamed",
+        &attachment.item_id,
+        user_id,
+        &attachment.vault_id,
+        json!({}),
+    )
+    .await?;
     transaction
         .commit()
         .await
@@ -256,16 +275,7 @@ pub(crate) async fn delete_vault_attachment(
 ) -> Result<(), AppError> {
     let (mut transaction, attachment) =
         begin_attachment_change(pool, user_id, attachment_id).await?;
-    match attachment.role {
-        VaultRole::Owner | VaultRole::Admin => {}
-        VaultRole::Member if attachment.uploaded_by == user_id => {}
-        VaultRole::Member => {
-            return Err(AppError::forbidden(
-                "You can only delete your own attachments",
-            ))
-        }
-        VaultRole::ReadOnly => return Err(AppError::forbidden("Access denied")),
-    }
+    assert_item_write_access(attachment.role, "Access denied")?;
     let deleted =
         query("DELETE FROM item_attachment WHERE id = $1 AND vault_id = $2 AND storage_key = $3")
             .bind(attachment_id)
@@ -283,6 +293,15 @@ pub(crate) async fn delete_vault_attachment(
         &attachment.item_id,
         Some(&attachment.vault_id),
         user_id,
+    )
+    .await?;
+    insert_item_audit_log(
+        &mut *transaction,
+        "item_file_deleted",
+        &attachment.item_id,
+        user_id,
+        &attachment.vault_id,
+        json!({}),
     )
     .await?;
     transaction

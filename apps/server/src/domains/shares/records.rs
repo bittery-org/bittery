@@ -76,7 +76,7 @@ pub async fn log_share_refusal(
     // Two refusals at once would both find no entry to count on.
     let key = format!("share-refusal:{share_link_id}");
     acquire_advisory_lock(&mut *transaction, &key, LOG_FAILED).await?;
-    let counted = query("UPDATE share_access_log SET tries = tries + 1, accessed_by_email = $3, accessed_at = clock_timestamp() WHERE id = (SELECT id FROM share_access_log WHERE share_link_id = $1 AND NOT success AND failure_reason = $2 AND accessed_at > now() - interval '1 hour' ORDER BY accessed_at DESC LIMIT 1)")
+    let counted = query("UPDATE share_access_log SET tries = tries + 1, accessed_by_email = $3, accessed_at = clock_timestamp() WHERE id = (SELECT id FROM share_access_log WHERE share_link_id = $1 AND NOT success AND failure_reason = $2 AND team_id IS NOT DISTINCT FROM (SELECT v.team_id FROM share_link sl JOIN item i ON i.id = sl.item_id JOIN vault v ON v.id = i.vault_id WHERE sl.id = $1) AND accessed_at > now() - interval '1 hour' ORDER BY accessed_at DESC LIMIT 1)")
         .bind(share_link_id)
         .bind(reason)
         .bind(email)
@@ -97,7 +97,7 @@ pub async fn log_share_access<'e>(
     refusal: Option<&str>,
 ) -> Result<(), AppError> {
     query(
-		"INSERT INTO share_access_log (id, share_link_id, accessed_by_email, success, failure_reason, accessed_at) VALUES ($1, $2, $3, $4, $5, $6)",
+		"INSERT INTO share_access_log (id, share_link_id, team_id, accessed_by_email, success, failure_reason, accessed_at) VALUES ($1, $2, (SELECT v.team_id FROM share_link sl JOIN item i ON i.id = sl.item_id JOIN vault v ON v.id = i.vault_id WHERE sl.id = $2), $3, $4, $5, $6)",
 	)
 	.bind(generate_resource_id("share_access"))
 	.bind(share_link_id)

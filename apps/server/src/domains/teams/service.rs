@@ -161,19 +161,33 @@ pub(crate) async fn update_team(
     user_id: &str,
     input: UpdateTeamInput,
 ) -> Result<(), AppError> {
-    assert_manages_team(pool, user_id, &input.team_id).await?;
     let fits = |name: &str| !name.trim().is_empty() && name.chars().count() <= VAULT_NAME_MAX_CHARS;
     if !input.name.as_deref().is_none_or(fits) {
         return Err(AppError::bad_request("Invalid team name"));
     }
-    query("UPDATE team SET name = COALESCE($1, name), updated_at = $2 WHERE id = $3")
-        .bind(input.name)
+    let failed = |error| database_error(error, "Failed to update team");
+    let mut transaction = begin_sync_event_transaction(pool).await.map_err(failed)?;
+    assert_manages_team(&mut *transaction, user_id, &input.team_id).await?;
+    let Some(name) = input.name else {
+        return Ok(());
+    };
+    query("UPDATE team SET name = $1, updated_at = $2 WHERE id = $3")
+        .bind(&name)
         .bind(OffsetDateTime::now_utc())
         .bind(&input.team_id)
-        .execute(pool)
+        .execute(&mut *transaction)
         .await
-        .map_err(|error| database_error(error, "Failed to update team"))?;
-    Ok(())
+        .map_err(failed)?;
+    insert_audit_event(
+        &mut *transaction,
+        user_id,
+        "team_renamed",
+        "team",
+        &input.team_id,
+        Some(json!({ "name": name })),
+    )
+    .await?;
+    transaction.commit().await.map_err(failed)
 }
 
 /// The storage service gets the picture before anything is locked, because it may be slow.
@@ -218,6 +232,15 @@ async fn change_team_image(
         .execute(&mut *transaction)
         .await
         .map_err(|error| database_error(error, "Failed to change team image"))?;
+    insert_audit_event(
+        &mut *transaction,
+        user_id,
+        "team_picture_changed",
+        "team",
+        team_id,
+        None,
+    )
+    .await?;
     transaction
         .commit()
         .await

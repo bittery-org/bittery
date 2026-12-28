@@ -73,8 +73,8 @@ pub fn hash_token(token: &str) -> String {
     hex::encode(Sha256::digest(token.as_bytes()))
 }
 
-/// An entry about a Vault or something in it. Only the administrators of a Team read the log, so there is
-/// none about a personal Vault.
+/// An entry about a Vault or something in it, for the Team that has the Vault. Only the administrators of a
+/// Team read the log, so there is none about a personal Vault.
 pub async fn insert_vault_audit_event<'e>(
     executor: impl sqlx::Executor<'e, Database = Postgres>,
     vault_id: &str,
@@ -84,7 +84,7 @@ pub async fn insert_vault_audit_event<'e>(
     entity_id: &str,
     metadata: Option<Value>,
 ) -> Result<(), AppError> {
-    query("INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, metadata, created_at) SELECT $1, $2, $3, $4, $5, $6, $7 FROM vault WHERE id = $8 AND team_id IS NOT NULL")
+    query("INSERT INTO audit_log (id, user_id, user_name, team_id, action, entity_type, entity_id, metadata, created_at) SELECT $1, $2, (SELECT name FROM \"user\" WHERE id = $2), team_id, $3, $4, $5, $6, $7 FROM vault WHERE id = $8 AND team_id IS NOT NULL")
         .bind(generate_resource_id("audit"))
         .bind(user_id)
         .bind(action)
@@ -99,7 +99,7 @@ pub async fn insert_vault_audit_event<'e>(
     Ok(())
 }
 
-/// An entry that is not about a Vault.
+/// An entry that is not about a Vault, for the Team in which the person is now.
 pub async fn insert_audit_event<'e>(
     executor: impl sqlx::Executor<'e, Database = Postgres>,
     user_id: &str,
@@ -108,7 +108,7 @@ pub async fn insert_audit_event<'e>(
     entity_id: &str,
     metadata: Option<Value>,
 ) -> Result<(), AppError> {
-    query("INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, metadata, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)")
+    query("INSERT INTO audit_log (id, user_id, user_name, team_id, action, entity_type, entity_id, metadata, created_at) VALUES ($1, $2, (SELECT name FROM \"user\" WHERE id = $2), (SELECT team_id FROM \"user\" WHERE id = $2), $3, $4, $5, $6, $7)")
         .bind(generate_resource_id("audit"))
         .bind(user_id)
         .bind(action)

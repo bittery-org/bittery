@@ -358,11 +358,37 @@ pub(crate) async fn apply_update_item(
         user_id,
     )
     .await?;
+    if updates_ciphertext && !has_logged_edit(transaction, user_id, &existing_item).await? {
+        insert_item_audit_log(
+            &mut **transaction,
+            "item_updated",
+            &input.item_id,
+            user_id,
+            &existing_item.vault_id,
+            json!({}),
+        )
+        .await?;
+    }
 
     Ok(ItemEffect::Applied {
         item_id: input.item_id,
         version: new_version,
     })
+}
+
+/// The edits of one person within an hour are one entry, with the time of the first one.
+async fn has_logged_edit(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+    item: &DbBootstrapItemRow,
+) -> Result<bool, AppError> {
+    query_scalar("SELECT EXISTS(SELECT 1 FROM audit_log WHERE action = 'item_updated' AND entity_id = $1 AND user_id = $2 AND metadata::jsonb->>'vaultId' = $3 AND created_at > now() - interval '1 hour')")
+        .bind(&item.id)
+        .bind(user_id)
+        .bind(&item.vault_id)
+        .fetch_one(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to look for an earlier edit"))
 }
 
 /// The Vault-level refusal that stops a write, if there is one.
