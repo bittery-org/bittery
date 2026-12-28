@@ -152,16 +152,16 @@ impl SrpInt {
 
     /// Modular exponentiation
     ///
-    /// Not constant-time: `num_bigint::BigUint::modpow` uses a variable-window
-    /// sliding-window exponentiation whose memory access pattern and iteration
-    /// count depend on the exponent, and the intermediate multiplications are
-    /// not masked. Most call sites pass a secret exponent (the ephemerals `a`
-    /// and `b`, the password-derived `x`, and `a + u*x`).
+    /// Not constant-time: for an odd modulus `num_bigint::BigUint::modpow` uses a fixed 4-bit window.
+    /// How many steps it takes depends on the length of the exponent, and which of its precomputed
+    /// powers it reads depends on the bits. The multiplications are not masked. Most call sites pass a
+    /// secret exponent (the ephemerals `a` and `b`, the password-derived `x`, and `a + u*x`).
     ///
     /// This is accepted for now because the alternative is replacing the bignum
     /// backend with a constant-time one, which is a large change to the most
-    /// safety-critical arithmetic in the crate. The ephemeral exponents are
-    /// freshly drawn per session, and the SRP handshake runs across a network
+    /// safety-critical arithmetic in the crate. The ephemeral exponents are used for one
+    /// session. `x` is not: it is the same in every sign-in until the password, the Secret Key or
+    /// the salt changes. The SRP handshake runs across a network
     /// boundary rather than co-resident with an attacker's measurement code.
     /// Revisit if SRP ever runs somewhere an attacker can observe the process.
     pub fn mod_pow(&self, exponent: &SrpInt, modulus: &SrpInt) -> Self {
