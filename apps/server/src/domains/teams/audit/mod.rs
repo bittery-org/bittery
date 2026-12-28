@@ -66,8 +66,8 @@ struct Place {
     id: String,
 }
 
-/// Everything that happened in the Team, also what somebody did who has left it since. Whoever is still there
-/// has their present name.
+/// Everything that happened in the Team, also what somebody did who has left it since. A name is the one from that time,
+/// so nobody rewrites the log by taking another one.
 async fn load_audit_events(
     pool: &PgPool,
     filter: &AuditEventFilter<'_>,
@@ -75,7 +75,7 @@ async fn load_audit_events(
     result_filter: &str,
 ) -> Result<Vec<AuditEventRow>, AppError> {
     query_as::<_, AuditEventRow>(
-		"SELECT event.*, COALESCE(member.name, event.user_name) AS name, member.email
+		"SELECT event.*, event.user_name AS name, member.email
 		 FROM (
 		   SELECT *,
 		     action LIKE '%\\_rejected' OR action LIKE '%\\_failed' OR action = 'recovery_verification_locked' AS failed

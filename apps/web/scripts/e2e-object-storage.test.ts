@@ -137,6 +137,19 @@ test("object-store fixture verifies received bytes and exposes the exact S3 chec
 				).status,
 			).toBe(400);
 		}
+		// The address of an upload takes one file.
+		for (const [target, expected] of [
+			[`${url}-once`, 200],
+			[`${url}-once`, 412],
+		] as const) {
+			const once = { "if-none-match": "*" };
+			const answer = await fetch(target, {
+				method: "PUT",
+				headers: once,
+				body,
+			});
+			expect(answer.status).toBe(expected);
+		}
 		// A header that the URL does not sign is refused, as the real services do.
 		expect(
 			(await fetch(`${url}-unsigned`, { method: "PUT", headers, body })).status,
@@ -211,13 +224,16 @@ test("object-store fixture verifies received bytes and exposes the exact S3 chec
 			headers: {
 				origin: "http://localhost:3010",
 				"access-control-request-method": "PUT",
-				"access-control-request-headers": "x-amz-checksum-sha256",
+				"access-control-request-headers":
+					"if-none-match, x-amz-checksum-sha256",
 			},
 		});
 		expect(cors.status).toBe(204);
-		expect(
-			cors.headers.get("access-control-allow-headers")?.split(", "),
-		).toContain("x-amz-checksum-sha256");
+		const allowed = cors.headers
+			.get("access-control-allow-headers")
+			?.split(", ");
+		expect(allowed).toContain("x-amz-checksum-sha256");
+		expect(allowed).toContain("if-none-match");
 		expect(
 			cors.headers.get("access-control-allow-methods")?.split(", "),
 		).toContain("HEAD");

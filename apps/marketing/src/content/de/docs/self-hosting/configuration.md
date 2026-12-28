@@ -156,7 +156,7 @@ Setze die ersten vier Variablen gemeinsam oder lass alle vier weg.
 
 Eine einzelne Datei darf bis zu 100 MB groß sein. Sie zählt bei der Person, die sie hochgeladen hat, auch in einem geteilten Tresor und solange ihr Eintrag im Papierkorb liegt. Nach dem endgültigen Löschen kann es 15 Minuten dauern, bis der Platz wieder frei ist. Bei Dateien, die vor weniger als zwei Stunden hochgeladen wurden, kann es länger dauern.
 
-Für die Grenze zählt die Größe vor dem Verschlüsseln. Im Speicher belegt eine Datei fast doppelt so viel Platz. Bilder von Tresoren und vom Team zählen mit.
+Für die Grenze zählt die Größe vor dem Verschlüsseln. Im Speicher belegt eine Datei kaum mehr. Bilder von Tresoren und vom Team zählen mit.
 
 ## Feste Grenzen
 
@@ -167,7 +167,7 @@ Diese Grenzen verhindern, dass eine einzelne Person die Festplatte für alle fü
 | Einträge in einem Tresor, auch im Papierkorb | 20.000 Einträge und 200 MB |
 | Einträge in allen Tresoren, die einer Person gehören | 50.000 Einträge und 1 GB |
 | Tresore, die einer Person gehören | 1.000 |
-| Änderungen einer Person in einer Stunde, jeder importierte Eintrag zählt als eine | 20.000 |
+| Änderungen einer Person in der letzten Stunde, nach denen die nächste warten muss. Jeder importierte Eintrag zählt als eine | 20.000 |
 
 Was nicht mehr passt, bleibt unter „Nicht gespeichert“ auf dem Gerät. Nach zu vielen Änderungen in einer Stunde wartet die App und macht dann von selbst weiter.
 

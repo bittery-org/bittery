@@ -550,7 +550,7 @@ The app has two halves. The page in its window shows what you see. The process b
 - **A link from a website** (`bittery-app:open`) can only name a server. The app shows its host and sends and changes nothing before you agree.
 - **Before you sign in**, the page has a few questions for a server, for example whether it is there at all. They go through the process as well, to the address you typed and nowhere else, and never carry anything of an account.
 - **Its content security policy** allows no script but its own and no connection but the one to the process. Pictures may come from any address, because every server has its own.
-- **A file that you save** gets the mark of a download on macOS and Windows, so that the system asks before it runs one. Its suggested name has no signs that nobody sees or that turn the order of the letters around.
+- **A file that you save** gets the mark of a download on macOS and Windows, so that the system asks before it runs one. A disk that cannot keep such marks, for example a USB stick with FAT, drops it. Its suggested name has no signs that nobody sees or that turn the order of the letters around.
 
 ### New Releases of the Desktop App
 
@@ -641,7 +641,7 @@ An entry is deleted after one year. That an account was deleted stays, with its 
 | Symmetric encryption | AES-256-GCM (`AES-GCM-AAD-V1`) |
 | Ciphertext binding | Deterministic entity context for items and attachments |
 | Attachment content | AES-256-GCM in pieces of 64 KiB, a key for each upload |
-| GCM IV length | 96 bits (random per operation) |
+| GCM IV length | 96 bits, random for each operation. The pieces of an attachment are counted instead, under a key of their own |
 | Login KDF hardening | Baseline policy checks + local parameter pinning |
 | Asymmetric encryption | HPKE with X25519 and ML-KEM-768 (X-Wing), HKDF-SHA256 and AES-256-GCM |
 | SRP group | 4,096-bit safe prime (RFC 5054) |

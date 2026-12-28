@@ -13,7 +13,7 @@ function setCorsHeaders(response) {
 	response.setHeader("access-control-allow-origin", "*");
 	response.setHeader(
 		"access-control-allow-headers",
-		"authorization, content-length, content-type, x-amz-checksum-sha256, x-amz-date",
+		"authorization, content-length, content-type, if-none-match, x-amz-checksum-sha256, x-amz-date",
 	);
 	response.setHeader(
 		"access-control-allow-methods",
@@ -94,6 +94,10 @@ const server = createServer(async (request, response) => {
 		const providedChecksum = request.headers["x-amz-checksum-sha256"];
 		if (providedChecksum !== undefined && providedChecksum !== checksum) {
 			response.writeHead(400).end("Checksum mismatch");
+			return;
+		}
+		if (request.headers["if-none-match"] === "*" && objects.has(key)) {
+			response.writeHead(412).end("There is an object already");
 			return;
 		}
 		objects.set(key, {

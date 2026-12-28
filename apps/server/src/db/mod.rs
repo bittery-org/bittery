@@ -51,9 +51,7 @@ pub(crate) static MIGRATIONS: Migrator = sqlx::migrate!();
 
 /// Changes nothing in a database that this version cannot go on with.
 pub async fn run_migrations(pool: &PgPool) -> Result<(), Box<dyn Error + Send + Sync>> {
-    if has_accounts_of_before_argon2id(pool).await? {
-        return Err(BEFORE_ARGON2ID.into());
-    }
+    assert_accounts_can_be_opened(pool).await?;
     let first = MIGRATIONS.iter().map(|migration| migration.version).min();
     match MIGRATIONS.run(pool).await {
         Err(MigrateError::VersionMissing(version)) if Some(version) < first => {
@@ -66,7 +64,19 @@ pub async fn run_migrations(pool: &PgPool) -> Result<(), Box<dyn Error + Send + 
 
 const BEFORE_THE_FIRST_MIGRATION: &str = "This database is from a Bittery before its first release, and this version cannot read it. Nothing in it was changed. To keep what is in it, start the version that made it, export your items there and import them into a Bittery with a new, empty database. To begin again, name an empty database in DATABASE_URL.";
 
+/// The migration since which Argon2id makes the keys. This version opens no Account from before it.
+pub(crate) const ARGON2ID: i64 = 20_261_228_121_456;
+
 /// Only the devices of a person could make the keys anew, and nobody but the first testers has such an Account.
+pub(crate) async fn assert_accounts_can_be_opened(
+    pool: &PgPool,
+) -> Result<(), Box<dyn Error + Send + Sync>> {
+    if has_accounts_of_before_argon2id(pool).await? {
+        return Err(BEFORE_ARGON2ID.into());
+    }
+    Ok(())
+}
+
 async fn has_accounts_of_before_argon2id(pool: &PgPool) -> Result<bool, sqlx::Error> {
     let names_a_profile: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'user' AND column_name = 'kdf_algorithm')",
@@ -81,7 +91,7 @@ async fn has_accounts_of_before_argon2id(pool: &PgPool) -> Result<bool, sqlx::Er
         .await
 }
 
-const BEFORE_ARGON2ID: &str = "The accounts in this database were made by a Bittery that turned passwords into keys in an older way, and this version cannot open them. Nothing in it was changed. To keep what is in it, start the version you had before, export your items there and import them into a Bittery with a new, empty database. To begin again, name an empty database in DATABASE_URL.";
+const BEFORE_ARGON2ID: &str = "The accounts in this database were made by a Bittery that turned passwords into keys in an older way, and this version cannot open them. Nothing in it was changed. To keep what is in it, start the version you had before, export your items there and import them into a Bittery with a new, empty database. To begin again, give this version an empty database or an empty data folder.";
 
 const FROM_A_NEWER_RELEASE: &str = "A newer release of Bittery has changed this database, and this one cannot read it. Start the newer release, or go back with a backup from before the update. How to do that stands here: https://bittery.com/docs/self-hosting/updating";
 

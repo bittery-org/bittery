@@ -119,7 +119,7 @@ fn damaged_secrets_are_never_replaced_by_new_ones() {
     assert_eq!(text, "JWT_SECRET=kept\n");
 }
 
-const PRESENT: i64 = 20_261_226_000_000;
+const PRESENT: i64 = 20_261_228_121_456;
 const SECRETS: &str = "JWT_SECRET=x\nBITTERY_DOOR_KEY=k7qm-x2pd-9rtw-h4vz-c3nb\n";
 
 /// A backup of this content, as a folder.
@@ -275,6 +275,21 @@ fn a_backup_of_a_newer_release_or_with_its_files_elsewhere_does_not_fit() {
         about.database = 20_991_231_000_000;
         assert!(backup::assert_fits(&about, has_files).is_err());
     }
+}
+
+/// The start would refuse its Accounts only when what was here before is gone already.
+#[test]
+fn a_backup_whose_accounts_nobody_can_open_any_more_replaces_nothing() {
+    let folder = TestFolder::ready();
+    let before = sealed(&folder, 20_261_226_095_905, true, &WHOLE);
+    assert!(refused(&folder, &before).contains("in an older way"));
+
+    // Laid ready by the release before, and taken over by this one.
+    let parts = sealed(&folder, PRESENT, true, &WHOLE);
+    let mut about = backup::prepare(&folder, &parts, false).unwrap();
+    about.database = 20_261_226_095_905;
+    let why = backup::assert_fits(&about, true).unwrap_err().to_string();
+    assert!(why.contains("in an older way"), "{why}");
 }
 
 #[test]

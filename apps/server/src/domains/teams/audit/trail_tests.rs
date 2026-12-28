@@ -204,6 +204,23 @@ async fn whoever_is_removed_is_named_in_the_log() {
     .await;
 }
 
+/// Otherwise somebody could rewrite the log by taking another name.
+#[tokio::test]
+async fn an_entry_keeps_the_name_that_somebody_had() {
+    with_api_test_app("audit_trail_names", |app| async move {
+        seed(&app.pool).await;
+        let carol = "teams/team/members/carol";
+        send(&app, "alice", Method::DELETE, carol, None).await;
+        query("UPDATE \"user\" SET name = 'Bob Example' WHERE id = 'alice'")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        let events = log(&app, "alice", "actionGroup=team").await;
+        assert_eq!(told(&events), ["Alice: team_member_removed"]);
+    })
+    .await;
+}
+
 /// A Vault can come into the Team with links that were opened before.
 #[tokio::test]
 async fn what_happened_before_a_vault_came_into_the_team_stays_hidden() {

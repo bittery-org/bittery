@@ -71,8 +71,8 @@ All collections are cursor-paginated and bounded by record count and serialized 
 Encrypted item ciphertext is capped at 1 MiB. Bulk import is capped at 200 items and 16 MiB.
 What a Vault and a person can hold is in `domains/vaults/room.rs`. A write that does not fit gets the retained
 rejection `limit_reached`, so its content waits on the Device. Outcomes stay for the life of the User, because a
-Device may ask for one at any time. So one person can make 20,000 changes in an hour, and one more is answered with
-`429` and decides nothing.
+Device may ask for one at any time. So whoever has made 20,000 changes in the last hour waits: the next one is answered with
+`429` and decides nothing. A batch counts once it is applied, so the last one can go a little beyond that.
 Attachments continue using authorized presigned storage transfers.
 
 SSE remains the only realtime transport. It carries notifications and control events, not

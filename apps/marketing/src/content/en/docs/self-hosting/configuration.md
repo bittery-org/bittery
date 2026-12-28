@@ -156,7 +156,7 @@ Set the first four variables together or leave them all unset.
 
 A single file can be up to 100 MB. It counts toward the limit of the person who uploaded it, even in a shared vault or while its item is in the trash. After you delete a file for good, it can take 15 minutes to free up the space. For files uploaded less than two hours ago, it can take longer.
 
-The limit uses the size of a file before encryption. In storage, it takes up almost twice as much space. Pictures of vaults and the team count toward the same limit.
+The limit uses the size of a file before encryption. In storage, it takes up hardly more. Pictures of vaults and the team count toward the same limit.
 
 ## Fixed limits
 
@@ -167,7 +167,7 @@ These limits keep one person from filling the disk for everyone. They are far ab
 | Items in one vault, including the trash | 20,000 items and 200 MB |
 | Items in all vaults that one person owns | 50,000 items and 1 GB |
 | Vaults that one person owns | 1,000 |
-| Changes by one person in an hour, where each imported item counts as one | 20,000 |
+| Changes by one person in the last hour, where each imported item counts as one, before the next change has to wait | 20,000 |
 
 Anything that doesn’t fit stays on the device under “Not saved”. After too many changes in an hour, the app waits and then continues by itself.
 
