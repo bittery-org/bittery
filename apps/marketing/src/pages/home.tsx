@@ -877,8 +877,8 @@ export function Home({ lang }: { lang: Lang }) {
 					{t("Run one command.", "Ein Befehl richtet alles ein.")}{" "}
 					<span>
 						{t(
-							"Answer a few questions and you’re set.",
-							"Ein paar Fragen, dann läuft dein Server.",
+							"Pair your devices from the terminal.",
+							"Verbinde deine Geräte über das Terminal.",
 						)}
 					</span>
 				</h2>
@@ -910,8 +910,8 @@ export function Home({ lang }: { lang: Lang }) {
 						id="terminal"
 						role="img"
 						aria-label={t(
-							"The installer asks for a domain, a database, and a folder. Once Bittery is running, it shows your server address. The last part is secret.",
-							"Die Installation im Terminal. Sie fragt nach der Domain, der Datenbank und dem Ordner. Danach läuft Bittery und zeigt die eigene Adresse, deren letzter Teil geheim ist.",
+							"The installer starts one container on the private network, then shows the pairing code and the full server address. Keep both private.",
+							"Das Skript startet einen Container im privaten Netz und zeigt den QR-Code und die ganze Serveradresse. Halte beides geheim.",
 						)}
 					>
 						<div className="tilt">
@@ -935,64 +935,38 @@ export function Home({ lang }: { lang: Lang }) {
 											</span>
 											<span className="term-line" data-wait="0.35">
 												<span className="term-green">[bittery]</span>
-												{" Prerequisites OK"}
-											</span>
-											<span className="term-line" data-wait="0.25">
-												{"Enter your domain (e.g. bittery.example.com): "}
+												{" Publishing HTTPS on "}
 												<span className="typed term-white">
-													{t(
-														"passwords.brandt.example",
-														"passwort.brandt.example",
-													)}
+													192.168.1.20:3000
 												</span>
 											</span>
 											<span className="term-line" data-wait="0.25">
-												Database options:
-											</span>
-											<span className="term-line" data-wait="0.05">
-												{
-													"  1) Built-in PostgreSQL (recommended for most setups)"
-												}
-											</span>
-											<span className="term-line" data-wait="0.05">
-												{"  2) External PostgreSQL (bring your own)"}
-											</span>
-											<span className="term-line" data-wait="0.05">
-												{"Choose [1]: "}
-												<span className="typed term-white">1</span>
-											</span>
-											<span className="term-line" data-wait="0.12">
-												{"Install directory [~/bittery]: "}
-												<span className="typed term-white">~/bittery</span>
-											</span>
-											<span className="term-line" data-wait="0.15">
-												<span className="term-green">[bittery]</span>
-												{" Pulling Docker images..."}
+												Keep this port on your private network.
 											</span>
 											<span className="term-line" data-wait="0.45">
-												<span className="term-green">[bittery]</span>
-												{" Starting Bittery..."}
+												<span className="term-green">[bittery]</span>{" "}
+												<span className="typed term-white">
+													Starting Bittery...
+												</span>
 											</span>
-											<span className="term-line" data-wait="0.35">
-												<span className="term-green">[bittery]</span>
-												{" Looking whether everything answers..."}
+											<span className="term-line good" data-wait="0.65">
+												<span className="typed">Bittery is running!</span>
 											</span>
-											<span className="term-line good" data-wait="0.45">
-												Bittery is running!
+											<span className="term-line" data-wait="0.25">
+												Create the first account in Desktop to become the
+												administrator.
 											</span>
-											<span className="term-line" data-wait="0.15">
-												Your address. The last part is secret:
+											<span className="term-line" data-wait="0.25">
+												Scan in Bittery. Keep this code and the link private.
 											</span>
 											<span className="term-line adr" data-wait="0.1">
 												<span className="term-violet">
-													{t(
-														"https://passwords.brandt.example/open#",
-														"https://passwort.brandt.example/open#",
-													)}
+													https://192.168.1.20:3000/open#
 												</span>
 												<span className="secret-part">
 													k7qm-x2pd-9rtw-h4vz-c3nb
 												</span>
+												<span>?pin=…</span>
 											</span>
 										</div>
 										<i className="caret" />
@@ -1004,16 +978,16 @@ export function Home({ lang }: { lang: Lang }) {
 					<div className="options">
 						<p>
 							{t(
-								"You’ll need a Linux server with Docker and a domain name.",
-								"Du brauchst einen Linux-Server mit Docker und eine Domain.",
+								"For a Linux server with Docker on your private network. Available after 0.6.0.",
+								"Für einen Linux-Server mit Docker im privaten Netz. Verfügbar nach 0.6.0.",
 							)}
 						</p>
 						<p>
 							{t("Need a server?", "Kein eigener Server?")}{" "}
-							<a href={guidePath(lang, "self-hosting/railway")}>
+							<a href={guidePath(lang, "self-hosting/overview")}>
 								{t(
-									"Set up on Railway in one click",
-									"Mit einem Klick bei Railway einrichten",
+									"Compare hosting options",
+									"Hosting-Möglichkeiten vergleichen",
 								)}
 								<Icon name="arrow-up-right" />
 							</a>

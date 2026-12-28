@@ -8,19 +8,19 @@ Nach der Installation kannst du unter deiner eigenen Domain das erste Konto anle
 
 ## Was du brauchst
 
-- Einen Linux-Server mit Docker, Docker Compose v2, Bash, curl und OpenSSL. Für Caddy müssen die Ports 80 und 443 frei und erreichbar sein.
+- Einen Linux-Server mit Docker, Docker Compose v2, Bash, curl und OpenSSL. Installiere vor einem Update Python 3, damit du bei Bedarf die vorherige Version wiederherstellen kannst. Für Caddy müssen die Ports 80 und 443 frei und erreichbar sein.
 - Eine Domain. Lege für sie einen A-Eintrag im DNS an, der auf die öffentliche IPv4-Adresse deines Servers zeigt. Sobald der Eintrag wirksam ist, kann Caddy das Zertifikat beziehen.
 - Die Beispiele verwenden `bittery.example.com` als Domain und `0.6.0` als Versionsnummer. Setze deine eigenen Werte ein.
 
 ## Mit dem Skript installieren
 
-1. **Starte das Skript auf dem Server.** Es lädt die Dateien der neuesten Version, erzeugt die geheimen Werte und startet die Dienste.
+1. **Ersetze die Domain und starte das Skript auf dem Server.** Mit `--domain` wählst du Compose. Ohne diese Option richtet das neue Skript [einen Container](/de/docs/self-hosting/one-container) im privaten Netz ein.
 
    ```bash
-   curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash
+   curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash -s -- --domain bittery.example.com
    ```
 
-2. **Beantworte die drei Fragen.** Gib deine Domain an. Wähle das mitgelieferte PostgreSQL oder gib die Verbindung zu deiner eigenen Datenbank an. Bestätige den Ordner `~/bittery` oder gib einen anderen an.
+2. **Warte, bis das Skript fertig ist.** Es legt den Ordner `~/bittery` neu an, erzeugt die geheimen Werte und startet die neueste stabile Version mit PostgreSQL. Es stellt keine Fragen.
 3. **Prüfe die Ausgabe.** Das Skript prüft Server, Datenbank und Web-App. Es stoppt Bittery, falls der Server die Anmeldung ohne den geheimen Teil der Adresse zulässt.
 4. **Öffne die ganze Adresse.** Kopiere sie aus der Ausgabe, einschließlich des Teils hinter dem `#`. [Lege dein Konto an](/de/docs/getting-started/create-account), bevor du jemanden einlädst. Das erste Konto erhält die Rolle **Inhaber** und kann den Server verwalten.
 
@@ -42,7 +42,9 @@ curl -fsSLO https://github.com/bittery-org/bittery/releases/latest/download/inst
 bash install.sh --domain bittery.example.com --release 0.6.0 --install-dir /opt/bittery
 ```
 
-Ohne `--release` wählt das Skript die neueste Version. Im Terminal fragt es noch nach der Datenbank. Drücke die Eingabetaste für das mitgelieferte PostgreSQL. Für eine externe Datenbank übergib zusätzlich `--database-url` mit der Verbindungsadresse. Dann entfällt die Frage.
+Wähle einen neuen Ordner oder einen leeren, der dir gehört. Jede Installation auf demselben Docker-Host braucht ein eigenes Compose-Projekt. Compose nimmt normalerweise den letzten Teil des Pfads, schreibt ihn klein und entfernt Zeichen wie Punkte. So verwenden `Tenant.One` und `tenantone` dasselbe Projekt. Eine exportierte Variable `COMPOSE_PROJECT_NAME` hat Vorrang vor dem Ordnernamen. Entferne sie vor dem Start mit `unset COMPOSE_PROJECT_NAME`.
+
+Für deine eigene PostgreSQL-Datenbank ergänze `--database-url` mit der Verbindungsadresse. Argumente können im Befehlsverlauf und in Prozesslisten stehen. Für Zugangsdaten verwende die manuelle Einrichtung unten und trage die Verbindungsadresse in die private Datei `.env` ein. Hast du die Ausgabe umgeleitet, zeigt dir `./bittery address` im Installationsordner die ganze Adresse im eigenen Terminal.
 
 ## Von Hand installieren
 
@@ -185,6 +187,20 @@ Du kannst die Datenbank auch anders sichern, zum Beispiel mit `pg_dump` oder ein
 
 ### Sicherung wiederherstellen
 
+Prüfe vor der Bestätigung das Ziel. Bei einer bestehenden Installation zeigt `docker compose config --volumes` die konfigurierten Volumes und `docker compose ps -a` die Container. Lege die Einstellungen für Datenbank und Speicher in `.env` ab. Entferne vorher exportierte Variablen wie `DATABASE_URL` aus der Shell. Ältere Sicherungen können ein Skript ohne diese Prüfungen enthalten.
+
+Die Datenbankwerkzeuge nutzen das Standardnetzwerk von Compose. Bei der Wiederherstellung in einem neuen Ordner dürfen der Server und das mitgelieferte PostgreSQL nur diesem Netzwerk angehören. Nutzt du eigene Netzwerke, prüfe vor der Wiederherstellung in einer entsprechend eingerichteten Installation, ob Server und Werkzeuge dieselbe Datenbank erreichen.
+
+Nach `docker compose down` können Volumes und Ordner übrig sein, deren Zugehörigkeit kein Container mehr belegt. Vergleiche die angezeigten Namen und Pfade mit denen deines ursprünglichen Projekts. Gehören sie dazu, starte die Wiederherstellung ohne `--yes` und gib sie genau wie angezeigt ein. Bist du unsicher, brich ab und lass die Daten unangetastet.
+
+Nach dem Verschieben oder Umbenennen des Installationsordners können Container noch auf den alten Pfad verweisen. Verwende zur Wiederherstellung möglichst den ursprünglichen Ordner. Prüfe andernfalls, ob die Container und Volumes wirklich zu dieser Installation gehören, bevor du die Container am neuen Ort neu erstellst. Behalte den Namen des Compose-Projekts bei. Stelle vor einem neuen Versuch die ursprünglichen Einstellungen für externe Datenbank und Objektspeicher wieder her.
+
+Ein neuer Ordner braucht ein unbenutztes Compose-Projekt. Bei einer neuen Installation, geänderten Einstellungen oder einer Override-Datei prüft das Skript mit Python 3 die Datenbank, beschreibbare Speicherorte und das Standardnetzwerk. Für die Abschlussprüfung muss HTTPS auf dem Serverrechner über Port 443 erreichbar sein. Scheitert die erste Wiederherstellung, behalte den Ordner samt versteckten Dateien. Das Skript hält in `.bittery-restore` fest, welche Docker-Ressourcen es hinterlassen hat. Damit kannst du es im selben Ordner erneut versuchen.
+
+**Nach einem Stromausfall oder erzwungenen Abbruch** kann diese Datei fehlen. Sind noch Docker-Ressourcen vorhanden und lehnt das Skript einen neuen Versuch ab, lass sie unangetastet. Prüfe, welche Datenbank und welchen Speicher die Wiederherstellung erreicht hat. Eine externe Datenbank kann schon wiederhergestellt sein. Beginne erst nach Prüfung der Ziele in einem neuen Ordner mit einem unbenutzten Projekt. Verwende für einen Test eine separate externe Datenbank und einen eigenen Bucket.
+
+**Externe Datenbank oder externer Speicher.** Die Sicherung bringt die ursprünglichen Verbindungsdaten mit. Ein anderer Ordner oder Projektname ändert weder die externe Datenbank noch den Bucket. Die Wiederherstellung kann die ursprüngliche Datenbank überschreiben. Verwende für einen Test einen isolierten Rechner und getrennte externe Dienste.
+
 > **Wichtig:** Die Wiederherstellung ersetzt den Stand auf dem Server durch die Sicherung und bringt die damalige Version zurück. Alles, was seitdem auf dem Server hinzugekommen ist, geht dort verloren. Sichere den aktuellen Stand vorher, wenn du ihn noch brauchst.
 
 Wähle die Datei aus `backups`. Ersetze den Beispielnamen und bestätige erst nach der Prüfung mit `yes`.
@@ -203,7 +219,11 @@ ls backups
 
 ### Auf einem neuen Rechner
 
-Installiere Docker und Docker Compose, richte die Domain auf den neuen Rechner und kopiere das Archiv in deinen persönlichen Ordner. Das Installationsskript brauchst du dafür nicht. Hast du es schon benutzt, ersetzt die Sicherung, was dort liegt. Verwende nur eine eigene, vertrauenswürdige Sicherung. Die folgenden Befehle holen das Programm aus dem Archiv und starten die Wiederherstellung. Passe den Dateinamen in beiden Zeilen an.
+Installiere Docker, Docker Compose und Python 3. Richte die Domain auf den neuen Rechner und kopiere das Archiv in deinen persönlichen Ordner. Das Installationsskript brauchst du dafür nicht. Verwende nur eine eigene, vertrauenswürdige Sicherung.
+
+**Eigene Speicherorte.** Hast du einen festen Volume-Namen oder einen Ordner auf dem Rechner für die Datenbank verwendet, bereite zuerst eine passende, leere Installation vor. Lege auf einem isolierten Ersatzrechner die ursprüngliche `.env`, die Compose-Dateien und das Caddyfile im Installationsordner ab. Prüfe vor der Wiederherstellung alle beschreibbaren Pfade, Volumes, Netzwerke und externen Dienste. Keines der Ziele darf auf die alte Installation verweisen. Behalte für das Standardnetzwerk den Namen `<Projekt>_default` bei, damit die Datenbankwerkzeuge es erreichen. Das Skript vergleicht die Einstellungen mit dem Archiv. Ob du die Daten eines externen Dienstes überschreiben kannst, musst du selbst prüfen.
+
+Die folgenden Befehle holen das Programm aus dem Archiv und starten die Wiederherstellung. Passe den Dateinamen in beiden Zeilen an.
 
 ```bash
 mkdir -p ~/bittery && cd ~/bittery

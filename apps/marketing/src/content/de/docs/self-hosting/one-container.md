@@ -16,21 +16,49 @@ In einem Container steckt alles: der Server, die Web-App, die Datenbank und dein
 
 ### Desktop und Telefon direkt verbinden
 
-Ersetze `192.168.1.20` an beiden Stellen durch die Adresse des Rechners mit Docker. Reserviere sie möglichst im Router. Gib Port 3000 nur im privaten Netz frei. Docker kann nicht erkennen, unter welcher Adresse dein Telefon den Rechner erreicht.
+Das Skript für einen Container kommt mit der nächsten Version nach 0.6.0. Version 0.6.0 installiert noch Docker Compose.
+
+Führe diesen Befehl auf einem **neuen Linux-Server** in einem vertrauenswürdigen Terminal aus. Du brauchst Bash, curl, iproute2 und Docker auf diesem Rechner. Gib Port 3000 nur im privaten Netz frei und reserviere die Adresse des Servers im Router. Dein Telefon muss sie über WLAN erreichen können. Die private Adresse eines Cloud-Servers ist oft nur im Netz des Anbieters erreichbar. Verwende für eine öffentliche Domain [Docker Compose mit `--domain`](/de/docs/self-hosting/docker-compose).
 
 ```bash
-docker run -d --name bittery --restart unless-stopped \
+curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash
+```
+
+Das Skript wählt eine eindeutige private IPv4-Adresse und gibt HTTPS nur auf dieser Adresse frei. Es startet die neueste stabile Version ohne Rückfragen. Der Container und das lokale Volume unter `/data` heißen beide `bittery`. Ist einer der Namen belegt, bricht das Skript ab. Läuft Bittery schon, lies [Aktualisieren](#aktualisieren).
+
+Kann das Skript kein Netz auswählen, schau auf dem Server mit `ip -4 addr` nach. Ersetze die Beispieladresse durch die private Adresse, die deine Geräte erreichen. Für eine bestimmte Version ergänze hinter der Adresse `--release X.Y.Z`.
+
+```bash
+curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash -s -- --host 192.168.1.20
+```
+
+Sobald der Server bereit ist, prüft das Skript seinen HTTPS-Schlüssel und zeigt die ganze Adresse und den QR-Code an. Bei umgeleiteter Ausgabe lässt es beides weg. Der Befehl `docker exec bittery bittery address` zeigt beides erneut an, ohne die Netzwerkverbindung zu prüfen.
+
+Hat Docker das Volume angelegt, aber `docker ps -a` zeigt keinen Container namens `bittery`, behalte das Volume. Verwende unter [Aktualisieren](#aktualisieren) den Befehl, der mit `if marker=` beginnt. Ersetze das Image mit der Endung `:latest` durch das genaue Image aus der Fehlermeldung des Installationsskripts. Überspringe die Schritte zum Stoppen und Entfernen. Verwende das Volume nur, wenn du sicher bist, dass es zu dieser Installation gehört.
+
+Bricht die Einrichtung nach dem Start des Containers ab, kann der Server weiterlaufen. Behalte das Volume. Mit dem folgenden Befehl prüfst du in einem vertrauenswürdigen Terminal erneut, ob der Server bereit ist und sein HTTPS-Schlüssel stimmt. Ergänze bei Bedarf `--host 192.168.1.20` mit deiner ursprünglichen Adresse. Container und Daten bleiben unverändert. Schlägt die Prüfung fehl, prüfe Adresse und Port, bevor du Geräte verbindest.
+
+```bash
+curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash -s -- --check
+```
+
+1. **In der Desktop-App** wählst du **Ich habe eine Adresse** und fügst den ganzen Link aus dem Terminal ein. [Lege dein Konto an](/de/docs/getting-started/create-account) und bewahre dein Notfall-Kit auf. Das erste Konto erhält die Rolle **Inhaber**.
+2. **Auf Android oder iOS** scannst du den QR-Code in Bittery oder fügst den Link ein. Melde dich mit deinem Konto, deinem Secret Key und deinem Master-Passwort an.
+3. **Halte den Code geheim.** Hol ihn aus deinem eigenen Terminal oder von einer Person, der du die Verwaltung des Servers anvertraust. Er enthält den geheimen Teil der Adresse und den Fingerabdruck des öffentlichen Schlüssels. Bittery prüft den Schlüssel, bevor es vertrauliche Daten sendet. Du brauchst weder eine öffentliche Domain noch ein VPN-Konto oder einen Reverse Proxy und musst kein Zertifikat installieren.
+
+Der Server spricht HTTPS auf dem einen freigegebenen Port. Ein Browser braucht weiterhin ein Zertifikat, dem er vertraut. Für die Web-App und Freigabelinks im Browser nimm die Einrichtung unten. Übergehe keine Zertifikatswarnung.
+
+#### Von Hand mit direktem HTTPS starten
+
+Für die manuelle Installation oder ein wiederhergestelltes Volume auf einem neuen Computer ersetze `192.168.1.20` an beiden Stellen. Statt `latest` kannst du eine genaue Versionsnummer einsetzen. Hast du noch das ursprüngliche Volume des Installationsskripts, folge den Schritten unter [Aktualisieren](#aktualisieren).
+
+```bash
+docker run -d --name bittery --restart unless-stopped --log-driver local \
   -p 192.168.1.20:3000:3000 -v bittery:/data \
   -e BITTERY_HTTPS_URL=https://192.168.1.20:3000 \
   ghcr.io/bittery-org/bittery:latest
 docker exec bittery bittery address
 ```
-
-1. **In der Desktop-App** wählst du **Ich habe eine Adresse** und fügst den ganzen Link aus dem Terminal ein. [Lege dein Konto an](/de/docs/getting-started/create-account) und bewahre dein Notfall-Kit auf. Das erste Konto erhält die Rolle **Inhaber**.
-2. **Auf Android oder iOS** scannst du den QR-Code in Bittery oder fügst den Link ein. Melde dich mit deinem Konto, deinem Secret Key und deinem Master-Passwort an. Der zweite Befehl zeigt den Code jederzeit wieder an.
-3. **Halte den Code geheim.** Hol ihn aus deinem eigenen Terminal oder von einer Person, der du die Verwaltung des Servers anvertraust. Er enthält den geheimen Teil der Adresse und den Fingerabdruck des öffentlichen Schlüssels. Bittery prüft den Schlüssel, bevor es vertrauliche Daten sendet. Du brauchst weder eine öffentliche Domain noch ein VPN-Konto oder einen Reverse Proxy und musst kein Zertifikat installieren.
-
-Der Server spricht HTTPS auf dem einen freigegebenen Port. Ein Browser braucht weiterhin ein Zertifikat, dem er vertraut. Für die Web-App und Freigabelinks im Browser nimm die Einrichtung unten. Übergehe keine Zertifikatswarnung.
 
 ### Für die Web-App oder einen Reverse Proxy starten
 
@@ -86,6 +114,8 @@ Starte nur diesen Container. [Dein Reverse Proxy](#mit-einem-reverse-proxy) oder
 ## Mit einem Reverse Proxy
 
 ### Der Proxy leitet TLS unverändert weiter
+
+Das Installationsskript prüft mit `--check` die ursprüngliche private Adresse an Port 3000. Prüfe eine eigene Adresse für die TLS-Weiterleitung gesondert.
 
 Nimm die direkte Einrichtung oben. Leitet dein Proxy zum Beispiel TCP von `vault.example.com:443` an den Docker-Rechner unter `192.168.1.20:3000` weiter, behalte `-p 192.168.1.20:3000:3000` bei und setze `BITTERY_HTTPS_URL=https://vault.example.com`. Erlaube den Zugriff auf diesen Port nur dem Proxy. Bittery zeigt sein eigenes Zertifikat. Verbinde deine Geräte über den Link oder den QR-Code aus dem Terminal.
 
@@ -192,6 +222,12 @@ Unter Linux legt Bittery private Dateien an (`0600`). Bei einem Wechsel zwischen
 
 Nur was den Server erreicht hat, kommt mit. Sichere externe Datenbanken, S3-Dateien, Proxy-Schlüssel und Umgebungsvariablen separat. Die privaten Update-Ordner unter `/data/backups` sind unverschlüsselt. Synchronisiere niemals das Datenvolume selbst.
 
+### Auf einem neuen Rechner
+
+Stelle die Daten vor dem ersten Start wieder her. Verwende nach einem Verlust eine vertrauenswürdige Sicherung. Bei einem geplanten Umzug bleibt die geprüfte Identität erhalten. Folge dazu den Schritten unter **Mit einem vertrauenswürdigen Server umziehen**.
+
+Hast du das Installationsskript verwendet, folge nach der Wiederherstellung der Anleitung [Von Hand mit direktem HTTPS starten](#von-hand-mit-direktem-https-starten). Verwende dasselbe Volume oder denselben Ordner und Benutzer wie beim Wiederherstellen. Ein neues Volume hat keine Installationskennung. Behalte den manuellen Befehl für Updates. Gib für S3 die bisherigen `BITTERY_STORAGE_`-Einstellungen oder eine private Datei mit `--env-file` für den richtigen Bucket an. Die Sicherung enthält die Dateien im Bucket nicht. Öffne einen Anhang, um den Zugriff zu prüfen.
+
 ### Nach Verlust oder bei Verdacht auf Missbrauch wiederherstellen
 
 **Du verwendest die Desktop-App schon?** Die Wiederherstellung erscheint, wenn es keine lokalen Konten gibt. Möchtest du eine ältere Version zurückholen und die aktuellen Daten behalten, beende Bittery und verwende ein separates Benutzerkonto des Betriebssystems oder einen anderen Computer. Lass das ursprüngliche Profil unverändert. Wenn du dem bisherigen Server vertraust, synchronisiere zuerst und kläre ausstehende Änderungen. Entferne nie ein Konto mit unsynchronisierten Änderungen. Bei Verdacht auf Missbrauch bleibt der bisherige Server offline. Verwende dann einen vertrauenswürdigen Computer.
@@ -231,11 +267,29 @@ Bittery ersetzt den direkten HTTPS-Schlüssel und die Servergeheimnisse, meldet 
 
 ## Aktualisieren
 
-Lade das neue Image, entferne den Container und starte ihn mit demselben Befehl und denselben Einstellungen wieder.
+Halte deinen ursprünglichen Startbefehl und die Einstellungen bereit, bevor du den Container entfernst. Hast du eine eigene Datenbank, S3 oder andere Einstellungen ergänzt, übernimm dieselbe `DATABASE_URL`, die `BITTERY_STORAGE_`-Werte, Geheimnisse, eingebundene Ordner und Netzwerkoptionen. Hast du `--env-file` verwendet, bewahre die Datei sicher auf. Die HTTPS-Prüfung bestätigt den Serverschlüssel und die Erreichbarkeit. Sie kann nicht feststellen, welche Datenbank du geöffnet hast.
+
+Lade das neue Image, bevor du den Container stoppst und entfernst. Behalte das Volume.
 
 ```bash
-docker pull ghcr.io/bittery-org/bittery:latest
-docker stop bittery && docker rm bittery
+docker pull ghcr.io/bittery-org/bittery:latest &&
+  docker stop bittery && docker rm bittery
+```
+
+Bei einer manuellen Installation wiederhole deinen ursprünglichen Startbefehl mit dem neuen Image. **Der folgende Bash-Befehl gilt für die Standardeinstellungen des Installationsskripts.** Hast du den Container angepasst, ergänze vor dem Image-Namen alle bisherigen Optionen, zum Beispiel `--env-file "$HOME/bittery.env"`, wenn du diese Datei verwendet hast. Ersetze `192.168.1.20` an allen drei Stellen durch die bisherige Adresse. Das Volume enthält die Kennung der Installation und den Serverschlüssel. Der neue Container übernimmt beides, damit du die Verbindung erneut prüfen kannst.
+
+```bash
+if marker=$(docker volume inspect --format '{{index .Labels "org.bittery.install"}}' bittery) &&
+  [[ "$marker" =~ ^[0-9a-f]{32}$ ]]; then
+  docker run -d --name bittery --restart unless-stopped --log-driver local \
+    --label "org.bittery.install=$marker" \
+    -p 192.168.1.20:3000:3000 -v bittery:/data \
+    -e BITTERY_HTTPS_URL=https://192.168.1.20:3000 \
+    ghcr.io/bittery-org/bittery:latest &&
+  curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash -s -- --check --host 192.168.1.20
+else
+  echo 'Keine Installationskennung. Prüfe das Volume. Verwende für ein wiederhergestelltes Volume den manuellen Startbefehl.' >&2
+fi
 ```
 
 Ändert die neue Version die Datenbank, legt Bittery vorher eine Sicherung an, außer bei einer [eigenen Datenbank](#eigene-datenbank-oder-eigener-s3-speicher). Die neuesten drei bleiben in `/data/backups`. Jede ist ein Ordner. Der Name beginnt mit `update-` und nennt beide Versionen, zum Beispiel `update-0.7.0-to-0.8.0-2027-01-31-030000`. Auch deine Dateien sind darin, nur die in deinem eigenen S3-Speicher nicht. Auf den meisten Festplatten belegen sie dabei keinen doppelten Platz. Eine Datei, die du endgültig löschst, bleibt in diesen Sicherungen, bis drei neuere sie abgelöst haben.
@@ -252,7 +306,7 @@ docker run --rm -v bittery:/data ghcr.io/bittery-org/bittery:0.7.0 \
   restore /data/backups/update-0.7.0-to-0.8.0-2027-01-31-030000 --yes
 ```
 
-Starte Bittery danach mit deinem gewohnten Befehl, aber mit `:0.7.0` statt `:latest`. Bei der Rückkehr zur älteren Version behält Bittery die aktuellen Servergeheimnisse, meldet alle Geräte ab und beendet aktive Freigabelinks, offene Einladungen und Prüfcodes.
+Starte Bittery mit dem manuellen Befehl. Hast du noch das ursprüngliche Volume des Installationsskripts, nimm unter [Aktualisieren](#aktualisieren) den Befehl, der mit `if marker=` beginnt. Behalte deine eigenen Einstellungen und ersetze `:latest` durch `:0.7.0`. Bei der Rückkehr zur älteren Version behält Bittery die aktuellen Servergeheimnisse, meldet alle Geräte ab und beendet aktive Freigabelinks, offene Einladungen und Prüfcodes.
 
 ## Wenn etwas nicht klappt
 
