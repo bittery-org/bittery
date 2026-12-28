@@ -119,7 +119,7 @@ A share link gives someone a snapshot of one item. It excludes passkeys, passwor
 | **Security** | The page that helps people change weak, reused or leaked passwords in Logins. Analysis runs on the device. Checking for leaks requires an explicit choice on that device. | Sentinel, watchtower, security audit, score |
 | **Password to change** | Every weak or leaked password needs changing. For an otherwise strong password used in several Logins, one Login can keep it. | issue, finding, alert, vulnerability |
 | **Data leak** | A published collection of exposed passwords. The device checks Have I Been Pwned using a five-character hash prefix. A missing response leaves the password unchecked. | breach, compromised, pwned |
-| **Waiting password** | A password generated for a website while the saved Login still holds the old password. The [encrypted local history](packages/client-runtime/crates/bittery-client-core/src/runtime/made_passwords.rs) survives locking and restarting for up to 30 days. Changing the saved password clears the waiting status. | draft, pending password |
+| **Waiting password** | A password generated for a website while the saved Login still holds the old password. Changing the saved password clears the waiting status. The [local history](packages/client-runtime/CONTEXT.md#what-survives-a-lock) survives locks and restarts. Entries disappear from the list after 30 days but can remain encrypted on the device until the next history write or sign-out. | draft, pending password |
 
 ## Sync
 

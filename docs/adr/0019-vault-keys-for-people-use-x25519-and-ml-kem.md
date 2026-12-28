@@ -57,6 +57,6 @@ This decision covers stored key wrappers. Sign-in, TLS and passkeys have separat
 
 Changing the suite or the encoding of `info` requires a new format version. The
 [fixed interoperability vector](../../packages/crypto/core/crates/bittery-crypto-core/src/format_vectors.rs)
-checks the complete format against an independent Go implementation. Core also runs the
+checks that Rust can open a vault key wrapped by Go. Core also runs the
 [X-Wing](https://datatracker.ietf.org/doc/html/draft-connolly-cfrg-xwing-kem-11) and
 [HPKE](https://datatracker.ietf.org/doc/html/draft-ietf-hpke-pq-05) test vectors.

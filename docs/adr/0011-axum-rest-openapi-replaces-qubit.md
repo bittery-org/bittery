@@ -50,8 +50,14 @@ event. An expired position requires a fresh snapshot. A different history or a c
 position in the retained log also sets `wasRestored`. Core can then compare local data with
 the restored state and distinguish subsequent deletions from work the server lost.
 
-A restore can preserve the last event a device read while losing a later acknowledged write.
-Bittery changes the history ID on recovery to force reconciliation. A
-[planned move](0020-one-container-brings-its-own-postgres.md) preserves history.
+Bittery’s [built-in recovery and rollback](../../apps/server/src/data_folder/backup.rs) and
+the [Docker Compose restore command](../../deploy/docker/bittery) change the history ID
+to force reconciliation. A [planned move](0020-one-container-brings-its-own-postgres.md)
+preserves history.
+
+Restoring a database snapshot directly can preserve the history ID and the last event a
+device read while losing a later acknowledged write. [Core](../../packages/client-runtime/crates/bittery-client-core/src/runtime/sync.rs)
+requests a fresh snapshot if it reaches the end of the log without seeing the expected
+events for the item or vault IDs it tracks in `unread`.
 [Runtime tests](../../packages/client-runtime/crates/bittery-client-core/src/runtime/restored_server_tests.rs)
 cover both missing changes and older snapshots.

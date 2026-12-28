@@ -77,6 +77,6 @@ pnpm i18n:generate
 ## Pull Requests
 
 - Explain the user-facing change and why it is needed.
-- Include a regression test that fails before the fix.
+- For bug fixes, include a regression test that fails before the fix.
 - Keep user-facing text in the i18n message files for every supported language.
 - Do not commit secrets, local database files, or build outputs. Generated bindings and contracts are the exception: they belong into the commit that changes them.

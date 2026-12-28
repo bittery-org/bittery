@@ -135,13 +135,14 @@ Unresolved local vaults block the trip. Vaults created during a trip stay availa
 [Sync](crates/bittery-client-core/src/runtime/sync.rs) commits each page with its cursor.
 The cursor identifies a server history, sequence and event. An expired position needs a new
 snapshot. A different history or a conflicting event in the retained log also sets
-`wasRestored`. Recovery and rollback change the history ID even when the last event the
-device saw is still present. A [planned move](../../docs/adr/0020-one-container-brings-its-own-postgres.md#saving-the-server-and-moving-it)
+`wasRestored`. Bittery’s recovery and rollback commands change the history ID. A
+[planned move](../../docs/adr/0020-one-container-brings-its-own-postgres.md#saving-the-server-and-moving-it)
 keeps the existing history.
 
-An acknowledged edit can reach the device before its sync event. Core keeps these IDs in
-`unread`. If it reaches the end of the log without seeing an expected event, it requests a
-fresh snapshot. When data is missing, Core checks for deletions and revoked access, including
+Restoring a database snapshot directly can preserve both the history ID and the device’s
+last cursor while losing a later acknowledged edit. Core tracks item and vault IDs in
+`unread` until it sees their sync events. If any IDs remain at the end of the log, Core
+requests a fresh snapshot. It checks for deletions and revoked access, including
 events since a restore. It can retain newer local items as unsaved changes with reason
 `server_is_older`. Saving them again preserves item and vault IDs. Conflicting edits require
 a choice. See the [restore tests](crates/bittery-client-core/src/runtime/restored_server_tests.rs).
@@ -214,7 +215,7 @@ or biometric unlock for the account once, within one minute.
 | Local data | Lifetime |
 | --- | --- |
 | [Device notes](crates/bittery-client-core/src/runtime/device_notes.rs) | One encrypted row per vault holds usage times, leak results, app associations and former member checklist progress. It goes away with the vault. New credentials can make an old row unreadable. |
-| [Generated passwords](crates/bittery-client-core/src/runtime/made_passwords.rs) | The device keeps the latest 20 and older passwords still waiting for a Login, for up to 30 days. They survive a restart. |
+| [Generated passwords](crates/bittery-client-core/src/runtime/made_passwords.rs) | The history survives a restart and lists passwords still waiting for a Login plus up to 20 others. Entries disappear from the list after 30 days. They can remain encrypted on the device until the next history write or sign-out. |
 | [Form drafts](crates/bittery-client-core/src/runtime/form_drafts.rs) | Core keeps the last sealed draft per account in memory. It survives a lock and disappears when the process ends. Selected files are excluded. |
 
 [Item forms](crates/bittery-client-core/src/runtime/item_form.rs) validate changes before
