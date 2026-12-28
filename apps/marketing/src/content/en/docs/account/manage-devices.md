@@ -43,4 +43,4 @@ Sessions last 24 hours on the web and 30 days in desktop and mobile apps. An act
 
 Your **master unlock key** exists in plain text only in memory. Depending on your device, you can unlock Bittery with a fingerprint or a Windows Hello PIN.
 
-While this option is on, Bittery stores an encrypted copy of the master unlock key and a separate device key to open it. Bittery doesn’t store your master password. The web app doesn’t store a copy of the master unlock key.
+While this option is on, Bittery stores an encrypted copy of the master unlock key and a separate device key to open it. Your system releases that device key only after you answer its prompt. Bittery doesn’t store your master password. The web app doesn’t store a copy of the master unlock key.

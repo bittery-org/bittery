@@ -287,7 +287,9 @@ jobs:
       - name: Desktop and its own PostgreSQL (Windows)
         run: |
           node apps/desktop/scripts/prepare-postgres.mjs
-          cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --lib private_access::
+          cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --lib -- private_access:: keychain:: browsers::peer:: runtime_host::biometry:: save_file::
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --lib the_credential_manager_keeps_the_key_on_this_computer -- --ignored
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets local_server::tests -- --ignored --nocapture --test-threads=1
 

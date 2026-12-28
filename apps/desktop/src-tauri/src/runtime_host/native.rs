@@ -1,9 +1,10 @@
 //! The Runtime of this process with its sealed secrets, and what the page may do with it.
 
 use super::connection::RuntimeConnection;
+#[cfg(test)]
 use crate::keychain::DeviceKey;
 use bittery_client_core::{AuthClientConfig, RuntimeError};
-use bittery_client_native::{NativeHttpClient, NativeRuntime};
+use bittery_client_native::{DeviceSecrets, NativeHttpClient, NativeRuntime};
 use std::{path::Path, sync::Arc};
 
 #[cfg(test)]
@@ -12,17 +13,17 @@ pub(super) async fn open(
     key: DeviceKey,
     config: AuthClientConfig,
 ) -> Result<NativeRuntime, RuntimeError> {
-    open_with_client(directory, key, config, NativeHttpClient::new()?).await
+    let secrets = Arc::new(key.open(directory.as_ref())?);
+    open_with_client(directory, secrets, config, NativeHttpClient::new()?).await
 }
 
 pub(super) async fn open_with_client(
     directory: impl AsRef<Path>,
-    key: DeviceKey,
+    secrets: Arc<dyn DeviceSecrets>,
     config: AuthClientConfig,
     client: NativeHttpClient,
 ) -> Result<NativeRuntime, RuntimeError> {
-    let secrets = key.open(directory.as_ref())?;
-    NativeRuntime::open_with_client(directory, Arc::new(secrets), config, client).await
+    NativeRuntime::open_with_client(directory, secrets, config, client).await
 }
 
 pub(super) fn connection(runtime: &NativeRuntime) -> RuntimeConnection {

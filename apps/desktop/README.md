@@ -27,7 +27,7 @@ when adding an Account. Going back before you finish that setup stops the tempor
 | `src/main.tsx` | Attaches the page to the Runtime of the Tauri process and starts the pages. |
 | `src/routes` | One small file for each page. The pages themselves are in `packages/app`. |
 | `src/lib/native.ts` | Every command the page may call. `src-tauri/capabilities/default.json` allows them. |
-| `src-tauri/src/runtime_host` | What only this app hands to the Runtime: the page, the key of the system's password store, Touch ID. The rest is in `bittery-client-native`. |
+| `src-tauri/src/runtime_host` | What only this app hands to the Runtime: the page, the key of the system's password store, Touch ID and Windows Hello. The rest is in `bittery-client-native`. |
 | `src-tauri/src/local_server.rs` | Starts the Server in the background when Core has a local Account and stops it after Core closes. The app calls its router in the same process ([ADR 0020](../../docs/adr/0020-one-container-brings-its-own-postgres.md)). |
 | `src-tauri/src/browsers` | The connection to the browser extension ([ADR 0004](../../docs/adr/0004-reachable-desktop-app-owns-lock-state.md)): the entries in the browsers, the place where both meet, and who is at the other end. |
 | `src-tauri/src/native_host.rs` | The program that a browser starts for the extension. It passes messages on and reads none. |

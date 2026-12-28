@@ -41,7 +41,7 @@
 		"check:platform-storage-contract": "node ./scripts/generate-platform-storage-contract.mjs --check",
 		"check:http-transport-contract": "node ./scripts/generate-http-transport-contract.mjs --check",
 		"check:runtime-protocol-contract": "node ./scripts/generate-runtime-protocol-contract.mjs --check",
-		"check:rust": "cargo fmt --all --check --manifest-path ./Cargo.toml && cargo clippy --manifest-path ./Cargo.toml --workspace --all-targets --features bittery-client-core/mobile -- -D warnings && cargo test --manifest-path ./Cargo.toml --workspace --features bittery-client-core/mobile",
+		"check:rust": "cargo fmt --all --check --manifest-path ./Cargo.toml && cargo clippy --manifest-path ./Cargo.toml --workspace --all-targets --features bittery-client-core/mobile,bittery-client-native/desktop -- -D warnings && cargo test --manifest-path ./Cargo.toml --workspace --features bittery-client-core/mobile,bittery-client-native/desktop",
 		"check:contracts": "pnpm run check:server-contract && pnpm run check:persistence-contract && pnpm run check:platform-storage-contract && pnpm run check:http-transport-contract && pnpm run check:runtime-protocol-contract",
 		"check:generated": "pnpm run check:contracts && pnpm run check:bindings:web",
 		"check": "pnpm run check:rust && pnpm run test:generator && pnpm run check:generated",

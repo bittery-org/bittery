@@ -11,7 +11,6 @@ const DAY: u64 = 24 * 3_600_000;
 struct Sensor {
     prompts: AtomicU64,
     shown: Mutex<Option<RequestCancellation>>,
-    answer: Mutex<BiometricPromptResult>,
     person: tokio::sync::Semaphore,
 }
 
@@ -25,16 +24,24 @@ impl BiometricPort for Sensor {
         })
     }
 
-    async fn authenticate(
+    async fn seal(&self, _: &AccountId, secret: &[u8]) -> Result<Vec<u8>, RuntimeError> {
+        Ok(secret.to_vec())
+    }
+
+    async fn open(
         &self,
+        _: &AccountId,
+        sealed: &[u8],
         _: &str,
         cancellation: RequestCancellation,
-    ) -> BiometricPromptResult {
+    ) -> Result<Zeroizing<Vec<u8>>, BiometricPromptResult> {
         self.prompts.fetch_add(1, Ordering::SeqCst);
         *self.shown.lock().unwrap() = Some(cancellation);
         self.person.acquire().await.unwrap().forget();
-        *self.answer.lock().unwrap()
+        Ok(Zeroizing::new(sealed.to_vec()))
     }
+
+    async fn forget(&self, _: &AccountId) {}
 }
 
 async fn device() -> (TestRuntime, Arc<Sensor>) {
@@ -47,7 +54,6 @@ async fn device() -> (TestRuntime, Arc<Sensor>) {
     let sensor = Arc::new(Sensor {
         prompts: AtomicU64::new(0),
         shown: Mutex::default(),
-        answer: Mutex::new(BiometricPromptResult::Authenticated),
         person: tokio::sync::Semaphore::new(1_000),
     });
     device.runtime.install_biometric_port(sensor.clone());
@@ -345,7 +351,7 @@ async fn a_host_without_a_sensor_says_so() {
 }
 
 /// A system that keeps the key itself and releases a secret only at its own prompt, like the Android
-/// Keystore and the Secure Enclave.
+/// Keystore, the Secure Enclave and Windows Hello.
 #[derive(Default)]
 struct Enclave {
     /// By Account: the number of its key. A sealed secret names the key it needs.
@@ -353,6 +359,10 @@ struct Enclave {
     made: AtomicU64,
     prompts: AtomicU64,
     refuses: Mutex<Option<BiometricPromptResult>>,
+    /// It has a sensor and cannot bind a key to it.
+    has_no_keys: std::sync::atomic::AtomicBool,
+    /// It asks the person before it makes a key, and they do not answer.
+    asks_for_a_new_key: std::sync::atomic::AtomicBool,
 }
 
 #[async_trait::async_trait]
@@ -365,20 +375,18 @@ impl BiometricPort for Enclave {
         })
     }
 
-    async fn authenticate(&self, _: &str, _: RequestCancellation) -> BiometricPromptResult {
-        panic!("a bound key has a prompt of its own")
-    }
-
-    async fn seal(
-        &self,
-        account_id: &AccountId,
-        secret: &[u8],
-    ) -> Result<Option<Vec<u8>>, RuntimeError> {
+    async fn seal(&self, account_id: &AccountId, secret: &[u8]) -> Result<Vec<u8>, RuntimeError> {
+        if self.has_no_keys.load(Ordering::SeqCst) {
+            return Err(RuntimeError::invariant("no key"));
+        }
+        if self.asks_for_a_new_key.load(Ordering::SeqCst) {
+            std::future::pending::<()>().await;
+        }
         let mut keys = self.keys.lock().unwrap();
         let make = || u8::try_from(self.made.fetch_add(1, Ordering::SeqCst)).unwrap();
         let key = *keys.entry(account_id.as_str().into()).or_insert_with(make);
         let sealed = secret.iter().map(|byte| byte ^ 0x5a);
-        Ok(Some([key].into_iter().chain(sealed).collect()))
+        Ok([key].into_iter().chain(sealed).collect())
     }
 
     async fn open(
@@ -431,6 +439,69 @@ async fn a_bound_key_is_stored_only_sealed_and_opens_with_a_finger() {
     let failed = failure(device.request(unlock()).await);
     assert_eq!(failed, Some(BiometricFailure::Cancelled));
     assert_eq!(access(&device), AccountAccessState::Locked);
+}
+
+#[tokio::test]
+async fn without_a_key_that_is_bound_to_it_biometric_unlock_stays_off() {
+    let (device, enclave) = device_with_enclave().await;
+    device.unlock().await;
+    enclave.has_no_keys.store(true, Ordering::SeqCst);
+
+    assert!(!turn(&device, true).await.unwrap());
+
+    let stored = device.everything_stored().await;
+    assert!(!stored.contains("biometric-unlock"));
+    device.lock().await;
+    let failed = failure(device.request(unlock()).await);
+    assert_eq!(failed, Some(BiometricFailure::NotEnabled));
+}
+
+#[tokio::test]
+async fn a_lock_does_not_wait_for_a_system_that_asks_before_it_makes_a_key() {
+    let (device, enclave) = device_with_enclave().await;
+    device.unlock().await;
+    enclave.asks_for_a_new_key.store(true, Ordering::SeqCst);
+    let enabling = device.begin(
+        RuntimeRequest::SetBiometricEnabled {
+            account_id: account(),
+            enabled: true,
+        },
+        None,
+    );
+    device.settle().await;
+    assert!(!enabling.is_finished());
+
+    let locking = device.begin(
+        RuntimeRequest::Lock {
+            account_id: account(),
+        },
+        None,
+    );
+    device.settle().await;
+
+    assert!(locking.is_finished(), "nobody waits for the person");
+    assert_eq!(access(&device), AccountAccessState::Locked);
+    assert!(enabling.await.unwrap().is_err());
+}
+
+/// The same key as for an unlock, so a mere yes of the system proves nothing here either.
+#[tokio::test]
+async fn a_browser_is_approved_only_if_the_finger_opens_the_key() {
+    let (device, enclave) = device_with_enclave().await;
+    device.unlock().await;
+    let approve = || {
+        let prompt_message = "Connect the browser".into();
+        let proof = PersonProof::Biometrics { prompt_message };
+        let accounts = [account()];
+        let runtime = device.runtime.clone();
+        async move { runtime.approve_browser(&accounts, proof).await.map(|_| ()) }
+    };
+    approve().await.unwrap();
+    assert_eq!(enclave.prompts.load(Ordering::SeqCst), 1);
+
+    enclave.keys.lock().unwrap().clear();
+    let refused = approve().await.unwrap_err();
+    assert_eq!(refused.code, RuntimeErrorCode::AccessDenied);
 }
 
 #[tokio::test]

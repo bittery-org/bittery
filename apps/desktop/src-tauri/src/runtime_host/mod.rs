@@ -26,13 +26,14 @@ const SYSTEM: &str = if cfg!(target_os = "macos") {
 };
 
 /// Opens the one Runtime of this process. Its files lie under the identifier of the app, so a test build
-/// never touches those of the installed one.
+/// never touches those of the installed one. On Windows they stay on this computer, also for a person whose
+/// profile goes along to others.
 pub(crate) async fn open<R: Runtime>(
     app: &AppHandle<R>,
     key: DeviceKey,
     client: NativeHttpClient,
 ) -> Result<Arc<NativeRuntime>, Box<dyn std::error::Error>> {
-    let directory = app.path().app_data_dir()?;
+    let directory = app.path().app_local_data_dir()?;
     open_in(directory, key, client).await
 }
 
@@ -51,9 +52,10 @@ pub(crate) async fn open_in(
     .map_err(|error| error.message)?;
     let directory = directory.join("runtime");
     std::fs::create_dir_all(&directory)?;
-    let runtime = native::open_with_client(directory, key, config, client).await;
+    let secrets = Arc::new(key.open(&directory).map_err(|error| error.message)?);
+    let runtime = native::open_with_client(directory, secrets.clone(), config, client).await;
     let runtime = runtime.map_err(|error| error.message)?;
-    let biometrics = Arc::new(NativeBiometricPort::new());
+    let biometrics = Arc::new(NativeBiometricPort::new(secrets));
     runtime.core().install_biometric_port(biometrics);
     Ok(Arc::new(runtime))
 }

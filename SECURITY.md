@@ -550,6 +550,13 @@ The app has two halves. The page in its window shows what you see. The process b
 - **A link from a website** (`bittery-app:open`) can only name a server. The app shows its host and sends and changes nothing before you agree.
 - **Before you sign in**, the page has a few questions for a server, for example whether it is there at all. They go through the process as well, to the address you typed and nowhere else, and never carry anything of an account.
 - **Its content security policy** allows no script but its own and no connection but the one to the process. Pictures may come from any address, because every server has its own.
+- **A file that you save** gets the mark of a download on macOS and Windows, so that the system asks before it runs one. Its suggested name has no signs that nobody sees or that turn the order of the letters around.
+
+### New Releases of the Desktop App
+
+The app does not update itself and asks nobody whether there is a newer one. It only compares itself with your server and says so when the server is newer. **If the app hosts its own server, both always have the same version, so it never tells you about a release, not even one that closes a security hole.** Look at the [releases](https://github.com/bittery-org/bittery/releases) yourself, or let GitHub tell you: choose **Watch**, **Custom** and **Releases** there.
+
+Every file of a release is in its `SHA256SUMS` and has a signed proof that the release workflow of this repository has built it. Check it with the [GitHub CLI](https://cli.github.com) before you install, for example `gh attestation verify Bittery.dmg --repo bittery-org/bittery`. The other installers are `Bittery-setup.exe`, `Bittery.AppImage` and `Bittery.deb`. The notes of a release say whether its files for macOS and Windows are signed as well.
 
 ### The Browser Extension
 
@@ -583,15 +590,27 @@ Every app also remembers, on this device only, the last 20 passwords that Bitter
 
 Except in the Extension, what you are writing in the form of an item when Bittery locks is there again after you unlock. Files that you chose are not. Until then it is only in the memory of the app or the browser, sealed so that it opens with your account alone. It is never written to the disk, and it goes when you save or discard it, sign out, or close the app or the browser.
 
-Where an app offers biometric unlock through the shared Rust runtime, a wrapped copy of the Master Unlock Key and the key that opens it are stored only while biometric unlock is on for the account. Turning it off, signing out, removing the account and wiping the device delete both.
+Where an app offers biometric unlock, a wrapped copy of the Master Unlock Key and the key that opens it are stored only while biometric unlock is on for the account. That second key is itself sealed, by a key that the system uses only after its prompt. A system without such a key gets no biometric unlock. Turning it off, signing out, removing the account and wiping the device delete all of it.
 
 ### What the Desktop App Stores on Your Device
 
-- in a local database: your email address, the server address with its secret part, and your vaults and items as the server stores them, encrypted
-- in a file beside it, sealed with AES-256-GCM: your **full Secret Key**, the session token, and, while biometric unlock is on, the wrapped Master Unlock Key with the key that opens it
+- in local databases: your vaults and items as the server stores them. Titles, user names, addresses and everything secret in an item are encrypted. **Not encrypted** are your email address and name, the server address with its secret part, the first segment of your Secret Key, the name of your team, the names of vaults and of the people in them with their email addresses, the kind of each item, IDs and times
+- in a file beside them, sealed with AES-256-GCM: your **full Secret Key**, the session token, and, while biometric unlock is on, what your finger or face opens
 - in the password store of the system: the random key that opens this file. That is the Keychain on macOS, the Credential Manager on Windows, and the Secret Service on Linux, such as GNOME Keyring or KWallet
 
-Somebody with a copy of the files alone reads none of this. Without the key in the password store, the app counts as signed out.
+Somebody with a copy of the files alone reads what is not encrypted, and nothing of the rest. With the secret part of the address they also reach the sign-in of your server, where they still need your master password and your Secret Key. Encrypt the disk of the computer if these names matter to you. Without the key in the password store, the app counts as signed out.
+
+Wiping the device deletes the key in the password store as well, and so does removing the last account. The next secret gets a new one, so an older copy of the file stays closed. On Windows the files and the key stay on this computer, also if your company lets your profile follow you to others.
+
+What opens the wrapped Master Unlock Key is bound to the prompt of the system:
+
+| | macOS | Windows | Linux |
+| --- | --- | --- | --- |
+| Key for biometrics | In the Secure Enclave, for each account | Made for each account from a signature of Windows Hello, which keeps the signing key, in the TPM if the computer has one | None, so there is no biometric unlock |
+| Opens with | A finger. The password of the computer does not replace it | A face, a finger or the PIN of Windows Hello | |
+| Ends when | Somebody adds or removes a finger | Somebody sets up Windows Hello anew. Windows does not say when a finger or a face is added | |
+
+A program that runs as you can still ask the system for the same prompt. Answer one only if you wanted to unlock Bittery or approve a browser.
 
 No key that opens your items is kept anywhere else, so the app is locked after every start.
 

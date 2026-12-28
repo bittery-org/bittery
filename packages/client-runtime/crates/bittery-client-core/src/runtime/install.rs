@@ -7,10 +7,12 @@ use super::changes::AccountScope;
 use super::vault_key::VaultKeyMaterial;
 use super::*;
 use crate::{
-    authentication_installation::{prepare_authenticated_installation, PreparedSignIn},
+    authentication_installation::{
+        prepare_authenticated_installation, NewBiometricUnlock, PreparedSignIn,
+    },
     platform_storage::{
-        AccountMetadataDocument, BiometricUnlockDocument, CurrentSessionDocument,
-        PendingAccountInstallIntent, QuickUnlockDocument,
+        AccountMetadataDocument, CurrentSessionDocument, PendingAccountInstallIntent,
+        QuickUnlockDocument,
     },
     replica::TravelPolicy,
     server_contract::EncryptedVaultKeyRequest,
@@ -25,7 +27,7 @@ pub(super) struct Installation {
     pub(super) travel_policy: Option<TravelPolicy>,
     pub(super) metadata: AccountMetadataDocument,
     pub(super) quick_unlock: QuickUnlockDocument,
-    pub(super) biometric_unlock: Option<BiometricUnlockDocument>,
+    pub(super) biometric_unlock: Option<NewBiometricUnlock>,
     pub(super) current_session: CurrentSessionDocument,
 }
 
