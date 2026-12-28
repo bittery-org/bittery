@@ -5,7 +5,7 @@ use crate::domains::vaults::key::{
     is_storable_ciphertext, ENCRYPTED_VAULT_KEY_MAX_BYTES, FILE_NAME_CIPHERTEXT_MAX_BYTES,
 };
 use crate::{
-    db::models::DbBootstrapItemRow, http::limits::FILE_BYTES,
+    db::models::DbBootstrapItemRow, domains::stored_objects::Room, http::limits::FILE_BYTES,
     shared::rate_limit::rate_limited_error,
 };
 use sqlx::{Postgres, Transaction};
@@ -115,44 +115,17 @@ async fn assert_can_open_another(
     }
 }
 
-/// A file takes the space of whoever uploaded it, wherever its Item is by now. It counts from the grant until
-/// the storage service has deleted it. The size is the one that people see, before the encryption.
-///
-/// Every grant holds the Sync order, so two of them never count at the same time.
-async fn assert_has_space(
-    transaction: &mut Transaction<'_, Postgres>,
-    user_id: &str,
-    file_size: i32,
-    limit_megabytes: u32,
-) -> Result<(), AppError> {
-    // One statement, because a file goes from one of these to the next.
-    let used: i64 = query_scalar(
-        "SELECT COALESCE(SUM(file_size), 0) FROM (
-             SELECT file_size FROM item_attachment WHERE uploaded_by = $1
-             UNION ALL
-             SELECT file_size FROM pending_attachment_upload WHERE created_by = $1 AND consumed_at IS NULL
-             UNION ALL
-             SELECT file_size FROM stored_object_cleanup WHERE uploaded_by = $1
-         ) AS own",
-    )
-    .bind(user_id)
-    .fetch_one(&mut **transaction)
-    .await
-    .map_err(|e| database_error(e, "Failed to add up the files of a person"))?;
-    if used + i64::from(file_size) > i64::from(limit_megabytes) * 1024 * 1024 {
-        return Err(AppError::file_limit_reached(limit_megabytes));
-    }
-    Ok(())
-}
+const SEALED_FILE: &str = "application/octet-stream";
 
 pub(crate) async fn grant(
     pool: &PgPool,
     object_storage: &dyn storage::ObjectStorage,
-    limit_megabytes: u32,
-    user_id: &str,
+    room: Room<'_>,
     input: CreateAttachmentUploadInput,
 ) -> Result<CreateAttachmentUploadResponse, AppError> {
-    if input.content_type.trim().is_empty() || input.file_size <= 0 {
+    let user_id = room.user_id;
+    // The file is ciphertext. Some storage would serve it as whatever it is called here, also as a page.
+    if input.content_type != SEALED_FILE || input.file_size <= 0 {
         return Err(AppError::bad_request("Invalid attachment upload request"));
     }
     if input.file_size > FILE_BYTES {
@@ -168,13 +141,8 @@ pub(crate) async fn grant(
     )
     .await?;
     assert_can_open_another(&mut scope.transaction, user_id).await?;
-    assert_has_space(
-        &mut scope.transaction,
-        user_id,
-        input.file_size,
-        limit_megabytes,
-    )
-    .await?;
+    room.assert_fits(&mut scope.transaction, input.file_size)
+        .await?;
     let lifetime = attachment_upload_lifetime(size);
     let key = format!(
         "attachments/{user_id}/{}/{}",

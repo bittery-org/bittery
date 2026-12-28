@@ -20,7 +20,8 @@ surviving processes after a crash. PostgreSQL decides whether its process file i
 
 - The container uses a persistent `/data` volume for the database, files, generated secrets,
   update backups and release state. `DATABASE_URL` and S3 can replace the database and file
-  store independently. Back up external data and configuration separately.
+  store independently. Back up external data and configuration separately. An upload address takes
+  one file and never replaces it, in the folder and with S3.
 - Desktop uses its own folder and [bundled programs](../../apps/desktop/scripts/prepare-postgres.mjs).
   Environment settings for another server do not apply. [PostgreSQL](../../apps/server/src/data_folder/postgres.rs)
   uses a private Unix socket on macOS and Linux. On Windows it listens on loopback with

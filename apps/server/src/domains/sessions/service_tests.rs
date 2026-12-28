@@ -1,5 +1,5 @@
 use super::*;
-use crate::test_support::{seed_user, with_api_test_app};
+use crate::test_support::{seed_user, seeded_verifier, with_api_test_app};
 use sqlx::postgres::PgPoolOptions;
 
 #[test]
@@ -151,7 +151,7 @@ async fn a_browser_is_one_device_with_all_its_tabs() {
                 ..RequestMetadata::default()
             };
             let session = sessions
-                .create_session("alice", "verifier", &request, None)
+                .create_session("alice", seeded_verifier(), &request, None)
                 .await
                 .unwrap();
             query("UPDATE session SET last_active_at = NOW() - make_interval(days => $1) WHERE id = $2")
@@ -217,7 +217,7 @@ async fn every_tab_of_a_browser_has_its_own_session() {
             let request = tab(number);
             async move {
                 sessions
-                    .create_session(user_id, "verifier", &request, None)
+                    .create_session(user_id, seeded_verifier(), &request, None)
                     .await
                     .unwrap()
             }
@@ -285,7 +285,7 @@ async fn whoever_missed_the_reply_to_a_renewal_asks_again_with_the_same_token() 
             .unwrap();
         assert_eq!(rows, 1, "a renewal never adds a Session");
 
-        query("UPDATE session SET replaced_id_expires_at = NOW()")
+        query("UPDATE session SET replaced_token_expires_at = NOW()")
             .execute(&app.pool)
             .await
             .unwrap();
@@ -316,12 +316,12 @@ async fn a_replaced_token_does_not_extend_its_own_minute() {
             .issue_session_for_tests("user-1", "web", Some("client-1"))
             .await;
         sessions.refresh_session(&old).await.unwrap();
-        query("UPDATE session SET replaced_id_expires_at = NOW() + INTERVAL '10 seconds'")
+        query("UPDATE session SET replaced_token_expires_at = NOW() + INTERVAL '10 seconds'")
             .execute(&app.pool)
             .await
             .unwrap();
         let end = || async {
-            query_scalar::<_, OffsetDateTime>("SELECT replaced_id_expires_at FROM session")
+            query_scalar::<_, OffsetDateTime>("SELECT replaced_token_expires_at FROM session")
                 .fetch_one(&app.pool)
                 .await
                 .unwrap()
@@ -332,7 +332,11 @@ async fn a_replaced_token_does_not_extend_its_own_minute() {
         let renewed = sessions.refresh_session(&still).await.unwrap();
         assert_eq!(end().await, first_end);
 
-        // The next token gets a minute of its own.
+        // The next token gets a minute of its own, once this one is over.
+        query("UPDATE session SET replaced_token_expires_at = NOW()")
+            .execute(&app.pool)
+            .await
+            .unwrap();
         let current = sessions.verify_token(&renewed.token).await.unwrap();
         sessions.refresh_session(&current.unwrap()).await.unwrap();
         assert!(end().await > first_end);

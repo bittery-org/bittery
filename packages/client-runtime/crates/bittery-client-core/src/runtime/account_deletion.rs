@@ -1,12 +1,12 @@
 //! Deleting an Account: at the Server first, then from this Device.
 //!
-//! A sign-in proves the master password, and the deletion uses the Session of that sign-in. The Server
+//! The deletion uses the Session of a sign-in before it, and proves the master password itself. The Server
 //! keeps its answer for this Session and request, so repeating the request finds out what became of it.
 //! Until there is an answer, the request is noted at the stored Session. A later sign-in that works
 //! shows that the Account still exists, and ends that Session. After one that is refused, Core asks.
 
-use super::account_setup::{not_applied, outcome_unknown, require_not_cancelled, MAX_SUBMISSIONS};
-use super::credential_change::{needs_recent_sign_in, Installed};
+use super::account_setup::{outcome_unknown, require_not_cancelled, MAX_SUBMISSIONS};
+use super::credential_change::Installed;
 use super::*;
 use crate::{
     auth_http::{DeletionAnswer, Failure},
@@ -61,7 +61,7 @@ impl Runtime {
         let never = RequestCancellation::new();
         let http = installed.http(self)?;
         let current = installed.credentials(master_password);
-        let Some(proof) = self
+        let Some(signed_in) = self
             .prove_current_credentials(&http, installed, &current)
             .await?
         else {
@@ -72,13 +72,20 @@ impl Runtime {
                 Err(credentials_rejected())
             };
         };
+        let mut proof = Some(signed_in.again(&http, alive).await?);
         // From here on the caller cannot take the deletion back.
         require_not_cancelled(&cancellation)?;
         let request_id = generate_uuid();
         self.note_deletion(state, Some(&request_id)).await?;
         for _ in 0..MAX_SUBMISSIONS {
+            // The one before may be used up. Without another one the Server still says what it has decided.
+            let password = match proof.take() {
+                Some(first) => Some(first),
+                None => signed_in.again(&http, alive).await.ok(),
+            };
+            let token = &signed_in.token;
             let deletion =
-                http.delete_account(&proof.token, &request_id, confirm_email, never.clone());
+                http.delete_account(token, &request_id, confirm_email, password, never.clone());
             let answer = alive.run(&never, deletion).await?;
             let refused = match answer {
                 DeletionAnswer::Unanswered => continue,
@@ -87,9 +94,6 @@ impl Runtime {
                     Ok(Some(AccountDeletionOutcome::ConfirmationEmailMismatch))
                 }
                 DeletionAnswer::Blocked => Ok(Some(AccountDeletionOutcome::Blocked)),
-                DeletionAnswer::Refused(error) if needs_recent_sign_in(&error) => {
-                    Err(not_applied())
-                }
                 DeletionAnswer::Refused(error) => Err(error),
             };
             self.note_deletion(state, None).await?;
@@ -100,7 +104,7 @@ impl Runtime {
 
     /// Whether the Server refused a sign-in because the Account is gone: deleted on another Device, or by
     /// a request from here whose answer got lost. This never deletes anything itself: it repeats that
-    /// request only for a Session that has ended.
+    /// request without a proof, and only for a Session that has ended.
     pub(super) async fn was_deleted(
         &self,
         http: &AuthHttpClient<'_>,
@@ -139,7 +143,7 @@ impl Runtime {
             return Ok(false);
         };
         match http
-            .delete_account(&session.token, request_id, email, cancellation)
+            .delete_account(&session.token, request_id, email, None, cancellation)
             .await?
         {
             DeletionAnswer::Deleted => Ok(true),

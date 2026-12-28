@@ -10,7 +10,14 @@ For each local account, Core remembers the fingerprint of the first public key i
 each user ID. Showing someone’s eight words can establish that first key before sharing.
 [Core](../../packages/client-runtime/crates/bittery-client-core/src/runtime/known_keys.rs)
 refuses a different key for that user when granting access or rotating a vault key. Signing out
-keeps this record. Removing the account or using a new device starts a new trust decision.
+keeps this record. Removing the account or using a new device starts a new trust decision. If the
+server says that the account was deleted, the device keeps the fingerprints and IDs without a name.
+They count when the person can still sign in.
+
+Core also remembers who belongs in a vault: whoever got access on this device, and whoever the
+person confirmed in the member list. That list comes from the server, so it could name someone
+nobody invited, also in a vault that isn't shared. A new vault key goes to nobody else. The app shows
+unconfirmed members first and asks once for each vault and device.
 
 The recipient’s device derives their own words from their private key. Before sharing, the
 two people can [compare all eight words](../../SECURITY.md#shared-vaults-teams) in the same
@@ -22,7 +29,7 @@ comparison happened.
 An invitation can request vaults. Joining leaves those requests waiting. A vault owner or admin
 must [grant access](../../packages/client-runtime/crates/bittery-client-core/src/runtime/give_access.rs)
 to named users and vaults. [Rotation](0013-rotation-plans-coordinate-vault-key-rotation.md)
-also stops if the plan includes a recipient absent from the membership shown to the initiator.
+also stops if the plan includes a recipient the initiator hasn't confirmed.
 
 ## Why comparison is optional
 

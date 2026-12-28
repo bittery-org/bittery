@@ -11,8 +11,7 @@ import { IconUserPlus, IconKey as Key } from "@bittery/ui/icons";
 import { useState } from "react";
 import { useToast } from "../frame/messages";
 import { replaceVaultKey } from "../runtime/replace-vault-key";
-import { peopleWord } from "./people";
-import { useStrangers } from "./remembered-here";
+import { peopleWord, strangersIn } from "./people";
 
 /** Tells an owner or admin that somebody lost access and that the Vault needs a new key. */
 export function VaultKeyNotice({
@@ -27,7 +26,6 @@ export function VaultKeyNotice({
 	onLook: () => void;
 }) {
 	const { accountId, id: vaultId } = vault;
-	const { strangersIn, rememberKnown } = useStrangers();
 	const client = useRuntimeClient();
 	const [isReplacing, setIsReplacing] = useState(false);
 	const [unreadable, setUnreadable] = useState<{
@@ -60,10 +58,7 @@ export function VaultKeyNotice({
 			if (replaced) toast.success(m.vault_key_notice_toast_replaced());
 		} catch (error) {
 			if (isCancelled(error)) return;
-			if (haveMembersChanged(error)) {
-				rememberKnown([vault]);
-				return onLook();
-			}
+			if (haveMembersChanged(error)) return onLook();
 			toast.error(errorText(error, m.vault_key_notice_toast_failed()));
 		} finally {
 			setIsReplacing(false);

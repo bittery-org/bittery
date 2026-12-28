@@ -25,6 +25,7 @@ import com.bittery.mobile.ui.vaults.KeptNotes
 import com.bittery.mobile.ui.vaults.VaultDeeds
 import com.bittery.mobile.ui.vaults.VaultFormViewModel
 import com.bittery.mobile.ui.vaults.VaultLook
+import com.bittery.mobile.ui.vaults.strangers
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -126,19 +127,21 @@ class VaultDeedsTest {
 		}
 
 	@Test
-	fun `whoever came in while the key was replaced is shown first, also after the app was ended`() =
+	fun `whoever is not confirmed is shown before they get the new key`() =
 		runTest(UnconfinedTestDispatcher()) {
 			var answer: Any = RuntimeErrorCode.VaultMembersChanged
-			val before = vault(member("Lena"), member("Jonas"), isKeyDue = true)
-			val now = vault(member("Lena"), member("Jonas"), member("Mila"), isKeyDue = true)
+			val mila = member("Mila").copy(isUnconfirmed = true)
+			val now = vault(member("Lena"), member("Jonas"), mila, isKeyDue = true)
 			val server = Server { answer }
 			var looks = 0
-			deeds(server).replaceKey("lena", before) { looks++ }
-			assertEquals(1, looks)
 			val deeds = deeds(server)
-			assertEquals(listOf("Mila"), deeds.memoryOf("lena").strangersIn(now).map { it.userId })
-			deeds.memoryOf("lena").acceptStrangers("familie")
-			assertTrue(deeds.memoryOf("lena").strangersIn(now).isEmpty())
+			deeds.replaceKey("lena", now) { looks++ }
+			assertEquals(1, looks)
+			assertEquals(listOf(mila), now.strangers)
+			assertTrue("without a new key to come nobody is asked", now.copy(keyRotationDue = false).strangers.isEmpty())
+			answer = RuntimeResponse.VaultMembersConfirmed(accountId = "lena", vaultId = "familie")
+			deeds.confirmMembers("lena", now, now.strangers)
+			assertEquals(listOf("Mila"), (server.requests.last() as RuntimeRequest.ConfirmVaultMembers).userIds)
 			answer = RuntimeResponse.VaultKeyReplaced("familie")
 			deeds.replaceKey("lena", now) { looks++ }
 			assertEquals("${R.string.vault_key_notice_toast_replaced}", messages.shown?.text)

@@ -196,6 +196,7 @@ async fn replaced_account_restores_signed_out_and_cannot_create_until_unlocked()
         .await
         .unwrap();
     seed_vault(&executor.state, &account_id);
+    let vaults = crate::test_fixtures::rows(&executor.state.snapshot(&account_id).unwrap().vaults);
     first.replica().load(&account_id).await.unwrap().unwrap();
     first.unlock_account(&account_id).await.unwrap();
     first
@@ -265,7 +266,7 @@ async fn replaced_account_restores_signed_out_and_cannot_create_until_unlocked()
     // Sign-out is the only thing that refused the request. The replacement left this Device with a
     // cold Replica too, so a real return of access means Sign-in plus Bootstrap; once both are back
     // the identical request is accepted, which is what "until unlocked" has to mean.
-    seed_vault(&executor.state, &account_id);
+    executor.state.seed_cache(&account_id, vaults, Vec::new());
     restored.replica().load(&account_id).await.unwrap().unwrap();
     restored.unlock_account(&account_id).await.unwrap();
     assert!(matches!(

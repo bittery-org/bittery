@@ -405,7 +405,7 @@ fn apply_file_cors(path: &str, response: &mut Response) {
         (ACCESS_CONTROL_ALLOW_METHODS, "GET, PUT"),
         (
             ACCESS_CONTROL_ALLOW_HEADERS,
-            "Content-Type, X-Amz-Checksum-Sha256",
+            "Content-Type, If-None-Match, X-Amz-Checksum-Sha256",
         ),
     ] {
         response

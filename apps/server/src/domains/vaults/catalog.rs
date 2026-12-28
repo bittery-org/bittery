@@ -7,7 +7,7 @@ use serde_json::json;
 use sqlx::{query, query_as, query_scalar, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 
-use super::{access::load_vault_access, travel_mode::take_along};
+use super::{access::load_vault_access, room::has_room_for_a_vault, travel_mode::take_along};
 use super::{
     ConvertVaultTypeInput, CreateVaultInput, UpdateVaultInput, VAULT_ICON_MAX_CHARS,
     VAULT_NAME_MAX_CHARS, VAULT_NAME_MIN_CHARS, VAULT_SHORT_FORM_MAX_CHARS,
@@ -135,6 +135,9 @@ async fn authorize_create_vault(
         .map_err(|error| database_error(error, "Failed to check Vault identity"))?;
     if taken {
         return Ok(Err(OperationRejectionCode::VaultIdConflict));
+    }
+    if !has_room_for_a_vault(transaction, user_id).await? {
+        return Ok(Err(OperationRejectionCode::LimitReached));
     }
     if vault_type != VaultType::Team {
         return Ok(Ok(None));

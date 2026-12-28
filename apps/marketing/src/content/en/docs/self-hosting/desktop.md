@@ -42,4 +42,21 @@ You can unlock a device that already has your vaults. Bittery shows when it last
 
 **Settings → Devices** shows where your account is signed in. Sign out a lost device there. An offline device still has its copy until it hears from the server. Turning off network access stops all private connections immediately and keeps local changes. Locking the laptop’s vaults leaves access running. To stop access while locked, choose **Stop access on all networks** in the Bittery tray menu or quit Desktop. Quitting stops the server.
 
+## Look for new versions yourself
+
+Desktop doesn’t update itself and never asks the internet for a newer version. Paired devices only compare themselves with your server. On the laptop, app and server always have the same version. **You won’t get a notice there, even if a new version closes a security hole.**
+
+1. Look at the [releases on GitHub](https://github.com/bittery-org/bittery/releases) regularly. With a GitHub account you can choose **Watch → Custom → Releases** there and get a message for each one.
+2. Download the installer for your system: `Bittery.dmg`, `Bittery-setup.exe`, `Bittery.AppImage` or `Bittery.deb`.
+3. Check where it comes from before you open it. Install the [GitHub CLI](https://cli.github.com) and run this in the download folder, with the name of your file:
+
+   ```bash
+   gh attestation verify Bittery.dmg --repo bittery-org/bittery
+   ```
+
+   If the check fails, delete the file and don’t install it.
+4. Quit Bittery and install the new version. Your server and your vaults stay in place.
+
+## Around the clock
+
 For access around the clock, plan a move to [one container](/docs/self-hosting/one-container) on an always-on computer. Use [Move Server](/docs/self-hosting/one-container#move-a-trusted-server) to transfer the verified identity. On each paired device, open **Settings → Server addresses** and verify the link from the new server. Starting an empty container creates a separate server.

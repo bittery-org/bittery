@@ -88,7 +88,7 @@ OVERRIDE
   cat > .env <<SETTINGS
 DOMAIN=bittery.localhost
 BITTERY_RELEASE=$1
-JWT_SECRET=invented
+JWT_SECRET=invented-for-this-test-and-long-enough
 BITTERY_DOOR_KEY=test-test-test-test-test
 COMPOSE_PROFILES=builtin-db,storage
 DB_PASSWORD=invented

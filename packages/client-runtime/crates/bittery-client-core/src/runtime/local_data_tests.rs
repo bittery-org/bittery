@@ -231,30 +231,55 @@ async fn a_reset_replaces_an_unreadable_database_and_keeps_quick_unlock() {
 }
 
 /// Whoever is in the list and has nothing else can only sign in again. The others go on.
+/// Missing or unreadable, a new sign-in makes up for both.
 #[tokio::test]
-async fn a_reset_also_repairs_an_account_without_its_metadata() {
-    let device = Device::new(&["first", "second"]);
-    {
-        let mut stored = device.platform.values.lock().unwrap();
-        let before = stored.len();
-        stored.retain(|(_, key), _| !(key.contains("first") && key.contains("metadata")));
-        assert_eq!(stored.len(), before - 1);
+async fn a_reset_also_repairs_an_account_without_metadata_that_can_be_read() {
+    for is_there in [false, true] {
+        let device = Device::new(&["first", "second"]);
+        {
+            let mut stored = device.platform.values.lock().unwrap();
+            let (key, metadata) = stored
+                .iter()
+                .find(|((_, key), _)| key.contains("first") && key.contains("metadata"))
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .unwrap();
+            stored.remove(&key);
+            if is_there {
+                let mut metadata: Value = serde_json::from_str(&metadata).unwrap();
+                metadata["pinnedKdfProfile"] = json!({
+                    "schemaVersion": 1, "algorithm": "pbkdf2-sha256", "iterations": 600_000
+                });
+                stored.insert(key, metadata.to_string());
+            }
+        }
+
+        let broken = device.start(Fault::None);
+        let error = broken.open().await.unwrap_err();
+        assert_eq!(error.code, RuntimeErrorCode::StorageUnavailable);
+        let RuntimeResponse::LocalData { accounts } =
+            request(&broken, RuntimeRequest::InspectLocalData)
+                .await
+                .unwrap()
+        else {
+            panic!("expected what a reset would cost");
+        };
+        assert_eq!(accounts.len(), 2);
+        let reset = request(&broken, RuntimeRequest::ResetLocalData).await;
+        assert_eq!(reset.unwrap(), RuntimeResponse::LocalDataReset);
+        broken.close().await;
+
+        let runtime = device.start(Fault::None);
+        runtime.open().await.unwrap();
+        assert_eq!(
+            status(&runtime, "second").access,
+            AccountAccessState::Locked
+        );
+        assert!(runtime.replica.snapshot(&account("first")).is_none());
+        let stored = device.platform.values.lock().unwrap();
+        assert!(!stored
+            .keys()
+            .any(|(_, key)| key.contains("first") && key.contains("incarnation")));
     }
-
-    let broken = device.start(Fault::None);
-    let error = broken.open().await.unwrap_err();
-    assert_eq!(error.code, RuntimeErrorCode::StorageUnavailable);
-    let reset = request(&broken, RuntimeRequest::ResetLocalData).await;
-    assert_eq!(reset.unwrap(), RuntimeResponse::LocalDataReset);
-    broken.close().await;
-
-    let runtime = device.start(Fault::None);
-    runtime.open().await.unwrap();
-    assert_eq!(
-        status(&runtime, "second").access,
-        AccountAccessState::Locked
-    );
-    assert!(runtime.replica.snapshot(&account("first")).is_none());
 }
 
 /// The version before this one kept more in these two documents.

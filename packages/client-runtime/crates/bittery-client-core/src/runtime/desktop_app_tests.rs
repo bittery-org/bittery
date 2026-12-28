@@ -265,18 +265,14 @@ async fn passkey_creation_does_not_disclose_a_sibling_site_or_an_unapproved_acco
     let passkey = passkeys_tests::wanted(PasskeyPlace::NewLogin {
         vault_id: "other".into(),
     });
-    let RuntimeResponse::PasskeyCreated { created } = device
-        .request(RuntimeRequest::CreatePasskey {
-            account_id: other_account(),
-            passkey: passkey.clone(),
-        })
-        .await
-        .unwrap()
-    else {
+    let core = &device.runtime;
+    let cancellation = RequestCancellation::new();
+    let created =
+        core.create_verified_passkey(other_account(), passkey.clone(), false, cancellation, None);
+    let RuntimeResponse::PasskeyCreated { created } = created.await.unwrap() else {
         panic!()
     };
     device.settle().await;
-    let core = &device.runtime;
     let proof = PersonProof::MasterPassword(PASSWORD.into());
     let grant = core.approve_browser(&[account()], proof).await.unwrap();
     let token = core.connect_browser(grant).await.unwrap();
@@ -827,17 +823,7 @@ async fn an_exact_match_takes_precedence_only_if_its_account_is_approved() {
 async fn a_passkey_assertion_is_bound_to_the_login_until_the_final_release() {
     let device = passkeys_tests::device().await;
     let passkey = passkeys_tests::wanted(passkeys_tests::at_the_shop());
-    let RuntimeResponse::PasskeyCreated { created } = device
-        .request(RuntimeRequest::CreatePasskey {
-            account_id: account(),
-            passkey: passkey.clone(),
-        })
-        .await
-        .unwrap()
-    else {
-        panic!()
-    };
-    device.settle().await;
+    let created = passkeys_tests::create_passkey(&device, passkey.clone()).await;
     let core = &device.runtime;
     let access = approve(core, &[account()]).await;
     let page = BrowserPage {
@@ -883,6 +869,64 @@ async fn a_passkey_assertion_is_bound_to_the_login_until_the_final_release() {
     assert!(
         !core.release_browser_answer(&access, &account(), action.selected_item(), |valid| valid)
     );
+}
+
+#[tokio::test]
+async fn only_the_master_password_proves_to_a_website_who_somebody_is() {
+    let device = passkeys_tests::device().await;
+    let passkey = passkeys_tests::wanted(passkeys_tests::at_the_shop());
+    let created = passkeys_tests::create_passkey(&device, passkey.clone()).await;
+    let core = &device.runtime;
+    let access = approve(core, &[account()]).await;
+    let page = BrowserPage {
+        origin: passkey.origin,
+        ..shop_page()
+    };
+    let act = |action, proof| {
+        let cancellation = RequestCancellation::new();
+        core.browser_action(
+            &access,
+            account(),
+            page.clone(),
+            action,
+            proof,
+            cancellation,
+        )
+    };
+    let question = crate::BrowserPasskey::Use {
+        challenge: passkey.challenge,
+        rp_id: passkey.rp_id,
+        must_verify: true,
+        allowed: vec![created.credential_id],
+    };
+    let choices = BrowserAction::Passkeys {
+        question: question.clone(),
+    };
+    let BrowserAnswer::Choices { mut choices } = act(choices, None).await.unwrap() else {
+        panic!()
+    };
+    let choose = BrowserAction::ChoosePasskey {
+        question,
+        choice: Box::new(choices.remove(0)),
+    };
+    let refused = act(choose.clone(), None).await;
+    assert_eq!(refused.err().unwrap().code, RuntimeErrorCode::AccessDenied);
+    let wrong = PersonProof::MasterPassword("wrong".into());
+    let wrong = core.approve_browser(&[account()], wrong).await;
+    assert_eq!(
+        wrong.err().unwrap().code,
+        RuntimeErrorCode::CredentialsRejected
+    );
+
+    // It is checked here, so it works without a connection.
+    device.server.state().offline = true;
+    let right = PersonProof::MasterPassword(PASSWORD.into());
+    let proof = core.approve_browser(&[account()], right).await.unwrap();
+    let BrowserAnswer::Used { assertion } = act(choose, Some(proof)).await.unwrap() else {
+        panic!()
+    };
+    let flags = passkeys_tests::bytes(&assertion.authenticator_data)[32];
+    assert_eq!(flags & 0x04, 0x04);
 }
 
 #[tokio::test]

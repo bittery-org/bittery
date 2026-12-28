@@ -113,8 +113,41 @@ impl ServerConfig {
         self.bind_address_on(self.port)
     }
 
+    /// Whether a client that calls the Server like this means this one: by the key that a Device was paired with, by
+    /// the address that people open, or by another one that the operator has named. A Server that is only for its own
+    /// computer goes by every name of that, because nobody else can be there.
+    pub(crate) fn is_called(&self, name: &str) -> bool {
+        if let Some(key) = name.strip_prefix("key:") {
+            return self.tls_spki_sha256.as_deref() == Some(key);
+        }
+        let Some(origin) = name.strip_prefix("origin:") else {
+            return false;
+        };
+        let origin_of = |address: &str| {
+            let url = url::Url::parse(address.trim()).ok()?;
+            Some((url.origin().ascii_serialization(), is_this_computer(&url)))
+        };
+        let Some((called, is_here)) = origin_of(origin).filter(|(exact, _)| exact == origin) else {
+            return false;
+        };
+        let others = self.cors_origin.iter().flat_map(|all| all.split(','));
+        let mut own = others.chain([self.web_app_url.as_str()]);
+        let is_only_here = origin_of(&self.web_app_url).is_some_and(|(_, is_here)| is_here);
+        is_here && is_only_here
+            || own.any(|address| origin_of(address).is_some_and(|(own, _)| own == called))
+    }
+
     pub(crate) fn bind_address_on(&self, port: u16) -> String {
         format!("{}:{port}", self.host)
+    }
+}
+
+fn is_this_computer(url: &url::Url) -> bool {
+    match url.host() {
+        Some(url::Host::Domain(name)) => name == "localhost",
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
     }
 }
 
@@ -330,7 +363,7 @@ impl Config {
             }
         }
         let tls_spki_sha256 = tls_spki_sha256.map(|pin| pin.to_ascii_lowercase());
-        let jwt_secret = required_secret(&mut lookup, "JWT_SECRET")?;
+        let jwt_secret = jwt_secret(&mut lookup)?;
         let s3_values = [
             optional(&mut lookup, "BITTERY_STORAGE_ENDPOINT"),
             optional(&mut lookup, "BITTERY_STORAGE_BUCKET"),
@@ -486,7 +519,7 @@ impl Config {
                 .find_map(|(key, value)| (*key == name).then(|| (*value).to_string()))
                 .or_else(|| match name {
                     "DATABASE_URL" => Some("postgres://test:test@127.0.0.1/test".to_string()),
-                    "JWT_SECRET" => Some("bittery-test-jwt-secret".to_string()),
+                    "JWT_SECRET" => Some("bittery-test-jwt-secret-for-tests-only".to_string()),
                     "BITTERY_ENABLE_DEV_AUTH_STUBS" => Some("true".to_string()),
                     "WEB_APP_URL" => Some("https://bittery.test".to_string()),
                     "BITTERY_DOOR_KEY" => Some(crate::test_support::TEST_DOOR_KEY.to_string()),
@@ -585,14 +618,15 @@ fn required(
     optional(lookup, name).ok_or_else(|| ConfigError::new(format!("{name} is required")))
 }
 
-fn required_secret(
-    lookup: &mut impl FnMut(&str) -> Option<String>,
-    name: &'static str,
-) -> Result<String, ConfigError> {
-    match lookup(name) {
-        Some(value) if !value.trim().is_empty() => Ok(value),
-        _ => Err(ConfigError::new(format!("{name} is required"))),
-    }
+/// Tokens, codes and sign-ins hang on it, so it must be nothing that somebody has thought up.
+fn jwt_secret(lookup: &mut impl FnMut(&str) -> Option<String>) -> Result<String, ConfigError> {
+    lookup("JWT_SECRET")
+        .filter(|value| value.trim().chars().count() >= 32)
+        .ok_or_else(|| {
+            ConfigError::new(
+                "JWT_SECRET is required and needs at least 32 random characters. Make one with: openssl rand -hex 32",
+            )
+        })
 }
 
 fn optional(lookup: &mut impl FnMut(&str) -> Option<String>, name: &str) -> Option<String> {
@@ -689,7 +723,7 @@ mod tests {
     fn required_values() -> Vec<(&'static str, &'static str)> {
         vec![
             ("DATABASE_URL", "postgres://localhost/bittery"),
-            ("JWT_SECRET", "test-jwt-secret"),
+            ("JWT_SECRET", "test-jwt-secret-with-enough-characters"),
             ("WEB_APP_URL", "https://bittery.test"),
             ("BITTERY_DOOR_KEY", "k7qm-x2pd-9rtw-h4vz-c3nb"),
         ]
@@ -989,10 +1023,73 @@ mod tests {
     }
 
     #[test]
+    fn a_secret_that_somebody_could_guess_is_refused_with_how_to_make_one() {
+        let with = |secret: &str| {
+            let mut settings = required_values();
+            settings.retain(|(name, _)| *name != "JWT_SECRET");
+            settings.push(("JWT_SECRET", secret));
+            parse(&settings).err().map(|error| error.to_string())
+        };
+        for short in ["hunter2", &"s".repeat(31), &format!("{:40}", "hunter2")] {
+            let error = with(short).expect("it is too short");
+            assert!(error.contains("openssl rand -hex 32"), "{error}");
+            assert!(!error.contains("hunter2"), "{error}");
+        }
+        assert_eq!(with(&"s".repeat(32)), None);
+    }
+
+    #[test]
+    fn a_server_goes_by_its_own_names_only() {
+        let config = Config::from_lookup(|name| match name {
+            "WEB_APP_URL" => Some("https://Bittery.example.com:443/".to_owned()),
+            "CORS_ORIGIN" => Some("https://10.0.0.7:3000, https://vault.lan".to_owned()),
+            "DATABASE_URL" => Some("postgres://db/bittery".to_owned()),
+            "JWT_SECRET" => Some("s".repeat(40)),
+            "BITTERY_DOOR_KEY" => Some(crate::test_support::TEST_DOOR_KEY.to_owned()),
+            _ => None,
+        });
+        let mut server = config.unwrap().server;
+        for own in [
+            "origin:https://bittery.example.com",
+            "origin:https://10.0.0.7:3000",
+            "origin:https://vault.lan",
+        ] {
+            assert!(server.is_called(own), "{own}");
+        }
+        let key = "ab".repeat(32);
+        for other in [
+            "origin:http://bittery.example.com",
+            "origin:https://bittery.example.com:8443",
+            "origin:https://bittery.example.com.evil.example",
+            "origin:https://bittery.example.com/",
+            "origin:https://BITTERY.example.com",
+            "origin:https://localhost.evil.example",
+            "origin:null",
+            // Others can be on the computer that somebody sits at, and this Server is somewhere else.
+            "origin:http://localhost:3000",
+            "origin:http://127.0.0.1:0",
+            "bittery.example.com",
+            "key:",
+            &format!("key:{key}"),
+        ] {
+            assert!(!server.is_called(other), "{other}");
+        }
+        server.tls_spki_sha256 = Some(key.clone());
+        assert!(server.is_called(&format!("key:{key}")));
+        assert!(!server.is_called(&format!("key:{}", "cd".repeat(32))));
+
+        // One that nobody else reaches. Desktop calls its own Server by an address without a port.
+        server.web_app_url = ADDRESS_ON_THIS_COMPUTER.to_owned();
+        for here in ["http://localhost:3000", "http://127.0.0.1:0"] {
+            assert!(server.is_called(&format!("origin:{here}")), "{here}");
+        }
+    }
+
+    #[test]
     fn a_data_folder_gives_what_the_environment_leaves_open() {
         let folder = DataFolder::at("/data");
         let secrets = Secrets {
-            jwt_secret: "from-the-folder".to_owned(),
+            jwt_secret: "from-the-folder-".repeat(2),
             door_key: crate::test_support::TEST_DOOR_KEY.to_owned(),
         };
         let with = |values: &[(&str, &str)]| {
@@ -1010,7 +1107,7 @@ mod tests {
             ("WEB_APP_URL", ADDRESS_ON_THIS_COMPUTER),
         ];
         let nothing = with(&image);
-        assert_eq!(nothing.auth.jwt_secret, "from-the-folder");
+        assert_eq!(nothing.auth.jwt_secret, secrets.jwt_secret);
         assert!(nothing
             .server
             .door
@@ -1019,18 +1116,19 @@ mod tests {
         assert_eq!(nothing.database.url, postgres::url(&folder));
         assert!(nothing.storage.s3.is_none() && nothing.storage.folder.is_some());
 
+        let own = "own-".repeat(8);
         let named = with(&[
             ("DATABASE_URL", "postgres://elsewhere/bittery"),
-            ("JWT_SECRET", "own"),
+            ("JWT_SECRET", &own),
             ("BITTERY_DOOR_KEY", "k7qm-x2pd-9rtw-h4vz-c3nb"),
             ("WEB_APP_URL", "https://bittery.example.com"),
         ]);
         assert_eq!(named.database.url, "postgres://elsewhere/bittery");
-        assert_eq!(named.auth.jwt_secret, "own");
+        assert_eq!(named.auth.jwt_secret, own);
         assert!(named.server.door.opens("k7qm-x2pd-9rtw-h4vz-c3nb"));
         let files = named.storage.folder.unwrap();
         assert_eq!(files.address, "https://bittery.example.com");
-        assert_eq!(files.secret, "own");
+        assert_eq!(files.secret, own);
     }
 
     #[test]

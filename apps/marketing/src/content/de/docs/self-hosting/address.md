@@ -92,7 +92,7 @@ Auf vorhandenen Notfall-Kits steht noch die alte Adresse. Die Schlüssel darauf 
 
 - Reiche den Header `Bittery-Door` und die Cookies unverändert weiter. Der Proxy darf den Header nie selbst hinzufügen.
 - Schreibe keine Anfrageheader oder Cookies ins Protokoll. Der mitgelieferte Caddy filtert den geheimen Header und den Schlüssel aus Bildadressen. Cookies lässt Caddy standardmäßig weg.
-- Bei `TRUST_PROXY_MODE=forwarded` muss der Proxy bei jeder Anfrage die Adresse des Besuchers in `X-Forwarded-For` schreiben. Stehen dort mehrere, zählt die letzte. Nur der Proxy darf den Server direkt erreichen. Siehe [Anfragelimits](/de/docs/self-hosting/configuration#anfragelimits).
+- Bei `TRUST_PROXY_MODE=forwarded` muss der Proxy bei jeder Anfrage die Adresse des Besuchers in `X-Forwarded-For` schreiben, allein oder am Ende. Stehen dort mehrere, zählt die letzte. Nur der Proxy darf den Server direkt erreichen. Siehe [Anfragelimits](/de/docs/self-hosting/configuration#anfragelimits).
 
 Du brauchst keine Regeln, die einzelne Pfade öffnen oder sperren. Der Server entscheidet selbst, welche Anfragen er zulässt. Ein Proxy kann denselben Pfad anders verstehen.
 

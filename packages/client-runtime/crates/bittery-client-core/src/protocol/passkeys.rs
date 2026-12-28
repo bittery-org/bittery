@@ -1,29 +1,5 @@
 use super::*;
 
-/// What a website or an app wants a new passkey for. Bytes are base64url without padding, as WebAuthn
-/// spells them.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct NewPasskey {
-    /// Where it was asked for. The host takes it from the browser or the system, never from the page.
-    pub origin: String,
-    /// Absent when the website means its own host.
-    #[serde(default)]
-    pub rp_id: Option<String>,
-    pub rp_name: String,
-    pub user_id: String,
-    pub user_name: String,
-    pub user_display_name: String,
-    pub challenge: String,
-    /// The passkeys that the website knows already. With one of them here nothing is created.
-    pub excluded: Vec<String>,
-    pub place: PasskeyPlace,
-    /// From somebody who just typed it. Only then the website hears that the person was verified.
-    #[serde(default)]
-    pub master_password: Option<crate::SecretString>,
-}
-
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
@@ -35,23 +11,6 @@ pub struct NewPasskey {
 pub enum PasskeyPlace {
     Login { item_id: String },
     NewLogin { vault_id: String },
-}
-
-/// Signing in with a passkey that the person chose.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PasskeyUse {
-    /// See `NewPasskey::origin`.
-    pub origin: String,
-    #[serde(default)]
-    pub rp_id: Option<String>,
-    pub challenge: String,
-    pub item_id: String,
-    pub credential_id: String,
-    /// See `NewPasskey::master_password`.
-    #[serde(default)]
-    pub master_password: Option<crate::SecretString>,
 }
 
 /// A Login that a person can choose, with a passkey of it or as the place for a new one.

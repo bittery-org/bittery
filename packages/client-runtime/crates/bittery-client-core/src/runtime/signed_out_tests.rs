@@ -240,3 +240,51 @@ async fn a_locked_account_leaves_nothing_on_a_device_that_did_not_hear_of_the_re
     device.settle().await;
     assert_eq!(titles(&device), ["Bank"]);
 }
+
+/// The process ends at every write of a sign-out. After the next start the Account is as it was, or nothing of it is
+/// left, neither its Items nor what opens it.
+#[tokio::test]
+async fn an_interrupted_sign_out_is_finished_by_the_next_start() {
+    let mut was_interrupted = false;
+    for writes in 0.. {
+        let device = device().await;
+        device.disk.stop_after(writes);
+        let sign_out = RuntimeRequest::SignOut {
+            account_id: account(),
+        };
+        let signing_out = device.begin(sign_out, None);
+        device.settle().await;
+        let is_finished = signing_out.is_finished();
+        signing_out.abort();
+
+        let device = device.crash_and_restart().await;
+        let stored = device.everything_stored().await;
+        let when = format!("after {writes} writes");
+        if device.status().access == AccountAccessState::Locked {
+            assert!(!is_finished && stored.contains("encryptedData"), "{when}");
+            continue;
+        }
+        assert_eq!(device.status().access, AccountAccessState::SignedOut);
+        for left in [SECRET_KEY, "session-token", "encryptedData"] {
+            assert!(!stored.contains(left), "{when}: {left} is still there");
+        }
+        let refused = device.enter_password(PASSWORD).await.unwrap_err();
+        assert_eq!(refused.code, RuntimeErrorCode::AuthenticationRequired);
+        was_interrupted |= !is_finished;
+        if is_finished {
+            break;
+        }
+    }
+    assert!(was_interrupted);
+
+    // Whoever signs in again is not signed out by the next start.
+    let device = device().await;
+    let account_id = account();
+    device
+        .request(RuntimeRequest::SignOut { account_id })
+        .await
+        .unwrap();
+    device.request(full_sign_in(PASSWORD)).await.unwrap();
+    let device = device.crash_and_restart().await;
+    assert_eq!(device.status().access, AccountAccessState::Locked);
+}

@@ -47,7 +47,8 @@ extension [ASCredentialServiceIdentifier] {
 }
 
 extension ASCredentialServiceIdentifier {
-	/// An address, as Core compares it. A domain has none of its own, and iOS names one only for an encrypted page or app.
+	/// An address, as Core compares it. A domain has none of its own. For a list iOS names one only for an encrypted page
+	/// or app. For a suggestion above the keyboard it always does, so nobody can say there that a page has no encryption.
 	fileprivate var website: String? {
 		switch type {
 		case .domain: "https://\(identifier)"

@@ -107,7 +107,6 @@ struct Found<'a> {
     count: usize,
     trash: usize,
     history: usize,
-    expanded: usize,
 }
 
 fn has_reference(text: &str) -> bool {
@@ -136,13 +135,11 @@ impl<'a> Found<'a> {
         mut value: String,
         key: &str,
         code: char,
+        out: &mut Preview,
     ) -> Result<Option<String>, Error> {
         for _ in 0..16 {
             if !has_reference(&value) {
-                self.expanded += value.len();
-                if self.expanded > MAX_INPUT {
-                    return Err(Limit);
-                }
+                out.spend(value.len())?;
                 return Ok(Some(value));
             }
             if value.len() != 42 {
@@ -189,10 +186,7 @@ impl<'a> Found<'a> {
             }
             self.history += entry.history.len();
             // The same group path and pooled binary can occur on many Items.
-            self.expanded += path.len();
-            if self.expanded > MAX_INPUT {
-                return Err(Limit);
-            }
+            out.spend(path.len())?;
             let vault = if path.is_empty() {
                 out.vault("root", "No Group", Some(ImportVaultName::NoGroup))
             } else {
@@ -220,7 +214,7 @@ impl<'a> Found<'a> {
             let mut preserved = Vec::new();
             let mut resolve = |key, code| -> Result<String, Error> {
                 let raw = take(key);
-                if let Some(value) = self.resolve(raw.clone(), key, code)? {
+                if let Some(value) = self.resolve(raw.clone(), key, code, out)? {
                     return Ok(value);
                 }
                 field(&mut preserved, &id, key, &raw, CustomFieldKind::Password);
@@ -319,10 +313,7 @@ impl<'a> Found<'a> {
                 let content = binary
                     .reveal_bytes()
                     .map_err(|error| failure(error.into()))?;
-                self.expanded += content.len();
-                if self.expanded > MAX_INPUT {
-                    return Err(Limit);
-                }
+                out.spend(content.len())?;
                 out.attach(
                     vault,
                     &link.name,

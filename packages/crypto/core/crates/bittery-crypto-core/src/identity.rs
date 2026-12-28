@@ -5,10 +5,13 @@ use zeroize::Zeroizing;
 
 /// Normalize an email before using it as an account identifier or KDF salt.
 ///
-/// Lowercasing happens before the final NFKC pass so the returned value itself
-/// is normalized even when Unicode case mapping expands a character.
+/// NFKC comes first, because it makes capitals out of signs that have no lower case themselves, such as the
+/// letters for mathematics. It comes again, because lower case can take a character apart. So the result is
+/// its own normal form, and one address never has two.
 pub fn normalize_email(email: &str) -> String {
-    email.trim().to_lowercase().nfkc().collect()
+    let compatible: String = email.nfkc().collect();
+    let lower: String = compatible.to_lowercase().nfkc().collect();
+    lower.trim().to_string()
 }
 
 /// Normalize an SRP username without changing its case or surrounding bytes.
@@ -87,5 +90,23 @@ mod tests {
             normalize_email("ＭＵ̈ＬＬＥＲ＠ＥＸＡＭＰＬＥ．ＣＯＭ"),
             "müller@example.com"
         );
+        // The letters for mathematics, and one for physics.
+        assert_eq!(
+            normalize_email("\u{1d400}lice@example.com"),
+            "alice@example.com"
+        );
+        assert_eq!(
+            normalize_email("\u{210c}ans@example.com"),
+            "hans@example.com"
+        );
+    }
+
+    #[test]
+    fn a_normalized_email_stays_as_it_is() {
+        for sign in (0..=u32::from(char::MAX)).filter_map(char::from_u32) {
+            let once = normalize_email(&format!("a{sign}b"));
+            assert_eq!(normalize_email(&once), once, "{sign:?}");
+            assert_eq!(once.to_lowercase(), once, "{sign:?}");
+        }
     }
 }

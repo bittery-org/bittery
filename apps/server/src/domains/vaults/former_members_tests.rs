@@ -56,7 +56,7 @@ async fn send(
     for (name, value) in extra {
         headers.insert(*name, value.parse().unwrap());
     }
-    let answer = app.api_json(method, path, body, headers).await;
+    let answer = app.api_json_proved(method, path, body, headers).await;
     answer.assert_contract_status();
     (answer.status, answer.body)
 }

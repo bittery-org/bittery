@@ -50,6 +50,34 @@ test("an Account that the Team locked is named although its User is gone", () =>
 	);
 });
 
+test("what somebody did to files, links and the Team is told in words", () => {
+	expect(word("item_updated", "netflix", { vaultId: "family" })).toBe(
+		"Changed “Netflix” in “Family”",
+	);
+	expect(word("item_file_deleted", "netflix", { vaultId: "family" })).toBe(
+		"Deleted a file of “Netflix” in “Family”",
+	);
+	expect(word("share_links_closed", "share_links")).toBe(
+		"Turned share links off for everybody",
+	);
+	expect(word("team_renamed", "team", { name: "Studio" })).toBe(
+		"Renamed the team to “Studio”",
+	);
+	expect(
+		word("team_invitation_cancelled", "1", { email: "ada@example.test" }),
+	).toBe("Withdrew the invitation of ada@example.test");
+});
+
+test("whoever left the Team is still named", () => {
+	const left = { name: "Oskar Lindner", reason: "administrative_removal" };
+	expect(word("team_member_removed", "gone", left)).toBe(
+		"Removed Oskar Lindner from the team",
+	);
+	expect(
+		word("team_member_removed", "gone", { ...left, reason: "voluntary_leave" }),
+	).toBe("Left the team");
+});
+
 test("many failed tries are told with their number", () => {
 	expect(word("sign_in_failed", "mila", { tries: 1 })).toBe(
 		"Could not sign in",

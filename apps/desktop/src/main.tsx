@@ -43,7 +43,7 @@ declare module "@tanstack/react-router" {
 async function start() {
 	// The Tauri process keeps a secret out of histories and clears it, also in the background.
 	setHostClipboard(copyToClipboard);
-	setHostSaveFile((file, name) => saveFile(file, name, { isOwn: true }));
+	setHostSaveFile(saveFile);
 	makeTopDragWindow();
 
 	const root = createRoot(document.getElementById("root") as HTMLElement);

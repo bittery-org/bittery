@@ -1,11 +1,11 @@
 //! Key Derivation Functions
 //!
 //! Derives authentication and encryption keys from Account Password + Secret Key
-//! using PBKDF2 for initial derivation and HKDF to split into two keys.
+//! using Argon2id for initial derivation and HKDF to split into two keys.
 
+use argon2::{Algorithm, Argon2, Block, Params, Version};
 use hkdf::Hkdf;
-use pbkdf2::pbkdf2_hmac;
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::error::CryptoError;
@@ -14,6 +14,9 @@ use crate::kdf_policy::{validate_kdf_profile, KdfProfile};
 
 /// Key length in bytes (256 bits)
 const KEY_LENGTH: usize = 32;
+
+/// Argon2 wants a salt of at least eight bytes, and an email address can be shorter. So its hash is the salt.
+const SALT_LABEL: &[u8] = b"bittery-kdf-salt-v2\0";
 
 /// Info string for auth key derivation via HKDF
 const AUTH_KEY_INFO: &[u8] = b"bittery-auth-key";
@@ -50,7 +53,7 @@ impl std::fmt::Debug for DerivedKeys {
 /// # Algorithm
 /// 1. Bring the password into one spelling, and combine with length prefixes to avoid concatenation
 ///    collisions
-/// 2. PBKDF2(SHA-256, `profile.iterations`) with email.lowercase() as salt
+/// 2. Argon2id with the memory and iterations of the profile, and a hash of the normalized email as salt
 /// 3. HKDF(SHA-256) with different info strings for each key
 pub fn derive_keys(
     account_password: &str,
@@ -70,9 +73,8 @@ pub fn derive_keys(
 /// Derive the intermediate 32-byte master key from password + secret key
 ///
 /// Every way to use a master password comes through here, so this is the one place that brings it into
-/// one spelling. This is the PBKDF2 step used before HKDF key splitting. The `algorithm` and
-/// `iterations` are threaded in by the caller so the KDF stays agile; today only
-/// `pbkdf2-sha256` is supported (Argon2id is reserved for a future schema).
+/// one spelling. This is the slow step before HKDF splits the keys. The caller names the profile, and
+/// `kdf_policy` says which ones there are.
 pub fn derive_master_key(
     account_password: &str,
     secret_key: &str,
@@ -98,14 +100,30 @@ pub fn derive_master_key(
     combined.extend_from_slice(&secret_len.to_be_bytes());
     combined.extend_from_slice(secret_bytes);
 
-    // The canonical email is the salt.
-    let mut master_key = [0u8; KEY_LENGTH];
-    pbkdf2_hmac::<Sha256>(
-        &combined,
-        normalize_email(email).as_bytes(),
+    let salt = Sha256::new_with_prefix(SALT_LABEL).chain_update(normalize_email(email));
+    let failed = |error: argon2::Error| CryptoError::KeyDerivation(error.to_string());
+    let params = Params::new(
+        profile.memory_kib,
         profile.iterations,
-        &mut master_key,
-    );
+        profile.parallelism,
+        Some(KEY_LENGTH),
+    )
+    .map_err(failed)?;
+    // A phone may have no room for this. That is a failure to tell and no reason to end the app.
+    let mut memory = Zeroizing::new(Vec::new());
+    memory
+        .try_reserve_exact(params.block_count())
+        .map_err(|_| CryptoError::KeyDerivation("not enough memory".to_string()))?;
+    memory.resize(params.block_count(), Block::default());
+    let mut master_key = [0u8; KEY_LENGTH];
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+        .hash_password_into_with_memory(
+            &combined,
+            &salt.finalize(),
+            &mut master_key,
+            memory.as_mut_slice(),
+        )
+        .map_err(failed)?;
     Ok(master_key)
 }
 
@@ -161,8 +179,9 @@ mod tests {
         }
     }
 
-    fn profile(iterations: u32) -> KdfProfile {
+    fn profile(memory_kib: u32, iterations: u32) -> KdfProfile {
         KdfProfile {
+            memory_kib,
             iterations,
             ..current_kdf_profile()
         }
@@ -174,15 +193,16 @@ mod tests {
         let secret_key = "A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2";
         let email = "test@example.com";
 
-        let keys1 = derive_keys(password, secret_key, email, &profile(600_000)).unwrap();
-        let keys2 = derive_keys(password, secret_key, email, &profile(600_000)).unwrap();
+        let keys1 = derive_keys(password, secret_key, email, &current_kdf_profile()).unwrap();
+        let keys2 = derive_keys(password, secret_key, email, &current_kdf_profile()).unwrap();
 
         assert_eq!(keys1.auth_key, keys2.auth_key);
         assert_eq!(keys1.master_unlock_key, keys2.master_unlock_key);
     }
 
+    /// Calculated with `crypto.argon2Sync` and `crypto.hkdfSync` of Node 24 from `docs/kdf-policy.md`.
     #[test]
-    fn test_derive_keys_matches_cross_platform_600k_vector() {
+    fn the_current_profile_matches_a_fixed_vector() {
         use base64::{engine::general_purpose::STANDARD, Engine};
 
         let keys = derive_keys(
@@ -195,15 +215,15 @@ mod tests {
 
         assert_eq!(
             STANDARD.encode(keys.auth_key),
-            "ZceGVJ8qMMsFI+KQQBwCkK36+s1tZcnalkgD5HX8JCk="
+            "eK72GIhy+AkdpPMl5ecTKlvYSedpJCpWBhj6yWD/AH0="
         );
         assert_eq!(
             STANDARD.encode(keys.master_unlock_key),
-            "o3TQ32pQg8cRvihBOAZxiA+Hz+7+o4wqWSlt4s0McNo="
+            "gYuoT3pgfPXI+YtaUIS+ZXCZO73ki5M1eezKsRQG9jU="
         );
     }
 
-    /// Calculated in Python from the description in `docs/kdf-policy.md`.
+    /// Calculated in the same way.
     #[test]
     fn both_spellings_of_a_password_give_the_same_fixed_keys() {
         use base64::{engine::general_purpose::STANDARD, Engine};
@@ -221,12 +241,12 @@ mod tests {
             .unwrap();
             assert_eq!(
                 STANDARD.encode(keys.auth_key),
-                "ryoQUkgQDHXPFFAVfZkvcRbHzuPx+k9en7aGZCpUvKQ=",
+                "Jib8QLhu5n6z1BT3sNKYBcbC6jdhFiRlRakdHV92pXU=",
                 "{password:?}"
             );
             assert_eq!(
                 STANDARD.encode(keys.master_unlock_key),
-                "Y4xKzTYoAGCrdk5yHEFKDOVRt5zW73qPDoMFrDCnweg=",
+                "gk8qCYQ99cfaxJDsreA/b1j/ee1S08Vh/Idq5s3qBb0=",
                 "{password:?}"
             );
         }
@@ -238,25 +258,31 @@ mod tests {
         let secret_key = "A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2";
         let email = "test@example.com";
 
-        let keys1 = derive_keys(password, secret_key, email, &profile(600_000)).unwrap();
-        let keys2 =
-            derive_keys("different_password", secret_key, email, &profile(600_000)).unwrap();
+        let keys1 = derive_keys(password, secret_key, email, &current_kdf_profile()).unwrap();
+        let keys2 = derive_keys(
+            "different_password",
+            secret_key,
+            email,
+            &current_kdf_profile(),
+        )
+        .unwrap();
 
         assert_ne!(keys1.auth_key, keys2.auth_key);
         assert_ne!(keys1.master_unlock_key, keys2.master_unlock_key);
     }
 
     #[test]
-    fn test_derive_keys_different_iterations_different_outputs() {
+    fn another_profile_gives_other_keys() {
         let password = "test_password";
         let secret_key = "A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2";
         let email = "test@example.com";
 
-        let keys_600k = derive_keys(password, secret_key, email, &profile(600_000)).unwrap();
-        let keys_1200k = derive_keys(password, secret_key, email, &profile(1_200_000)).unwrap();
-
-        assert_ne!(keys_600k.auth_key, keys_1200k.auth_key);
-        assert_ne!(keys_600k.master_unlock_key, keys_1200k.master_unlock_key);
+        let keys = derive_keys(password, secret_key, email, &current_kdf_profile()).unwrap();
+        for more in [profile(49_152, 7), profile(65_536, 6)] {
+            let others = derive_keys(password, secret_key, email, &more).unwrap();
+            assert_ne!(keys.auth_key, others.auth_key);
+            assert_ne!(keys.master_unlock_key, others.master_unlock_key);
+        }
     }
 
     #[test]
@@ -266,7 +292,7 @@ mod tests {
             "A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2",
             "test@example.com",
             &KdfProfile {
-                algorithm: "argon2id".to_string(),
+                algorithm: "pbkdf2-sha256".to_string(),
                 ..current_kdf_profile()
             },
         );

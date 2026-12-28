@@ -31,23 +31,11 @@ class VaultMemory(private val kept: KeptNotes, private val accountId: String) {
 	fun isHidden(wish: String) = "hidden/$wish" in notes
 
 	fun hide(wishes: List<String>) = change { this + wishes.map { "hidden/$it" } }
-
-	/**
-	 * Whoever came into the Vault while its key was to be replaced. The new key would go to them as well, so
-	 * whoever replaces it has to see them first. Only a Vault that still needs its new key can have some.
-	 */
-	fun strangersIn(vault: VaultProjection): List<VaultMemberProjection> {
-		if (!vault.keyRotationDue || notes.none { it.startsWith(known(vault.vaultId)) }) return emptyList()
-		return vault.members.filter { known(vault.vaultId) + it.userId !in notes }
-	}
-
-	/** These people were in the list when somebody decided to replace the key. */
-	fun rememberKnown(vault: VaultProjection) = change { without(vault.vaultId) + vault.members.map { known(vault.vaultId) + it.userId } }
-
-	/** The person has looked at the list. */
-	fun acceptStrangers(vaultId: String) = change { without(vaultId) }
-
-	private fun known(vaultId: String) = "known/$vaultId/"
-
-	private fun Set<String>.without(vaultId: String) = filterNot { it.startsWith(known(vaultId)) }.toSet()
 }
+
+/**
+ * Whom the person has not confirmed on this phone. The Server says who is in a Vault, and a new key would go to all
+ * of them, so whoever replaces it has to see these first.
+ */
+val VaultProjection.strangers: List<VaultMemberProjection>
+	get() = if (keyRotationDue) members.filter { it.isUnconfirmed == true } else emptyList()

@@ -434,15 +434,15 @@ mod tests {
             axum::Router::new().route("/api/meta", axum::routing::post(|| async { "here" }));
         client.set_local_server(Some(router));
         assert!(matches!(
-            http.execute(local()).await.unwrap(),
+            http.execute(local(), None).await.unwrap(),
             HttpResponse::Completed { status: 200, body, .. } if body == b"here"
         ));
         let mut pinned = local();
         pinned.tls_pin = Some([1; 32]);
-        assert!(http.execute(pinned).await.is_err());
+        assert!(http.execute(pinned, None).await.is_err());
         client.set_local_server(None);
         assert_eq!(
-            http.execute(local()).await.unwrap(),
+            http.execute(local(), None).await.unwrap(),
             HttpResponse::NetworkFailure
         );
     }

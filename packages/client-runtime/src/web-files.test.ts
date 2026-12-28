@@ -78,12 +78,17 @@ describe("the object storage", () => {
 			expect(init.method).toBe("PUT");
 			expect(init.headers).toEqual({
 				"content-type": "application/octet-stream",
+				"if-none-match": "*",
 			});
 			expect(await (init.body as Blob).text()).toBe("sealed");
 			return sent;
 		};
 		expect(await upload(async () => new Response())).toBe(true);
 		expect(await upload(() => Promise.reject(new TypeError("cut")))).toBe(
+			false,
+		);
+		// Something is there already, so perhaps this file.
+		expect(await upload(async () => new Response(null, { status: 412 }))).toBe(
 			false,
 		);
 		await expect(

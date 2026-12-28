@@ -2,7 +2,7 @@
 //! to publish that router behind a local proxy, or to close it again.
 use std::{
     fs, io,
-    net::{IpAddr, Ipv4Addr, SocketAddr},
+    net::{IpAddr, Ipv4Addr},
     path::PathBuf,
     sync::{Arc, Weak},
 };
@@ -20,6 +20,7 @@ use tokio::{
     task::JoinHandle,
 };
 
+use super::connections::{self, Limits};
 use crate::{
     config::share_links::{origin, ShareLinks},
     data_folder::{sync_folder, write_whole, DataFolder},
@@ -50,14 +51,11 @@ impl Listener {
                 }
             }));
         let task = tokio::spawn(async move {
-            let service = routes.into_make_service_with_connect_info::<SocketAddr>();
             let shutdown = async move {
                 let mut ending = ending;
                 let _ = ending.wait_for(|done| *done).await;
             };
-            let _ = axum::serve(listener, service)
-                .with_graceful_shutdown(shutdown)
-                .await;
+            connections::serve(listener, None, routes, Limits::BEHIND_PROXY, shutdown).await;
         });
         Self { stop, task }
     }

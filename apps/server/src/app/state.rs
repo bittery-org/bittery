@@ -4,7 +4,10 @@ use sqlx::PgPool;
 
 use crate::{
     config::Config,
-    domains::{auth::RequestTurns, sessions::service::SessionService, sync::pubsub::SyncPubSub},
+    domains::{
+        auth::RequestTurns, sessions::service::SessionService, stored_objects::Room,
+        sync::pubsub::SyncPubSub,
+    },
     integrations::{
         favicon::{RemoteDocumentFetcher, ReqwestRemoteDocumentFetcher},
         storage::{ObjectStorage, UnavailableObjectStorage},
@@ -37,6 +40,14 @@ impl AppState {
             rate_limiter: Arc::new(PostgresRateLimiter::new(pool)),
             object_storage: Arc::new(UnavailableObjectStorage::new(None)),
             remote_documents: Arc::new(ReqwestRemoteDocumentFetcher::new()),
+        }
+    }
+
+    /// What this person may have stored here.
+    pub(crate) fn room_of<'a>(&self, user_id: &'a str) -> Room<'a> {
+        Room {
+            user_id,
+            megabytes: self.config.server.file_limit_megabytes,
         }
     }
 

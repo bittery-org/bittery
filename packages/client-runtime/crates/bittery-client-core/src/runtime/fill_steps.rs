@@ -4,7 +4,7 @@
 //! What was chosen counts for one place, such as a tab, for three minutes and until the next Lock. It ends
 //! as soon as the page is not one that the Login was chosen for.
 use super::inactivity::Moment;
-use super::logins::{is_here, values_of};
+use super::logins::values_of;
 use super::*;
 use crate::{
     protocol::{PageValue, PublicItemDraft, PublicLoginItemData},
@@ -142,8 +142,7 @@ impl Runtime {
         let Some(chosen) = chosen.get_mut(place) else {
             return Ok(None);
         };
-        let mut items = shown.items.iter().filter(|item| is_here(item));
-        let item = items.find(|item| item.item_id == chosen.item_id);
+        let item = shown.chosen(&chosen.item_id).ok().flatten();
         let (Some(item), Some(page)) = (item, page(address)) else {
             return Ok(None);
         };

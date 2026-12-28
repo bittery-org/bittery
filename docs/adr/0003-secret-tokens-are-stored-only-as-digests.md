@@ -1,14 +1,19 @@
 # Store digests of bearer tokens and verification codes
 
 The [database](../../apps/server/migrations/20261226000000_first.sql) stores SHA-256 digests
-of session tokens, invitation tokens, share link tokens and email verification codes. The
-server [hashes a presented value](../../apps/server/src/db/events.rs) to look it up or compare it.
+of session tokens, invitation tokens and share link tokens. The server
+[hashes a presented value](../../apps/server/src/db/events.rs) to look it up or compare it.
 A database copy therefore contains no directly usable bearer tokens from those fields.
 
 Random bearer tokens support indexed lookup by digest. Six-digit
-[verification codes](../../apps/server/src/domains/auth/verification_code.rs) have a different
-lifetime and scope. The server also checks their purpose, email address, associated user or
-share link, expiry and attempt limits.
+[verification codes](../../apps/server/src/domains/auth/verification_code.rs) have too few
+values for that, because anybody finds one from its SHA-256. The server stores HMAC-SHA256 of
+the code with its own secret (`JWT_SECRET`). The input also names the purpose, the user or share
+link and the email address, so the digest of one person is worth nothing in the row of another.
+The server also checks the expiry and the attempt limits.
+
+The secret `b` of a running [SRP sign-in](../../apps/server/src/domains/auth/login.rs) is not
+stored. The server derives it from the ID of the attempt with the same secret and another label.
 
 ## Share links
 

@@ -24,7 +24,9 @@ use axum::{
     Router,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
-use bittery_crypto_core::{EncryptedData, VaultKeyWrapContext, WrappedVaultKeyData};
+use bittery_crypto_core::{
+    srp6a::SrpClient, EncryptedData, VaultKeyWrapContext, WrappedVaultKeyData,
+};
 use futures_util::FutureExt;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -366,6 +368,14 @@ impl ApiTestApp {
 }
 
 pub(crate) const TEST_DOOR_KEY: &str = "test-test-test-test-test";
+/// How a client calls the Server of the tests.
+pub(crate) const TEST_SERVER_NAME: &str = "origin:https://bittery.test";
+
+/// As a client sends them with a new verifier.
+pub(crate) fn current_kdf_params() -> serde_json::Value {
+    serde_json::to_value(bittery_crypto_core::current_kdf_profile())
+        .expect("the profile serializes")
+}
 
 /// The whole Server for somebody who knows its address. `door_tests.rs` has those who do not.
 pub(crate) fn create_test_router(state: AppState) -> Router {
@@ -469,6 +479,84 @@ impl ApiTestApp {
         };
         validate_openapi_response(&method, uri, &response);
         response
+    }
+
+    /// Proves the master password of this User, as a client does for a request that asks for it. Somebody
+    /// whose new credentials are only words in a test gets the seeded ones again.
+    pub(crate) async fn proof(&self, user_id: &str) -> Value {
+        let (email, verifier): (String, String) =
+            sqlx::query_as("SELECT email, srp_verifier FROM \"user\" WHERE id = $1")
+                .bind(user_id)
+                .fetch_one(&self.pool)
+                .await
+                .expect("the test user should exist");
+        let private_key = |verifier: &str| SIGN_INS.lock().unwrap().get(verifier).cloned();
+        let private_key = match private_key(&verifier) {
+            Some(known) => known,
+            None => {
+                query("UPDATE \"user\" SET srp_salt = $1, srp_verifier = $2 WHERE id = $3")
+                    .bind(SEEDED_SALT)
+                    .bind(seeded_verifier())
+                    .bind(user_id)
+                    .execute(&self.pool)
+                    .await
+                    .expect("the seeded credentials should be stored");
+                private_key(seeded_verifier()).unwrap()
+            }
+        };
+        let client = SrpClient::default();
+        let ephemeral = client.generate_ephemeral();
+        let attempt = json!({
+            "email": email, "clientPublicKey": ephemeral.public, "serverName": TEST_SERVER_NAME,
+        });
+        let mut headers = HeaderMap::new();
+        headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        let path = "/api/v1/auth/login-attempts";
+        let attempt = self.api_json(Method::POST, path, Some(attempt), headers);
+        let attempt = attempt.await.body;
+        let session = client.derive_session(
+            &ephemeral.secret,
+            attempt["serverPublicKey"]
+                .as_str()
+                .expect("a sign-in should begin"),
+            attempt["salt"].as_str().unwrap(),
+            TEST_SERVER_NAME,
+            &private_key,
+        );
+        json!({
+            "attemptId": attempt["attemptId"], "clientPublicKey": ephemeral.public,
+            "clientProof": session.unwrap().proof,
+        })
+    }
+
+    /// The same as [`Self::api_json`], with a new proof of whoever has this Session where the route takes one.
+    pub(crate) async fn api_json_proved(
+        &self,
+        method: Method,
+        uri: &str,
+        mut payload: Option<Value>,
+        headers: HeaderMap,
+    ) -> ApiTestResponse {
+        let takes_a_proof = match uri.strip_prefix("/api/v1/users/me") {
+            Some("") => method == Method::DELETE,
+            Some("/recovery-key") => method == Method::PUT,
+            Some(
+                "/password-changes"
+                | "/email-changes"
+                | "/secret-key-rotations"
+                | "/email-change-codes",
+            ) => true,
+            _ => false,
+        };
+        if let (true, Some(payload)) = (takes_a_proof, &mut payload) {
+            let token = headers[AUTHORIZATION].to_str().unwrap();
+            let token = token.strip_prefix("Bearer ").unwrap();
+            let session = self.state.sessions.verify_token(token).await.unwrap();
+            if let Some(session) = session {
+                payload["proof"] = self.proof(&session.user_id).await;
+            }
+        }
+        self.api_json(method, uri, payload, headers).await
     }
 
     pub(crate) async fn issue_session(
@@ -823,28 +911,39 @@ pub(crate) fn own_vault_key(vault_id: &str, user_id: &str, key_version: i32) -> 
     serde_json::to_string(&wrapped).expect("a wrapped key should serialize")
 }
 
-pub(crate) async fn seed_user(pool: &PgPool, user_id: &str, name: &str, email: &str) {
-    seed_user_with_kdf(pool, user_id, name, email, 600_000).await;
+/// Everybody whom [`seed_user`] makes signs in with the same credentials.
+const SEEDED_SALT: &str = "5a17000000000000000000000000000000000000000000000000000000000000";
+
+/// The private SRP key to each verifier of these tests, so that a test can prove a password.
+static SIGN_INS: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Mutex::default);
+
+pub(crate) fn remember_sign_in(verifier: &str, private_key: &str) {
+    let mut known = SIGN_INS.lock().unwrap();
+    known.insert(verifier.to_owned(), private_key.to_owned());
 }
 
-pub(crate) async fn seed_user_with_kdf(
-    pool: &PgPool,
-    user_id: &str,
-    name: &str,
-    email: &str,
-    kdf_iterations: i32,
-) {
+pub(crate) fn seeded_verifier() -> &'static str {
+    static VERIFIER: LazyLock<String> = LazyLock::new(|| {
+        let client = SrpClient::default();
+        let private_key = client.private_key_of(SEEDED_SALT, &[7; 32]).unwrap();
+        let verifier = client.derive_verifier(&private_key).unwrap();
+        remember_sign_in(&verifier, &private_key);
+        verifier
+    });
+    &VERIFIER
+}
+
+pub(crate) async fn seed_user(pool: &PgPool, user_id: &str, name: &str, email: &str) {
     query(
-		"INSERT INTO \"user\" (id, name, email, email_verified, secret_key_hint, encrypted_master_key, recovery_key_hint, srp_salt, srp_verifier, public_key, encrypted_private_key, kdf_algorithm, kdf_iterations, kdf_schema_version) VALUES ($1, $2, $3, true, NULL, NULL, NULL, $4, $5, $6, $7, 'pbkdf2-sha256', $8, 1)",
+		"INSERT INTO \"user\" (id, name, email, email_verified, secret_key_hint, encrypted_master_key, recovery_key_hint, srp_salt, srp_verifier, public_key, encrypted_private_key) VALUES ($1, $2, $3, true, NULL, NULL, NULL, $4, $5, $6, $7)",
 	)
 	.bind(user_id)
 	.bind(name)
 	.bind(email)
-	.bind("salt")
-	.bind("verifier")
+	.bind(SEEDED_SALT)
+	.bind(seeded_verifier())
 	.bind("public-key")
 	.bind("encrypted-private-key")
-	.bind(kdf_iterations)
 	.execute(pool)
 	.await
 	.expect("user should seed");

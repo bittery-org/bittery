@@ -6114,7 +6114,8 @@
         "type": "string",
         "enum": [
           "vault_id_conflict",
-          "team_membership_required"
+          "team_membership_required",
+          "limit_reached"
         ]
       },
       "CreateVaultOperationResult": {
@@ -6834,6 +6835,17 @@
         "properties": {
           "confirmEmail": {
             "type": "string"
+          },
+          "proof": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PasswordProofRequest",
+                "description": "Can be left out to hear again what became of an earlier request."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -6896,11 +6908,15 @@
       "EmailChangeCodeRequest": {
         "type": "object",
         "required": [
+          "proof",
           "newEmail"
         ],
         "properties": {
           "newEmail": {
             "type": "string"
+          },
+          "proof": {
+            "$ref": "#/components/schemas/PasswordProofRequest"
           }
         },
         "additionalProperties": false
@@ -6920,6 +6936,7 @@
       "EmailChangeRequest": {
         "type": "object",
         "required": [
+          "proof",
           "newEmail",
           "srpSalt",
           "srpVerifier",
@@ -6950,6 +6967,9 @@
           },
           "newEmail": {
             "type": "string"
+          },
+          "proof": {
+            "$ref": "#/components/schemas/PasswordProofRequest"
           },
           "srpSalt": {
             "type": "string"
@@ -7066,6 +7086,7 @@
           "REMOVED_FROM_TEAM",
           "ACCOUNT_DELETED",
           "SERVER_CLOSED",
+          "SERVER_NAME_UNKNOWN",
           "SHARE_LINKS_DISABLED",
           "CONFLICT",
           "RATE_LIMITED",
@@ -7094,7 +7115,6 @@
           "OPERATION_OUTCOME_NOT_FOUND",
           "VAULT_KEY_SUPERSEDED",
           "ALREADY_VAULT_MEMBER",
-          "RECENT_SIGN_IN_REQUIRED",
           "ACCOUNT_LOCKED"
         ]
       },
@@ -7191,7 +7211,8 @@
           "vault_access_denied",
           "vault_read_only",
           "item_id_conflict",
-          "vault_key_superseded"
+          "vault_key_superseded",
+          "limit_reached"
         ]
       },
       "ImportItemsOperationResult": {
@@ -7495,13 +7516,25 @@
         "required": [
           "schemaVersion",
           "algorithm",
-          "iterations"
+          "memoryKib",
+          "iterations",
+          "parallelism"
         ],
         "properties": {
           "algorithm": {
             "type": "string"
           },
           "iterations": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "memoryKib": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "parallelism": {
             "type": "integer",
             "format": "int32",
             "minimum": 0
@@ -7519,13 +7552,25 @@
         "required": [
           "schemaVersion",
           "algorithm",
-          "iterations"
+          "memoryKib",
+          "iterations",
+          "parallelism"
         ],
         "properties": {
           "algorithm": {
             "type": "string"
           },
           "iterations": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "memoryKib": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "parallelism": {
             "type": "integer",
             "format": "int32",
             "minimum": 0
@@ -8289,7 +8334,8 @@
           "target_vault_access_denied",
           "target_vault_read_only",
           "attachment_state_conflict",
-          "vault_key_superseded"
+          "vault_key_superseded",
+          "limit_reached"
         ]
       },
       "PageCursor": {
@@ -8322,6 +8368,7 @@
       "PasswordChangeRequest": {
         "type": "object",
         "required": [
+          "proof",
           "srpSalt",
           "srpVerifier",
           "encryptedPrivateKey",
@@ -8342,10 +8389,34 @@
           "kdfParams": {
             "$ref": "#/components/schemas/KdfParamsRequest"
           },
+          "proof": {
+            "$ref": "#/components/schemas/PasswordProofRequest"
+          },
           "srpSalt": {
             "type": "string"
           },
           "srpVerifier": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PasswordProofRequest": {
+        "type": "object",
+        "required": [
+          "attemptId",
+          "clientPublicKey",
+          "clientProof"
+        ],
+        "properties": {
+          "attemptId": {
+            "type": "string",
+            "description": "Of `startLogin`. It proves the master password once, here or in `finishLogin`."
+          },
+          "clientProof": {
+            "type": "string"
+          },
+          "clientPublicKey": {
             "type": "string"
           }
         },
@@ -8568,6 +8639,7 @@
       "RecoveryKeyRequest": {
         "type": "object",
         "required": [
+          "proof",
           "encryptedMasterKey",
           "recoveryKeyHint",
           "recoveryKeyProof"
@@ -8575,6 +8647,9 @@
         "properties": {
           "encryptedMasterKey": {
             "type": "string"
+          },
+          "proof": {
+            "$ref": "#/components/schemas/PasswordProofRequest"
           },
           "recoveryKeyHint": {
             "type": "string"
@@ -8840,6 +8915,7 @@
       "SecretKeyRotationRequest": {
         "type": "object",
         "required": [
+          "proof",
           "secretKeyHint",
           "srpSalt",
           "srpVerifier",
@@ -8860,6 +8936,9 @@
           },
           "kdfParams": {
             "$ref": "#/components/schemas/KdfParamsRequest"
+          },
+          "proof": {
+            "$ref": "#/components/schemas/PasswordProofRequest"
           },
           "secretKeyHint": {
             "type": "string"
@@ -9158,6 +9237,7 @@
       "SignupRequest": {
         "type": "object",
         "required": [
+          "serverName",
           "userId",
           "vaultId",
           "email",
@@ -9212,6 +9292,10 @@
           },
           "secretKeyHint": {
             "type": "string"
+          },
+          "serverName": {
+            "type": "string",
+            "description": "See `startLogin`."
           },
           "srpSalt": {
             "type": "string"
@@ -9268,6 +9352,7 @@
         "type": "object",
         "required": [
           "email",
+          "serverName",
           "clientPublicKey"
         ],
         "properties": {
@@ -9276,6 +9361,10 @@
           },
           "email": {
             "type": "string"
+          },
+          "serverName": {
+            "type": "string",
+            "description": "The Server that the client means: `key:` and the SHA-256 of its paired TLS key in hexadecimal, or `origin:`\nand the origin that the client connects to. The proof names it as the identity `I` of RFC 5054."
           }
         },
         "additionalProperties": false

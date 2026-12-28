@@ -11,6 +11,11 @@ pub trait SealingKey: Send + Sync {
     fn seal(&self, plain: Zeroizing<Vec<u8>>) -> Result<Vec<u8>, RuntimeError>;
     /// `None` says that nothing opens this again. The person then signs in anew.
     fn unseal(&self, sealed: Vec<u8>) -> Result<Option<Zeroizing<Vec<u8>>>, RuntimeError>;
+    /// Nothing is left that it seals. Whoever can replace the key does so before the next secret, so that
+    /// an older copy of the file stays closed.
+    fn retire(&self) -> Result<(), RuntimeError> {
+        Ok(())
+    }
 }
 
 /// Everything secret in one file, each value sealed by one key.
@@ -33,6 +38,12 @@ impl SealedSecrets {
             records: Mutex::new(records.map_err(|_| unavailable())?),
             key,
         })
+    }
+
+    /// For a file whose key is lost. The key in use stays.
+    pub fn clear(&self) -> Result<(), RuntimeError> {
+        let cleared = self.records()?.execute("DELETE FROM secrets", []);
+        cleared.map(|_| ()).map_err(|_| unavailable())
     }
 
     fn records(&self) -> Result<std::sync::MutexGuard<'_, Connection>, RuntimeError> {
@@ -89,8 +100,10 @@ impl DeviceSecrets for SealedSecrets {
     }
 
     fn set(&self, key: &str, value: &str) -> Result<(), RuntimeError> {
+        // Held from here on, so that nobody retires the key before its secret is in the file.
+        let records = self.records()?;
         let sealed = self.key.seal(named(key, value))?;
-        let written = self.records()?.execute(
+        let written = records.execute(
             "INSERT INTO secrets (key, sealed) VALUES (?1, ?2)
             ON CONFLICT(key) DO UPDATE SET sealed = excluded.sealed",
             rusqlite::params![key, sealed],
@@ -107,12 +120,20 @@ impl DeviceSecrets for SealedSecrets {
 
     fn delete_prefix(&self, prefix: &str) -> Result<(), RuntimeError> {
         // Compared as bytes, because a key may contain the wildcards of SQL.
-        let deleted = self.records()?.execute(
+        let records = self.records()?;
+        let deleted = records.execute(
             "DELETE FROM secrets WHERE
             substr(CAST(key AS BLOB), 1, length(CAST(?1 AS BLOB))) = CAST(?1 AS BLOB)",
             [prefix],
         );
-        deleted.map(|_| ()).map_err(|_| unavailable())
+        deleted.map_err(|_| unavailable())?;
+        let left = records.query_row("SELECT EXISTS (SELECT 1 FROM secrets)", [], |row| {
+            row.get(0)
+        });
+        match left.map_err(|_| unavailable())? {
+            true => Ok(()),
+            false => self.key.retire(),
+        }
     }
 }
 

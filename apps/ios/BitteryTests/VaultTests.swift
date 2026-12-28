@@ -113,19 +113,21 @@ struct VaultTests {
 		return data as Data
 	}
 
-	@Test func whoeverCameInMeanwhileIsSeenBeforeTheKeyIsReplaced() async {
-		let core = VaultCore([.failed(RuntimeError(code: .vaultMembersChanged, message: ""))])
+	@Test func whoeverIsNotConfirmedIsSeenBeforeTheKeyIsReplaced() async {
+		let confirmed = RuntimeResponse.vaultMembersConfirmed(accountId: "lena", vaultId: "haus")
+		let core = VaultCore([.failed(RuntimeError(code: .vaultMembersChanged, message: "")), .succeeded(confirmed)])
 		let deeds = deeds(core)
-		let before = vault(due: true, [person("jonas", "Jonas Brandt")])
+		var eva = person("eva", "Eva Falk")
+		eva.isUnconfirmed = true
+		let now = vault(due: true, [person("jonas", "Jonas Brandt"), eva])
 		var looked = false
-		await deeds.replaceKey(of: before) { looked = true }
+		await deeds.replaceKey(of: now) { looked = true }
 		#expect(looked)
-		let now = vault(due: true, [person("jonas", "Jonas Brandt"), person("eva", "Eva Falk")])
-		#expect(deeds.memory.strangers(in: now).map(\.userId) == ["eva"])
-		// A Vault with its new key has no strangers.
-		#expect(deeds.memory.strangers(in: vault(now.members)).isEmpty)
-		deeds.memory.acceptStrangers("haus")
-		#expect(deeds.memory.strangers(in: now).isEmpty)
+		#expect(now.strangers == [eva])
+		// Without a new key to come nobody is asked.
+		#expect(vault(now.members).strangers.isEmpty)
+		await deeds.confirm(now.strangers, in: now)
+		#expect(await core.requests.last == .confirmVaultMembers(accountId: "lena", userIds: ["eva"], vaultId: "haus"))
 	}
 
 	@Test func whatNobodyCouldOpenIsAskedAboutFirst() async {

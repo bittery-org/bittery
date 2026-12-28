@@ -134,7 +134,6 @@ class VaultDeeds(
 			val answer = answerTo(accountId, RuntimeRequest.RemoveVaultMember(accountId = accountId, userId = member.userId, vaultId = vault.vaultId)) as? RuntimeResponse.MemberRemoved
 			onEnd()
 			if (answer == null) return@run
-			if (answer.membersChanged) memoryOf(accountId).rememberKnown(vault)
 			val rest =
 				when {
 					answer.membersChanged -> R.string.members_strangers_first
@@ -159,10 +158,7 @@ class VaultDeeds(
 							if (leave) replaceKey(accountId, vault, left.count, onLook)
 						}
 				code == null -> say(accountId, words.get(R.string.vault_key_notice_toast_replaced))
-				code == RuntimeErrorCode.VaultMembersChanged -> {
-					memoryOf(accountId).rememberKnown(vault)
-					onLook()
-				}
+				code == RuntimeErrorCode.VaultMembersChanged -> onLook()
 				else -> tell(accountId, code)
 			}
 		}
@@ -175,6 +171,10 @@ class VaultDeeds(
 			say(accountId, words.get(R.string.key_talk_confirmed, vault.name))
 			onDone()
 		}
+
+	/** The person has looked at the list and says that these people belong in the Vault. */
+	fun confirmMembers(accountId: String, vault: VaultProjection, people: List<VaultMemberProjection>) =
+		run(listOf(vault.vaultId)) { answerTo(accountId, RuntimeRequest.ConfirmVaultMembers(accountId = accountId, userIds = people.map { it.userId }, vaultId = vault.vaultId)) }
 
 	/** From a Vault of one's own to one that others can see, and back while nobody else is in it. */
 	fun convert(accountId: String, vault: VaultProjection, isShared: Boolean, onDone: () -> Unit) =

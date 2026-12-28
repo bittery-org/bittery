@@ -194,7 +194,7 @@ fun ShareQuestion(vault: VaultProjection, accountId: String, deeds: VaultDeeds, 
 /** Somebody lost access, and the Vault needs a new key. */
 @Composable
 private fun RotationNotice(vault: VaultProjection, accountId: String, deeds: VaultDeeds, onLook: () -> Unit) {
-	val strangers = deeds.memoryOf(accountId).strangersIn(vault)
+	val strangers = vault.strangers
 	if (strangers.isNotEmpty())
 		return Notice(
 			R.drawable.lucide_user_plus,

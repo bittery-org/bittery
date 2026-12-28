@@ -307,3 +307,47 @@ async fn the_administrator_closing_links_is_a_refusal_and_not_a_sign_in_failure(
         .unwrap()
         .is_empty());
 }
+
+/// An import keeps a second key, or one that Bittery cannot use, in a field of its own.
+#[tokio::test]
+async fn a_key_in_a_custom_field_is_shared_only_with_the_one_time_code() {
+    let field = |label: &str, value: &str| crate::CustomField {
+        id: label.into(),
+        label: label.into(),
+        value: value.into(),
+        field_type: crate::CustomFieldKind::Password,
+    };
+    let mut draft = super::test_runtime::login("Shop");
+    if let crate::ItemDraft::Login(login) = &mut draft {
+        login.custom_fields = vec![
+            field("Customer", "4711"),
+            field("Second", " OTPAUTH://totp/Shop:me?secret=JBSWY3DPEHPK3PXP"),
+            field(
+                "TOTP",
+                "otpauth://hotp/Shop:me?secret=JBSWY3DPEHPK3PXP&counter=1",
+            ),
+            field("Game", "steam://JBSWY3DPEHPK3PXP"),
+            field("Website", "https://totp.example"),
+        ];
+    }
+    let item = existing_item_of(&draft, crate::replica::AuthorityItemCategory::Login);
+    let harness = seeded_with(false, vec![personal_vault(TEST_VAULT_ID, USER)], vec![item]).await;
+    for (include_one_time_secret, expected) in [
+        (false, vec!["Customer", "Website"]),
+        (true, vec!["Customer", "Second", "TOTP", "Game", "Website"]),
+    ] {
+        let draft = CreateShareDraft {
+            access_mode: ShareLinkAccessMode::Anyone,
+            expires_in: ShareExpiration::OneDay,
+            is_one_time_use: false,
+            allowed_email: None,
+            show_sender_name: false,
+            include_one_time_secret,
+        };
+        let link = link(create_with(&harness, draft).await.unwrap());
+        let item = open(&link.share_url, &sent(&harness).last().unwrap().1);
+        let fields = item["customFields"].as_array().unwrap().iter();
+        let labels: Vec<_> = fields.map(|it| it["label"].as_str().unwrap()).collect();
+        assert_eq!(labels, expected);
+    }
+}

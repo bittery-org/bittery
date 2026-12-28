@@ -54,9 +54,9 @@ has "$(cat "$place/said")" "-v bittery:/data"
 step="the start"
 # Somebody with a Team, a Vault and a picture of it.
 person() {
-  sql "INSERT INTO \"user\" (id, name, email, srp_salt, srp_verifier, kdf_algorithm, kdf_iterations, kdf_schema_version, public_key, encrypted_private_key) VALUES ('user_$1', '$1', '$1@example.com', 'x', 'x', 'pbkdf2-sha256', 600000, 1, 'x', 'x')"
+  sql "INSERT INTO \"user\" (id, name, email, srp_salt, srp_verifier, public_key, encrypted_private_key) VALUES ('user_$1', '$1', '$1@example.com', 'x', 'x', 'x', 'x')"
   sql "INSERT INTO team (id, name, owner_id) VALUES ('team_$1', '$1', 'user_$1')"
-  sql "INSERT INTO vault (id, name, team_id, created_by_id, image_key) VALUES ('vault_$1', 'of $1', 'team_$1', 'user_$1', 'vaults/vault_$1/picture')"
+  sql "INSERT INTO vault (id, name, type, team_id, created_by_id, image_key) VALUES ('vault_$1', 'of $1', 'team', 'team_$1', 'user_$1', 'vaults/vault_$1/picture')"
   write_file "vaults/vault_$1/picture" "a picture of $1"
 }
 people() { sql "SELECT string_agg(name || ' ' || image_key, ', ' ORDER BY name) FROM vault"; }
@@ -229,15 +229,17 @@ only_lena
 [[ "$(bittery address)" == https://bittery.example.com/open#* && "$(bittery address)" != "https://bittery.example.com/open#${address#*#}" ]]
 
 step="an update that changes the database"
-first="$(find "$repository/apps/server/migrations" -name '*.sql' | sort | head -n 1)"
-checksum="$(python3 -c 'import hashlib, sys; print(hashlib.sha384(open(sys.argv[1], "rb").read()).hexdigest())' "$first")"
-# As an earlier release had it: only the first step is done. An index of the next one is there already, so that fails.
+# As an earlier release had it: only the first steps are done. An index of the next one is there already, so that fails.
 {
   echo "SET client_min_messages = warning; DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
-  cat "$first"
   echo "CREATE TABLE _sqlx_migrations (version BIGINT PRIMARY KEY, description TEXT NOT NULL, installed_on TIMESTAMPTZ NOT NULL DEFAULT now(), success BOOLEAN NOT NULL, checksum BYTEA NOT NULL, execution_time BIGINT NOT NULL);"
-  echo "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES ($(basename "$first" | cut -d _ -f 1), 'first', true, '\\x$checksum', 1);"
-  echo "CREATE INDEX item_attachment_uploaded_by_idx ON item_attachment (uploaded_by);"
+  while read -r step_done; do
+    cat "$step_done"
+    checksum="$(python3 -c 'import hashlib, sys; print(hashlib.sha384(open(sys.argv[1], "rb").read()).hexdigest())' "$step_done")"
+    echo "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES ($(basename "$step_done" | cut -d _ -f 1), 'done', true, '\\x$checksum', 1);"
+    [[ "$step_done" != *_argon2id_accounts.sql ]] || break
+  done < <(find "$repository/apps/server/migrations" -name '*.sql' | sort)
+  echo "CREATE INDEX audit_log_team_id_idx ON audit_log (action);"
 } | docker exec -i "$name" sh -c 'psql -h /tmp/bittery-* -U bittery -d postgres -v ON_ERROR_STOP=1 -q --single-transaction'
 person Lena
 docker exec "$name" sh -c 'echo 0.5.9 > /data/release'
@@ -245,19 +247,19 @@ docker stop "$name" > /dev/null
 without_index() {
   docker run --rm "${own[@]}" --entrypoint sh "$image" -c '
     pg_ctl start --silent --wait --pgdata /data/postgres --log /tmp/log --options "-c listen_addresses= -c unix_socket_directories=/tmp"
-    psql -h /tmp -U bittery -d postgres -qc "DROP INDEX item_attachment_uploaded_by_idx"
+    psql -h /tmp -U bittery -d postgres -qc "DROP INDEX audit_log_team_id_idx"
     pg_ctl stop --silent --wait --pgdata /data/postgres'
 }
 automatic() { docker run --rm "${own[@]}" --entrypoint sh "$image" -c 'cd /data/backups && ls -d update-0.5.9-to-*'; }
 for _ in 1 2 3 4; do docker start -a "$name" > "$place/said" 2>&1 || true; done
-has "$(cat "$place/said")" "item_attachment_uploaded_by_idx"
+has "$(cat "$place/said")" "audit_log_team_id_idx"
 kept="$(automatic)"
 same "$(wc -l <<< "$kept" | tr -d ' ')" 1
 # Somebody finds the reason, and the update goes on.
 without_index
 docker start "$name" > /dev/null
 ready
-has "$(sql "SELECT count(*) > 1 FROM _sqlx_migrations")" t
+has "$(sql "SELECT count(*) > 3 FROM _sqlx_migrations")" t
 same "$(automatic)" "$kept"
 only_lena
 
@@ -292,7 +294,7 @@ docker rm -f "$name" > /dev/null
 s3=(-e BITTERY_STORAGE_ENDPOINT=https://s3.example.com -e BITTERY_STORAGE_BUCKET=bittery -e BITTERY_STORAGE_ACCESS_KEY_ID=x -e BITTERY_STORAGE_SECRET_ACCESS_KEY=x)
 start "${closed[@]}" -v "$name-s3:/data" "${s3[@]}"
 has "$(ask / -D - -o /dev/null)" "connect-src 'self' https://s3.example.com"
-sql "INSERT INTO \"user\" (id, name, email, srp_salt, srp_verifier, kdf_algorithm, kdf_iterations, kdf_schema_version, public_key, encrypted_private_key) VALUES ('user_Lena', 'Lena', 'lena@example.com', 'x', 'x', 'pbkdf2-sha256', 600000, 1, 'x', 'x')"
+sql "INSERT INTO \"user\" (id, name, email, srp_salt, srp_verifier, public_key, encrypted_private_key) VALUES ('user_Lena', 'Lena', 'lena@example.com', 'x', 'x', 'x', 'x')"
 docker exec "$name" mkdir /tmp/backups
 protected backup setup /tmp/backups > "$place/said"
 has "$(cat "$place/said")" "Attachments and pictures lie with your storage service"
@@ -340,7 +342,7 @@ docker rm -f "$name" > /dev/null
 
 step="nothing in the container"
 key=test-test-test-test-test
-start "${closed[@]}" "${database[@]}" "${s3[@]}" -e JWT_SECRET=invented -e BITTERY_DOOR_KEY=$key
+start "${closed[@]}" "${database[@]}" "${s3[@]}" -e JWT_SECRET=invented-for-this-test-and-long-enough -e BITTERY_DOOR_KEY=$key
 same "$(bittery address)" "http://localhost:3000/open#$key"
 has "$(ask "$question" -H "Bittery-Door: $key")" '"allowPublicSignup":true'
 has "$(ask / -D - -o /dev/null)" "connect-src 'self' https://s3.example.com"

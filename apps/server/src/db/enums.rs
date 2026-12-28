@@ -501,6 +501,7 @@ pub enum OperationRejectionCode {
     TeamMembershipRequired,
     VaultKeySuperseded,
     VaultHasChanged,
+    LimitReached,
 }
 
 closed_enum!(OperationRejectionCode, "operation_rejection_code", {
@@ -520,6 +521,7 @@ closed_enum!(OperationRejectionCode, "operation_rejection_code", {
     TeamMembershipRequired => "team_membership_required",
     VaultKeySuperseded => "vault_key_superseded",
     VaultHasChanged => "vault_has_changed",
+    LimitReached => "limit_reached",
 });
 
 #[cfg(test)]

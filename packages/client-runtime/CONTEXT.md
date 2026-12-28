@@ -101,10 +101,13 @@ Secret Key and Recovery Key for the Emergency Kit. `RecoverAccount` installs the
 credentials together. See [the recovery flow](../../SECURITY.md#recovery-key).
 
 [Credential changes](crates/bittery-client-core/src/runtime/credential_change.rs) verify the
-current password, rewrap keys as needed and sign in with the new credentials. When replacing
+current password, rewrap keys as needed and sign in with the new credentials. The server accepts no
+change from a session alone. Every request proves the master password once, with the auth key that
+the sign-in has already derived. When replacing
 a key, `PrepareAccountKey` lets the user save it before `ChangeCredentials` makes it effective.
 
-[Account deletion](crates/bittery-client-core/src/runtime/account_deletion.rs) requires sign-in.
+[Account deletion](crates/bittery-client-core/src/runtime/account_deletion.rs) requires sign-in and
+such a proof.
 Core removes the local account after the server confirms deletion. If the reply is lost, Core
 records the uncertainty and checks on the next quick unlock or deletion attempt.
 
@@ -124,6 +127,8 @@ A refresh collects all pages before replacing vaults, items and travel policy to
 [Key confirmation](crates/bittery-client-core/src/runtime/confirmed_keys.rs) can compare old
 and new items during this step. Reading uses `unwrap_vault_key`. Writes and grants use
 `sealing_key`, which requires a [confirmed key](../../docs/adr/0013-rotation-plans-coordinate-vault-key-rotation.md).
+Until then a vault that was here keeps its key and items (`AuthorityVaultRecord::offered_key`), and
+nothing of it goes into a page or an app (`ShownVaults::is_confirmed`).
 
 Locally created vaults are available before sync. Core derives `new_vaults` from pending
 `CreateVault` operations and sends these before their contents. A refusal leaves unsaved
@@ -170,7 +175,8 @@ an unsaved change or ask for sign-in.
 
 [Session renewal](crates/bittery-client-core/src/runtime/renewal.rs) starts halfway through
 the session lifetime. The [server](../../apps/server/src/domains/sessions/service.rs) accepts
-the replaced token for one more minute so a client can retry a lost response. If another
+the replaced token for one more minute so a client can retry a lost response. The new token
+renews nothing until then. If another
 request used a stale token, Core can retry with the newer one. A rejected current session
 can require a new sign-in. Explicit remote sign-out or team removal instead triggers
 [local sign-out](crates/bittery-client-core/src/runtime/signed_out_tests.rs).
@@ -205,7 +211,8 @@ its own. See [ADR 0004](../../docs/adr/0004-reachable-desktop-app-owns-lock-stat
 ports, encryption and lookalike names.
 
 [Core](crates/bittery-client-core/src/runtime/passkeys.rs) checks the relying party, signs
-with the passkey and uses a zero signature counter across devices. The Desktop browser path
+with the passkey and uses a zero signature counter across devices. Requests come from a connected
+browser or the system of a phone. The app's own pages have none. The Desktop browser path
 sets the user verification flag after checking a master password supplied with the request.
 [Mobile](crates/bittery-client-core/src/runtime/phone_passkeys.rs) can use a recent password
 or biometric unlock for the account once, within one minute.

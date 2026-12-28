@@ -25,7 +25,7 @@ async fn send(
         );
     }
     let path = format!("/api/v1/{path}");
-    let answer = app.api_json(method, &path, body, headers).await;
+    let answer = app.api_json_proved(method, &path, body, headers).await;
     answer.assert_contract_status();
     answer
 }

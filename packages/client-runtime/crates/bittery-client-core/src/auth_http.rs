@@ -274,6 +274,15 @@ impl<'transport> AuthHttpClient<'transport> {
         self.base_url.as_str().trim_end_matches('/').to_owned()
     }
 
+    /// Which Server this client means, for the proof of a sign-in: the one with the key that the Device was paired
+    /// with, whatever its address is at the moment, or the one at this origin.
+    pub(crate) fn server_name(&self) -> String {
+        match self.tls_pin() {
+            Some(key) => format!("key:{}", hex::encode(key)),
+            None => format!("origin:{}", self.base_url.origin().ascii_serialization()),
+        }
+    }
+
     pub(crate) fn door(&self) -> Option<&DoorSecret> {
         self.door.as_ref()
     }
@@ -293,17 +302,36 @@ impl<'transport> AuthHttpClient<'transport> {
 
     /// Folder grants sign the method, path, size and expiry. A container
     /// advertises its primary origin even when a paired route just answered.
-    pub(crate) fn file_address(&self, address: String) -> String {
+    pub(crate) fn file_address(&self, address: String) -> Result<String, RuntimeError> {
+        let url = Url::parse(&address).ok();
+        let url = url.filter(|url| self.may_be_storage(url));
+        url.ok_or_else(|| {
+            RuntimeError::invariant("the Server names a storage that may not be one")
+        })?;
         let Some(path) = address.strip_prefix(&self.normalized_server_url()) else {
-            return address;
+            return Ok(address);
         };
         if self.tls_pin().is_none() || !path.starts_with("/files/") {
-            return address;
+            return Ok(address);
         }
         let Some(route) = self.routes.candidates(&self.base_url).into_iter().next() else {
-            return address;
+            return Ok(address);
         };
-        format!("{}{path}", route.origin().ascii_serialization())
+        Ok(format!("{}{path}", route.origin().ascii_serialization()))
+    }
+
+    /// The Server says where the files are, and this Device goes there. So that cannot be nearer to the Device than
+    /// the Server is, such as a router at home, and it has encryption if the Server has it.
+    fn may_be_storage(&self, storage: &Url) -> bool {
+        let is_the_server = storage.origin() == self.base_url.origin()
+            || self
+                .routes
+                .contains(&storage.origin().ascii_serialization());
+        let is_plain = storage.scheme() == "http" && self.base_url.scheme() != "https";
+        let has_no_name = storage.username().is_empty() && storage.password().is_none();
+        has_no_name
+            && (storage.scheme() == "https" || is_plain)
+            && (is_the_server || distance(storage) >= distance(&self.base_url))
     }
 
     /// The one container serves files itself. A separate S3 origin uses its own certificate.
@@ -322,6 +350,7 @@ impl<'transport> AuthHttpClient<'transport> {
     pub(crate) async fn start_login(
         &self,
         request: &StartLoginRequest,
+        session: Option<&str>,
         cancellation: RequestCancellation,
     ) -> Result<LoginAttemptResponse, RuntimeError> {
         self.post_json(
@@ -329,7 +358,7 @@ impl<'transport> AuthHttpClient<'transport> {
             request,
             201,
             SMALL_AUTH_RESPONSE_BYTES,
-            None,
+            session,
             cancellation,
         )
         .await
@@ -340,6 +369,7 @@ impl<'transport> AuthHttpClient<'transport> {
         &self,
         attempt_id: &str,
         request: &FinishLoginRequest,
+        session: Option<&str>,
         cancellation: RequestCancellation,
     ) -> Result<Option<FinishLoginResponse>, RuntimeError> {
         self.post_json_unless_refused(
@@ -347,7 +377,7 @@ impl<'transport> AuthHttpClient<'transport> {
             request,
             200,
             PAGE_RESPONSE_BYTES,
-            None,
+            session,
             cancellation,
         )
         .await
@@ -1870,6 +1900,47 @@ fn has_explicit_scheme(value: &str) -> bool {
         })
 }
 
+/// How far away a host is, as far as its name says it.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Distance {
+    ThisDevice,
+    ThisNetwork,
+    Elsewhere,
+}
+
+fn distance(url: &Url) -> Distance {
+    use std::net::IpAddr::{V4, V6};
+    let address = match url.host() {
+        Some(Host::Ipv4(address)) => V4(address),
+        Some(Host::Ipv6(address)) => address.to_canonical(),
+        Some(Host::Domain(name)) => {
+            let name = name.trim_end_matches('.');
+            return if name == "localhost" || name.ends_with(".localhost") {
+                Distance::ThisDevice
+            } else if !name.contains('.') || crate::websites::is_at_home(name) {
+                Distance::ThisNetwork
+            } else {
+                Distance::Elsewhere
+            };
+        }
+        None => return Distance::ThisDevice,
+    };
+    let is_in_this_network = match address {
+        V4(address) => {
+            let is_shared = matches!(address.octets(), [100, 64..=127, ..]);
+            address.is_private() || address.is_link_local() || is_shared
+        }
+        V6(address) => address.is_unique_local() || address.is_unicast_link_local(),
+    };
+    if address.is_loopback() || address.is_unspecified() {
+        Distance::ThisDevice
+    } else if is_in_this_network {
+        Distance::ThisNetwork
+    } else {
+        Distance::Elsewhere
+    }
+}
+
 fn is_loopback_host(host: &Host<&str>) -> bool {
     match host {
         Host::Domain(domain) => domain.eq_ignore_ascii_case("localhost"),
@@ -2732,7 +2803,7 @@ mod tests {
                 "application/json",
                 json!({
                     "attemptId": "attempt /?",
-                    "kdfParams": { "algorithm": "pbkdf2", "iterations": 600000, "schemaVersion": 1 },
+                    "kdfParams": { "algorithm": "argon2id", "memoryKib": 49152, "iterations": 6, "parallelism": 1, "schemaVersion": 2 },
                     "salt": "salt",
                     "serverPublicKey": "server-public-key"
                 }),
@@ -2781,9 +2852,11 @@ mod tests {
         let attempt = client
             .start_login(
                 &StartLoginRequest {
+                    server_name: "origin:https://vault.example.test".into(),
                     client_public_key: "client-public-key".into(),
                     email: "alice@example.test".into(),
                 },
+                None,
                 RequestCancellation::new(),
             )
             .await
@@ -2795,6 +2868,7 @@ mod tests {
                     client_proof: "client-proof".into(),
                     client_public_key: "client-public-key".into(),
                 },
+                None,
                 RequestCancellation::new(),
             )
             .await
@@ -2823,7 +2897,7 @@ mod tests {
                 serde_json::from_value::<Vec<u8>>(requests[0]["body"].clone()).unwrap()
             )
             .unwrap(),
-            r#"{"email":"alice@example.test","clientPublicKey":"client-public-key"}"#
+            r#"{"email":"alice@example.test","clientPublicKey":"client-public-key","serverName":"origin:https://vault.example.test"}"#
         );
         assert_eq!(
             String::from_utf8(
@@ -3116,9 +3190,11 @@ mod tests {
                 json!({
                     "attemptId": "attempt-1",
                     "kdfParams": {
-                        "algorithm": "pbkdf2",
-                        "iterations": 1,
-                        "schemaVersion": 1,
+                        "algorithm": "argon2id",
+                        "memoryKib": 49152,
+                        "iterations": 6,
+                        "parallelism": 1,
+                        "schemaVersion": 2,
                         "unexpectedNested": true
                     },
                     "salt": "salt",
@@ -3159,9 +3235,11 @@ mod tests {
             client
                 .start_login(
                     &StartLoginRequest {
+                        server_name: "origin:https://vault.example.test".into(),
                         client_public_key: "key".into(),
                         email: "alice@example.test".into(),
                     },
+                    None,
                     RequestCancellation::new(),
                 )
                 .await,
@@ -3197,9 +3275,11 @@ mod tests {
             assert!(client
                 .start_login(
                     &StartLoginRequest {
+                        server_name: "origin:https://vault.example.test".into(),
                         client_public_key: "key".into(),
                         email: "alice@example.test".into(),
                     },
+                    None,
                     RequestCancellation::new(),
                 )
                 .await

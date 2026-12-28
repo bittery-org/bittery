@@ -15,6 +15,11 @@ pub(super) fn present(value: &str) -> Option<String> {
     (!value.is_empty()).then(|| value.to_owned())
 }
 
+/// The ID of an Item in the file. Each of its fields repeats it, so a long one is none.
+pub(super) fn item_id(v: &Value) -> Option<String> {
+    present(string(v)).filter(|id| id.len() <= 64)
+}
+
 pub(super) fn url(raw: &str) -> Option<String> {
     let s = raw.trim();
     if s.starts_with("//") {

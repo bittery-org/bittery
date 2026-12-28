@@ -77,7 +77,7 @@ Diese Schritte ersetzen das Skript. Verwende einen neuen Ordner, damit du keine 
    EOF
    ```
 
-   Für eine externe Datenbank ersetze die Zeile mit `DB_PASSWORD` durch `DATABASE_URL='postgresql://user:pass@host:5432/bittery'` mit deinen Zugangsdaten. Einfache Anführungszeichen sorgen dafür, dass ein `$` im Passwort erhalten bleibt. Lass den Wert von `COMPOSE_PROFILES=` leer.
+   Für eine externe Datenbank ersetze die Zeile mit `DB_PASSWORD` durch `DATABASE_URL='postgresql://user:pass@host:5432/bittery?sslmode=verify-full'` mit deinen Zugangsdaten. `sslmode=verify-full` verschlüsselt die Verbindung und prüft, ob sie zu deiner Datenbank führt. Ohne die Angabe warnt dich der Server beim Start. Einfache Anführungszeichen sorgen dafür, dass ein `$` im Passwort erhalten bleibt. Lass den Wert von `COMPOSE_PROFILES=` leer.
 
 3. **Starte die Dienste und prüfe den Zugang.** Sobald die Prüfung bestätigt, dass die Anmeldung ohne den geheimen Teil gesperrt ist, öffne die ganze Adresse und [lege dein Konto an](/de/docs/getting-started/create-account).
 
@@ -110,7 +110,7 @@ Das Profil `storage` startet [Silo](https://github.com/pgsty/silo), eine weitere
 
 ### Externen S3-Speicher verwenden
 
-1. **Lege beim Anbieter einen Bucket an.** Erlaube in den CORS-Regeln `GET` und `PUT` von jeder Herkunft mit den Headern `Content-Type` und `x-amz-checksum-sha256`.
+1. **Lege beim Anbieter einen Bucket an.** Erlaube in den CORS-Regeln `GET` und `PUT` von jeder Herkunft mit den Headern `Content-Type`, `If-None-Match` und `x-amz-checksum-sha256`. Der Anbieter muss `If-None-Match` beim Hochladen unterstützen, wie Amazon S3 und Cloudflare R2.
 2. **Trage die Werte des Anbieters ein.** Verwende dieselben Variablen in `.env` und bei Bedarf `BITTERY_STORAGE_REGION`. Steht der Bucketname vor dem Hostnamen, setze `BITTERY_STORAGE_URL_STYLE=virtual`. Lass das Profil `storage` aus.
 3. **Erlaube der Web-App die Verbindung.** Die Web-App darf einen externen Speicher erst ansprechen, wenn seine Adresse in den Sicherheitsregeln steht. Passe den letzten `handle`-Block im `Caddyfile` an. Ersetze `https://s3.example.com` durch die Adresse deines Speichers.
 
@@ -155,7 +155,7 @@ Caddy nimmt die Anfragen an deine Domain entgegen und leitet sie je nach Pfad we
 | `/healthz` | Statusprüfung des Servers |
 | Alle anderen Pfade | Web-App |
 
-> **Wichtig:** Docker Compose setzt `TRUST_PROXY_MODE=forwarded`. Der mitgelieferte Caddy überschreibt `X-Forwarded-For` bei jeder Anfrage. Ein [eigener Proxy](/de/docs/self-hosting/address#eigener-proxy) muss das ebenfalls tun. Sonst lassen sich die Limits für Anmeldeversuche umgehen.
+> **Wichtig:** Docker Compose setzt `TRUST_PROXY_MODE=forwarded`. Der mitgelieferte Caddy überschreibt `X-Forwarded-For` bei jeder Anfrage. Ein [eigener Proxy](/de/docs/self-hosting/address#eigener-proxy) muss die Adresse des Besuchers dort ebenfalls eintragen, allein oder am Ende. Sonst lassen sich die Limits für Anmeldeversuche umgehen.
 
 Öffentlich erreichbare Dienste brauchen HTTPS. Zwischen Caddy, Server und Speicher im privaten Docker-Netz darf HTTP laufen.
 

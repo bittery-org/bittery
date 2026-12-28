@@ -29,6 +29,7 @@ pub(super) fn is_silence(error: &RuntimeError) -> bool {
             RuntimeErrorCode::ConnectionRequired
                 | RuntimeErrorCode::RetryableTransport
                 | RuntimeErrorCode::ServerClosed
+                | RuntimeErrorCode::ServerNameUnknown
         )
 }
 
@@ -94,7 +95,7 @@ impl Runtime {
             .check_password_here(credentials, &private_key, master_password)
             .await?;
         let entered = quick_unlock.record_master_password_entry(self.clock.now_ms()?)?;
-        self.platform_storage.store_quick_unlock(&entered).await?;
+        self.store_password_entry(&entered).await?;
         let keys = VaultKeyMaterial::new(key, private_key);
         if silence.code == RuntimeErrorCode::ServerKeyMismatch {
             self.access().account(account_id).waiting_reason =

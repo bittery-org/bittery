@@ -83,6 +83,33 @@ async fn exactly_this_address_comes_first_and_then_the_last_used_one() {
     assert_eq!(account.address, "https://konto.leine-bank.example");
 }
 
+/// Another port can be another service, so nothing is filled there without a word.
+#[tokio::test]
+async fn a_login_for_another_port_is_offered_with_its_address_and_never_marked() {
+    let server = TestServer::new();
+    server.add_vault(HOME, Holds::AsOwner);
+    let admin = "https://nas.shop.example:5001";
+    server.add_item(HOME, "admin", &saved("admin", admin));
+    let device = TestRuntime::start(&server).await;
+
+    let found = find(&device, "https://nas.shop.example:8443/").await;
+    assert_eq!(ids(&found), ["admin"]);
+    assert!(!found.logins[0].is_exact);
+    assert_eq!(found.logins[0].address, admin);
+    assert!(find(&device, admin).await.logins[0].is_exact);
+
+    server.add_item(
+        HOME,
+        "wiki",
+        &saved("wiki", "https://nas.shop.example:8443"),
+    );
+    device.settle().await;
+    assert_eq!(
+        ids(&find(&device, "https://nas.shop.example:8443/").await),
+        ["wiki"]
+    );
+}
+
 #[tokio::test]
 async fn a_page_with_a_similar_address_gets_a_warning_and_no_login() {
     let device = device().await;
@@ -472,8 +499,44 @@ async fn a_new_login_without_neighbours_goes_where_the_person_works() {
     assert_eq!(place("https://kornblume.example").await, "b-garden");
 
     // A name in the address says more, but only when it is one name.
-    assert_eq!(place("https://company.example").await, "d-company");
-    assert_eq!(place("https://company-nursery.example").await, "b-garden");
+    assert_eq!(place("https://nursery.example").await, "a-nursery");
+    assert_eq!(place("https://private-nursery.example").await, "b-garden");
+}
+
+/// The Server says what a Vault is called, what is in it and who can open it.
+#[tokio::test]
+async fn a_new_login_goes_to_no_vault_that_rests_on_the_word_of_the_server() {
+    let server = TestServer::new();
+    for (vault_id, name, holds) in [
+        (HOME, "Private", Holds::AsOwner),
+        ("bank", "Kornblume", Holds::AsMember),
+        ("shop", "Shop", Holds::AsOwner),
+    ] {
+        server.add_vault(vault_id, holds);
+        server.state().rename_vault(vault_id, name);
+    }
+    server.add_item("bank", "wiki", &saved("wiki", "https://wiki.example"));
+    server.add_member("shop", "user-invented", "Invented");
+    let device = TestRuntime::start(&server).await;
+    let place = async |address: &str| {
+        let answer = what_to_save(&device, (address, "mira", "new one"), address).await;
+        let WhatToSave::New { vault_id, .. } = answer else {
+            panic!("expected something new, got {answer:?}");
+        };
+        vault_id
+    };
+    for address in ["kornblume.example", "wiki.example", "shop.example"] {
+        assert_eq!(place(&format!("https://{address}")).await, HOME);
+    }
+
+    // The person has looked at who is in it.
+    let looked = RuntimeRequest::ConfirmVaultMembers {
+        account_id: account(),
+        vault_id: "shop".into(),
+        user_ids: vec!["user-invented".into()],
+    };
+    device.request(looked).await.unwrap();
+    assert_eq!(place("https://shop.example").await, "shop");
 }
 
 #[tokio::test]

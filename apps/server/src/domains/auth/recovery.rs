@@ -2,11 +2,10 @@ use super::{
     credentials::validated_email,
     email::deliver_recovered_notice,
     encode_hs256_token, enforce_window_limit, hash_normalized_email, recovery_key_proof_hash,
-    request_ip_key,
+    request_ip_key, require_current_kdf,
     sign_in_log::{record, record_failure},
     validate_hex_string, validate_own_keys, RecoveryDataResponse, RecoveryVaultKeyResponse,
-    ResetPasswordInput, ValidatedKdfProfile, VerifyRecoveryCodeInput, VerifyRecoveryResponse,
-    JWT_ISSUER,
+    ResetPasswordInput, VerifyRecoveryCodeInput, VerifyRecoveryResponse, JWT_ISSUER,
 };
 use bittery_crypto_core::normalize_email;
 use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
@@ -69,7 +68,7 @@ pub(crate) async fn request_recovery_verification(
     .await?;
 
     let existing_user = query_as::<_, DbRecoveryUserDataRow>(
-		"SELECT id, encrypted_master_key, encrypted_private_key, secret_key_hint, recovery_key_hint FROM \"user\" u WHERE LOWER(email) = $1 AND NOT EXISTS (SELECT 1 FROM account_lock WHERE user_id = u.id) LIMIT 1",
+		"SELECT id, encrypted_master_key, encrypted_private_key, secret_key_hint, recovery_key_hint FROM \"user\" u WHERE email = $1 AND NOT EXISTS (SELECT 1 FROM account_lock WHERE user_id = u.id) LIMIT 1",
 	)
 	.bind(&normalized_email)
 	.fetch_optional(pool)
@@ -178,7 +177,7 @@ async fn load_user_by_email(
     pool: &PgPool,
     normalized_email: &str,
 ) -> Result<Option<(String, Option<String>)>, AppError> {
-    query_as("SELECT id, recovery_key_proof_hash FROM \"user\" u WHERE LOWER(email) = $1 AND NOT EXISTS (SELECT 1 FROM account_lock WHERE user_id = u.id) LIMIT 1")
+    query_as("SELECT id, recovery_key_proof_hash FROM \"user\" u WHERE email = $1 AND NOT EXISTS (SELECT 1 FROM account_lock WHERE user_id = u.id) LIMIT 1")
         .bind(normalized_email)
         .fetch_optional(pool)
         .await
@@ -228,7 +227,7 @@ pub(crate) async fn reset_password(
 ) -> Result<(), AppError> {
     validate_hex_string(&input.srp_salt, "Invalid SRP salt")?;
     validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
-    let kdf_profile = ValidatedKdfProfile::try_from(&input.kdf_params)?;
+    require_current_kdf(&input.kdf_params)?;
     super::credentials::validate_encrypted_vault_keys(&input.encrypted_vault_keys)?;
     validate_own_keys(
         &[&input.encrypted_private_key, &input.encrypted_master_key],
@@ -254,7 +253,6 @@ pub(crate) async fn reset_password(
         &input,
         &current_proof_hash,
         &new_proof_hash,
-        kdf_profile,
     )
     .await?;
     deliver_recovered_notice(&app_state.config, &recovery_claims.email, request.language);
@@ -357,7 +355,6 @@ async fn reset_user_password_with_recovery(
     input: &ResetPasswordInput,
     current_proof_hash: &str,
     new_proof_hash: &str,
-    kdf_profile: ValidatedKdfProfile,
 ) -> Result<String, AppError> {
     let pool = &app_state.db_pool;
     let now = OffsetDateTime::now_utc();
@@ -376,7 +373,7 @@ async fn reset_user_password_with_recovery(
     .ok_or_else(|| AppError::unauthorized("Invalid recovery session"))?;
 
     let user_id = query_scalar::<_, String>(
-        "SELECT id FROM \"user\" u WHERE id = $1 AND LOWER(email) = LOWER($2) AND recovery_key_proof_hash = $3 AND NOT EXISTS (SELECT 1 FROM account_lock WHERE user_id = u.id) FOR UPDATE",
+        "SELECT id FROM \"user\" u WHERE id = $1 AND email = $2 AND recovery_key_proof_hash = $3 AND NOT EXISTS (SELECT 1 FROM account_lock WHERE user_id = u.id) FOR UPDATE",
     )
     .bind(&claims.user_id)
     .bind(&verification.email)
@@ -386,7 +383,7 @@ async fn reset_user_password_with_recovery(
     .map_err(|error| database_error(error, "Failed to load recovery account"))?
     .ok_or_else(|| AppError::unauthorized("Invalid recovery session"))?;
     query(
-        "UPDATE \"user\" SET srp_salt = $1, srp_verifier = $2, encrypted_private_key = $3, encrypted_master_key = $4, recovery_key_hint = $5, password_changed_at = now(), recovery_key_created_at = now(), kit_checked_at = NULL, secret_key_hint = $6, kdf_algorithm = $7, kdf_iterations = $8, kdf_schema_version = $9, recovery_key_proof_hash = $10 WHERE id = $11",
+        "UPDATE \"user\" SET srp_salt = $1, srp_verifier = $2, encrypted_private_key = $3, encrypted_master_key = $4, recovery_key_hint = $5, password_changed_at = now(), recovery_key_created_at = now(), kit_checked_at = NULL, secret_key_hint = $6, recovery_key_proof_hash = $7 WHERE id = $8",
     )
     .bind(&input.srp_salt)
     .bind(&input.srp_verifier)
@@ -394,9 +391,6 @@ async fn reset_user_password_with_recovery(
     .bind(&input.encrypted_master_key)
     .bind(&input.recovery_key_hint)
     .bind(&input.secret_key_hint)
-    .bind(kdf_profile.algorithm)
-    .bind(kdf_profile.iterations)
-    .bind(kdf_profile.schema_version)
     .bind(new_proof_hash)
     .bind(&user_id)
     .execute(transaction.as_mut())

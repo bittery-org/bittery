@@ -37,7 +37,7 @@ Das erste Konto auf einem neuen Server erhält die Rolle **Inhaber**.
 | E-Mail-Adresse | Sie bezeichnet dein Konto und fließt in die Berechnung deiner Schlüssel ein. | Ja. |
 | Recovery Key | Mit ihm kannst du dein Konto wiederherstellen. Versendet dein Server E-Mails, brauchst du zusätzlich einen Code aus deinem Postfach. | Ja, mit einem neuen Notfall-Kit. |
 
-Aus Master-Passwort, Secret Key und E-Mail-Adresse berechnet dein Gerät mit PBKDF2 in 600.000 Durchläufen einen Schlüssel. Daraus entstehen zwei getrennte Schlüssel. Einer dient der Anmeldung, der andere öffnet die Schlüssel deiner Tresore. Unter [Wie die Verschlüsselung funktioniert](/de/docs/security/encryption-overview) findest du die Einzelheiten.
+Aus Master-Passwort, Secret Key und E-Mail-Adresse berechnet dein Gerät mit Argon2id einen Schlüssel. Daraus entstehen zwei getrennte Schlüssel. Einer dient der Anmeldung, der andere öffnet die Schlüssel deiner Tresore. Unter [Wie die Verschlüsselung funktioniert](/de/docs/security/encryption-overview) findest du die Einzelheiten.
 
 ## Wenn du dein Master-Passwort vergisst
 

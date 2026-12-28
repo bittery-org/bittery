@@ -70,7 +70,7 @@ impl Write {
         let credentials = json!({
             "srpSalt": "aa", "srpVerifier": "bb", "encryptedPrivateKey": "private",
             "encryptedVaultKeys": [{ "vaultId": TEAM_VAULT, "encryptedVaultKey": own_vault_key(TEAM_VAULT, OWNER, key_version), "vaultKeyVersion": key_version }],
-            "kdfParams": { "schemaVersion": 1, "algorithm": "pbkdf2-sha256", "iterations": 600000 }
+            "kdfParams": crate::test_support::current_kdf_params()
         });
         let mut account = credentials;
         let vault = format!("/api/v1/vaults/{TEAM_VAULT}");
@@ -167,7 +167,8 @@ impl Write {
             headers.insert("if-match", HeaderValue::from_static("\"1\""));
         }
         let (method, path, body) = self.request(key_version, grant);
-        app.api_json(method, &path, Some(body), headers).await
+        app.api_json_proved(method, &path, Some(body), headers)
+            .await
     }
 }
 

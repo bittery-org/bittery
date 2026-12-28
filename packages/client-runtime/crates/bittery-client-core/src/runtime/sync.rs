@@ -3,7 +3,7 @@
 //! Only the worker does this. While it waits for an answer, other tabs and the person go on, so each
 //! change here first looks whether it still builds on what was there when the first request went out.
 use super::changes::AccountScope;
-use super::confirmed_keys::confirm_keys;
+use super::confirmed_keys::{confirm_keys, keep_as_they_are, note_opened_keys};
 use super::failure::{end_of_session, react, About, Reaction};
 use super::item_content::{open_sealed_item, SealedItem};
 use super::vault_key::{seal_for_this_account, unwrap_vault_key, VaultKeyMaterial};
@@ -23,7 +23,7 @@ use crate::{
         VaultAttachmentResponse, VaultMemberResponse, VaultRole, VaultType,
     },
 };
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 const MAX_BOOTSTRAP_PAGES: usize = 4_096;
@@ -161,17 +161,21 @@ impl Runtime {
                 // The pages may be older than the policy.
                 vaults.retain(|vault| state.stays(&vault.id));
                 items.retain(|item| state.stays(&item.vault_id));
-                let waits_for_unlock = confirm_keys(state, &mut vaults, &mut items, keys);
+                let unproven = confirm_keys(state, &vaults, &items, keys);
                 let fetched = (&vaults[..], &items[..], &meanwhile);
-                if !keep_what_is_newer_here(state, before, fetched, keys) {
+                if !keep_what_is_newer_here(state, before, fetched, &unproven.kept, keys) {
                     return Ok(false);
                 }
+                keep_as_they_are(state, &unproven, &mut vaults, &mut items, |item| {
+                    meanwhile.has_lost(&item.vault_id, &item.id, &item.updated_at)
+                });
                 // What was confirmed since the first of these pages is still to come.
                 let is_later = |id: &String| state.items.get(id) != before.items.get(id);
                 state
                     .unread
                     .retain(|id| !before.unread.contains(id) || is_later(id));
                 state.replace_cache(vaults, items, refresh.cursor.clone());
+                note_opened_keys(state, keys);
                 self.seal_waiting_work_again(state, keys);
                 self.settle_equal_versions(state, keys);
                 for operation in before.waiting().filter(|operation| operation.applied) {
@@ -183,7 +187,7 @@ impl Runtime {
                 }
                 // These pages are older than what was applied since the first of them.
                 let is_behind = state.waiting().any(|operation| operation.applied);
-                state.needs_refresh = waits_for_unlock || policy.is_err() || is_behind;
+                state.needs_refresh = unproven.waits_for_unlock || policy.is_err() || is_behind;
                 Ok(true)
             })
             .await?;
@@ -193,7 +197,8 @@ impl Runtime {
         policy.map(|_| Fetched::Page)
     }
 
-    /// Asked only if the Server does not have something that is here.
+    /// Asked only if the Server does not have something that is here, or has another content in the place of an own one.
+    /// Usually somebody has changed that since. After a restore they may never have seen it.
     async fn ask_what_ended(
         &self,
         link: &Link<'_>,
@@ -204,7 +209,10 @@ impl Runtime {
         let there: HashMap<_, _> = there.collect();
         let is_the_same = |item: &AuthorityItemRecord| {
             there.get(item.id.as_str()).is_some_and(|now| {
-                now.version != item.version || now.encrypted_data == item.encrypted_data
+                let is_own = item.encrypted_by_user_id == before.user_id;
+                now.encrypted_data == item.encrypted_data
+                    || now.version < item.version
+                    || now.version > item.version && !is_own
             })
         };
         let is_missing = |work: &OperationRecord| match work.imported() {
@@ -212,10 +220,14 @@ impl Runtime {
                 let mut items = body.items.iter();
                 items.any(|item| !there.contains_key(item.item_id.as_str()))
             }
-            None => work
-                .target
-                .item_id()
-                .is_some_and(|id| !there.contains_key(id)),
+            None => work.target.item_id().is_some_and(|id| {
+                let own = work.overlay.as_ref().filter(|_| work.has_content());
+                there.get(id).is_none_or(|now| {
+                    own.is_some_and(|own| {
+                        now.version > own.version && now.encrypted_data != own.encrypted_data
+                    })
+                })
+            }),
         };
         let mut applied = before.waiting().filter(|work| work.applied);
         let has_everything = before.items.values().all(|item| is_the_same(item))
@@ -597,7 +609,8 @@ pub(super) fn take_item(
         state.needs_refresh = true;
         return false;
     };
-    let opens = unwrap_vault_key(vault, &state.user_id, material)
+    let is_waiting = vault.offered_key.is_some();
+    let opens = unwrap_vault_key(&vault.as_offered(), &state.user_id, material)
         .and_then(|key| open_sealed_item(&key, &SealedItem::from_authority(item)))
         .is_ok();
     if !opens {
@@ -605,7 +618,7 @@ pub(super) fn take_item(
         return false;
     }
     state.put_item(item.as_ref().clone());
-    state.item(item_id) == Some(item.as_ref())
+    is_waiting || state.item(item_id) == Some(item.as_ref())
 }
 
 /// Keeps what the Server does not have any more as changes that were not saved, and the person decides.
@@ -619,44 +632,72 @@ fn keep_what_is_newer_here(
     state: &mut AccountState,
     before: &AccountState,
     (vaults, items, meanwhile): (&[AuthorityVaultRecord], &[AuthorityItemRecord], &Meanwhile),
+    kept: &BTreeSet<String>,
     material: Option<&VaultKeyMaterial>,
 ) -> bool {
     let items: HashMap<_, _> = items.iter().map(|item| (item.id.as_str(), item)).collect();
-    let lost = |vault_id: &str, item_id: &str, version: i32, at: &str| match items.get(item_id) {
-        Some(now) => now.version < version,
+    type Versions = (i32, i32);
+    let lost = |vault_id: &str, item_id: &str, had: Versions, at: &str| match items.get(item_id) {
+        Some(now) => now.is_older_than(had.0, had.1),
         None => meanwhile.has_lost(vault_id, item_id, at),
     };
     let is_another = |item_id: &str, version: i32, content: &str| {
         let now = items.get(item_id);
         now.is_some_and(|now| now.version == version && now.encrypted_data != content)
     };
+    // After a restore the numbers go on from an earlier one, so a higher one does not say that somebody has seen this.
+    let may_be_lost = |item_id: &str, version: i32, content: &str, author: &str| {
+        let now = items.get(item_id);
+        matches!(meanwhile, Meanwhile::Restored(_))
+            && author == state.user_id
+            && now.is_some_and(|now| now.version > version && now.encrypted_data != content)
+    };
+    let has_the_same_key = |vault_id: &str, key_version: Option<i32>| {
+        let now = vaults.iter().find(|vault| vault.id == vault_id);
+        now.map(|vault| vault.key_version) == key_version
+    };
     let is_newer = |item: &&Arc<AuthorityItemRecord>| {
-        // Whoever put it into the Trash does not miss it.
-        item.deleted_at.is_none()
+        // Nobody misses what is gone from the Trash. But the Server says what lies there, so an older content that comes
+        // back from it is not what the person wanted. A Vault that stays as it is loses nothing.
+        (item.deleted_at.is_none() || items.contains_key(item.id.as_str()))
             && state.stays(&item.vault_id)
-            && (lost(&item.vault_id, &item.id, item.version, &item.updated_at)
-                || matches!(meanwhile, Meanwhile::Restored(_))
-                    && is_another(&item.id, item.version, &item.encrypted_data))
+            && !kept.contains(&item.vault_id)
+            && (lost(
+                &item.vault_id,
+                &item.id,
+                (item.version, item.encryption_version),
+                &item.updated_at,
+            ) || (matches!(meanwhile, Meanwhile::Restored(_))
+                || has_the_same_key(
+                    &item.vault_id,
+                    before.vault(&item.vault_id).map(|vault| vault.key_version),
+                ))
+                && is_another(&item.id, item.version, &item.encrypted_data)
+                || may_be_lost(
+                    &item.id,
+                    item.version,
+                    &item.encrypted_data,
+                    &item.encrypted_by_user_id,
+                ))
     };
     let newer: Vec<_> = before.items.values().filter(is_newer).cloned().collect();
     // The Server says nothing about a Vault that stays at home, so nothing of it is lost.
     let applied = before.waiting();
     let applied = applied.filter(|work| work.applied && !state.is_hidden(work));
     let applied = applied.filter(|work| {
-        let lost = |id: &str, version| lost(work.vault_id(), id, version, &work.accepted_at);
+        let lost = |id: &str, had| lost(work.vault_id(), id, had, &work.accepted_at);
         match (work.target.item_id(), &work.overlay, work.imported()) {
             // The Server has taken it. Another content under its number is of another history, unless the
             // Vault has a new key.
             (Some(item_id), Some(own), _) => {
                 let key_version = work.sealed_under.as_ref().map(|it| it.key_version);
-                let vault = vaults.iter().find(|vault| vault.id == work.vault_id());
-                let has_the_same_key = vault.map(|vault| vault.key_version) == key_version;
                 work.has_content()
-                    && (lost(item_id, own.version)
-                        || has_the_same_key
-                            && is_another(item_id, own.version, &own.encrypted_data))
+                    && (lost(item_id, (own.version, own.encryption_version))
+                        || has_the_same_key(work.vault_id(), key_version)
+                            && is_another(item_id, own.version, &own.encrypted_data)
+                        || may_be_lost(item_id, own.version, &own.encrypted_data, &state.user_id))
             }
-            (_, _, Some(body)) => body.items.iter().any(|item| lost(&item.item_id, 1)),
+            (_, _, Some(body)) => body.items.iter().any(|item| lost(&item.item_id, (1, 1))),
             _ => false,
         }
     });
@@ -839,6 +880,7 @@ fn authority_vault(
         role: vault_role(&vault.role),
         members: vault.members.iter().map(vault_member).collect(),
         former_members: vault.former_members.iter().map(former_member).collect(),
+        offered_key: None,
     })
 }
 

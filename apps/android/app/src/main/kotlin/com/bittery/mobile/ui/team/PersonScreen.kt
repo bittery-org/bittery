@@ -236,7 +236,7 @@ private fun RemoveQuestion(model: TeamViewModel, person: TeamPageMember, all: Li
 		stringResource(R.string.person_remove_question, name),
 		stringResource(R.string.members_remove, name),
 		onConfirm = {
-			model.remove(person, person.canBeLocked && isLocked, vaults) { isDone ->
+			model.remove(person, person.canBeLocked && isLocked) { isDone ->
 				onLeave()
 				if (isDone) onRemoved()
 			}

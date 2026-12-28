@@ -267,8 +267,8 @@ teamId: string
 type: "teamLeft"
 } | {
 /**
- * One of these Vaults kept its key because somebody is in it who was not in the list when the
- * person started. They look at the list first and then replace the key.
+ * One of these Vaults kept its key because somebody is in it whom the person has not confirmed on
+ * this Device. They look at the list first and then replace the key.
  */
 membersChanged: boolean
 type: "memberRemoved"
@@ -280,6 +280,10 @@ vaultId: string
 } | {
 accountId: string
 type: "vaultKeyConfirmed"
+vaultId: string
+} | {
+accountId: string
+type: "vaultMembersConfirmed"
 vaultId: string
 } | {
 count: number
@@ -703,7 +707,7 @@ scope: TeardownScope
 status: TeardownStatus
 type: "teardown"
 })
-export type RuntimeErrorCode = (("RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "RECIPIENT_KEY_CHANGED" | "CREDENTIALS_REJECTED" | "MASTER_PASSWORD_UNCHANGED" | "ACCOUNT_LOCKED" | "ACCOUNT_DELETED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "RATE_LIMITED" | "CONNECTION_REQUIRED" | "SERVER_CLOSED" | "SERVER_KEY_MISMATCH" | "VAULT_KEY_SUPERSEDED" | "VAULT_MEMBERS_CHANGED" | "VAULT_HAS_CHANGED" | "VAULT_KEY_UNCONFIRMED" | "TRAVEL_MODE_ON" | "VAULT_NOT_CREATED" | "FILE_TOO_LARGE" | "FILE_LIMIT_REACHED")
+export type RuntimeErrorCode = (("RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "RECIPIENT_KEY_CHANGED" | "CREDENTIALS_REJECTED" | "MASTER_PASSWORD_UNCHANGED" | "ACCOUNT_LOCKED" | "ACCOUNT_DELETED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "RATE_LIMITED" | "CONNECTION_REQUIRED" | "SERVER_CLOSED" | "SERVER_KEY_MISMATCH" | "SERVER_NAME_UNKNOWN" | "VAULT_KEY_SUPERSEDED" | "VAULT_MEMBERS_CHANGED" | "VAULT_HAS_CHANGED" | "VAULT_KEY_UNCONFIRMED" | "TRAVEL_MODE_ON" | "VAULT_NOT_CREATED" | "FILE_TOO_LARGE" | "FILE_LIMIT_REACHED")
 export type TeamRole = ("owner" | "admin" | "member")
 export type MyInvitationAction = ("accept" | "decline")
 export type InvitationAdminAction = ("cancel" | "resend")
@@ -843,7 +847,7 @@ type: "account"
 type: "device"
 })
 export type TeardownStatus = ("complete" | "incomplete")
-export type ErrorCode = ("INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "DEVICE_SIGNED_OUT" | "REMOVED_FROM_TEAM" | "ACCOUNT_DELETED" | "SERVER_CLOSED" | "SHARE_LINKS_DISABLED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "FILE_LIMIT_REACHED" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "VAULT_KEY_SUPERSEDED" | "ALREADY_VAULT_MEMBER" | "RECENT_SIGN_IN_REQUIRED" | "ACCOUNT_LOCKED")
+export type ErrorCode = ("INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "DEVICE_SIGNED_OUT" | "REMOVED_FROM_TEAM" | "ACCOUNT_DELETED" | "SERVER_CLOSED" | "SERVER_NAME_UNKNOWN" | "SHARE_LINKS_DISABLED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "FILE_LIMIT_REACHED" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "VAULT_KEY_SUPERSEDED" | "ALREADY_VAULT_MEMBER" | "ACCOUNT_LOCKED")
 export type RuntimeProjection = ({
 type: "travelMode"
 value: TravelModeProjection
@@ -972,6 +976,11 @@ vaultId: string
 accountId: string
 keyId: string
 type: "confirmVaultKey"
+vaultId: string
+} | {
+accountId: string
+type: "confirmVaultMembers"
+userIds: string[]
 vaultId: string
 } | {
 accountId: string
@@ -1450,24 +1459,6 @@ itemId: string
 link: string
 type: "setLoginCode"
 } | {
-allowed: string[]
-origin: string
-rpId: (string | null)
-type: "findPasskeys"
-} | {
-origin: string
-rpId: (string | null)
-type: "findPasskeyPlaces"
-userName: string
-} | {
-accountId: string
-passkey: PasskeyUse
-type: "usePasskey"
-} | {
-accountId: string
-passkey: NewPasskey
-type: "createPasskey"
-} | {
 accountId: string
 sourceGuard: ItemDuplicateGuard
 sourceItemId: string
@@ -1721,13 +1712,6 @@ category: "authenticator"
 data: AuthenticatorItemData
 })
 export type ImportFormat = ("1password-1pux" | "bittery-bttrx" | "bitwarden" | "chrome" | "firefox" | "keepassxc" | "keepass1" | "safari" | "1password-csv" | "lastpass" | "nordpass" | "dashlane" | "kdbx")
-export type PasskeyPlace = ({
-itemId: string
-type: "login"
-} | {
-type: "newLogin"
-vaultId: string
-})
 /**
  * What somebody has just written in the form of a new Item.
  */
@@ -2709,6 +2693,11 @@ vaultType: VaultProjectionType
 export interface VaultMemberProjection {
 email: string
 /**
+ * The Server lists them, and the person has not said on this Device that they belong here. The Vault
+ * gets no new key until `ConfirmVaultMembers` names them.
+ */
+isUnconfirmed?: boolean
+/**
  * This is the person who looks at it.
  */
 isYou: boolean
@@ -3423,51 +3412,6 @@ password: string
 /**
  * Empty when the page only asked for a password.
  */
-userName: string
-}
-/**
- * Signing in with a passkey that the person chose.
- */
-export interface PasskeyUse {
-challenge: string
-credentialId: string
-itemId: string
-/**
- * See `NewPasskey::master_password`.
- */
-masterPassword: (string | null)
-/**
- * See `NewPasskey::origin`.
- */
-origin: string
-rpId: (string | null)
-}
-/**
- * What a website or an app wants a new passkey for. Bytes are base64url without padding, as WebAuthn
- * spells them.
- */
-export interface NewPasskey {
-challenge: string
-/**
- * The passkeys that the website knows already. With one of them here nothing is created.
- */
-excluded: string[]
-/**
- * From somebody who just typed it. Only then the website hears that the person was verified.
- */
-masterPassword: (string | null)
-/**
- * Where it was asked for. The host takes it from the browser or the system, never from the page.
- */
-origin: string
-place: PasskeyPlace
-/**
- * Absent when the website means its own host.
- */
-rpId: (string | null)
-rpName: string
-userDisplayName: string
-userId: string
 userName: string
 }
 export interface CreateShareDraft {

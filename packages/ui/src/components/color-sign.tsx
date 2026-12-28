@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { usePicture } from "../lib/read-picture";
 import { cn } from "../lib/utils";
 
 export const SIGN_COLORS = [
@@ -31,6 +32,7 @@ export function ColorSign({
 	look = "line",
 	className,
 }: ColorSignProps) {
+	const read = usePicture(picture);
 	return (
 		<span
 			aria-hidden
@@ -43,8 +45,8 @@ export function ColorSign({
 				className,
 			)}
 		>
-			{picture ? (
-				<img src={picture} alt="" className="size-full object-cover" />
+			{read ? (
+				<img src={read.src} alt="" className="size-full object-cover" />
 			) : (
 				sign
 			)}

@@ -1,4 +1,4 @@
-# 600k KDF benchmark protocol
+# KDF benchmark protocol
 
 Record Desktop and Android results separately. Do not substitute desktop Node
 timings for either environment.
@@ -8,15 +8,15 @@ Use this fixed vector for every run:
 - Password: `testPassword123!`
 - Secret Key: `A3-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`
 - Email: `test@example.com`
-- Profile: schema 1, `pbkdf2-sha256`, 600,000 iterations
+- Profile: schema 2, `argon2id`, 49,152 KiB, 6 iterations, parallelism 1
 
 For each target, discard five warm-up runs, record 30 measured runs with a
 monotonic clock around the complete `deriveKeys` call, and report both the
 median and the maximum latency in milliseconds. Confirm the output against the
 cross-platform vector before accepting timings:
 
-- Auth key: `ZceGVJ8qMMsFI+KQQBwCkK36+s1tZcnalkgD5HX8JCk=`
-- Master unlock key: `o3TQ32pQg8cRvihBOAZxiA+Hz+7+o4wqWSlt4s0McNo=`
+- Auth key: `eK72GIhy+AkdpPMl5ecTKlvYSedpJCpWBhj6yWD/AH0=`
+- Master unlock key: `gYuoT3pgfPXI+YtaUIS+ZXCZO73ki5M1eezKsRQG9jU=`
 
 ## Desktop
 

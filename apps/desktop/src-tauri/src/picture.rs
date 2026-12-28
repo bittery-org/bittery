@@ -61,6 +61,9 @@ async fn read(
     Response::builder()
         .header("content-type", kind)
         .header("x-content-type-options", "nosniff")
+        // The page keeps what it has read in its own memory, and nothing else gets it.
+        .header("access-control-allow-origin", "*")
+        .header("cache-control", "no-store")
         .header("content-security-policy", "default-src 'none'; sandbox")
         .body(bytes)
         .ok()

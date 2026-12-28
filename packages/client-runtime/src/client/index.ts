@@ -7,7 +7,6 @@
 
 import type {
 	AccountUnlockResult,
-	CreatedPasskey,
 	CreateShareDraft,
 	FilledValue,
 	FormDraft,
@@ -17,12 +16,8 @@ import type {
 	LocalDataAccount,
 	LoginsForPage,
 	MadePassword,
-	NewPasskey,
 	ObservationRequest,
 	OperationsProjection,
-	PasskeyAssertion,
-	PasskeyChoice,
-	PasskeyUse,
 	RuntimeOutcome,
 	RuntimeRequest,
 	RuntimeResponse,
@@ -60,7 +55,6 @@ export type {
 	Address,
 	AuthenticatorItemData,
 	BiometricHardware,
-	CreatedPasskey,
 	CreateVaultType,
 	CreditCardItemData,
 	DuplicateSourceGuard,
@@ -87,8 +81,6 @@ export type {
 	OperationsProjection,
 	PageValue,
 	Passkey,
-	PasskeyAssertion,
-	PasskeyChoice,
 	PasskeyStatus,
 	PasskeyStatusReason,
 	PasswordHistoryEntry,
@@ -463,6 +455,10 @@ export interface RuntimeClient {
 	): Promise<RuntimeVaultKeyReplacement>;
 	confirmVaultKey(
 		input: AskFor<"confirmVaultKey">,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
+	confirmVaultMembers(
+		input: AskFor<"confirmVaultMembers">,
 		options?: RuntimeCallOptions,
 	): Promise<void>;
 	listMyTeamInvitations(
@@ -928,27 +924,6 @@ export interface RuntimeClient {
 		input: AskFor<"setLoginAddress">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeAccepted>;
-	/** The passkeys that fit to a website, in every open Account. */
-	findPasskeys(
-		input: AskFor<"findPasskeys">,
-		options?: RuntimeCallOptions,
-	): Promise<PasskeyChoice[]>;
-	/** Where a new passkey for a website could go. */
-	findPasskeyPlaces(
-		input: AskFor<"findPasskeyPlaces">,
-		options?: RuntimeCallOptions,
-	): Promise<PasskeyChoice[]>;
-	usePasskey(
-		accountId: string,
-		passkey: PasskeyUse,
-		options?: RuntimeCallOptions,
-	): Promise<PasskeyAssertion>;
-	/** Nothing is created, and the answer is null, if the website knows one that is here. */
-	createPasskey(
-		accountId: string,
-		passkey: NewPasskey,
-		options?: RuntimeCallOptions,
-	): Promise<CreatedPasskey | null>;
 	/** Somebody opened a Vault. */
 	noteVaultOpened(accountId: string, vaultId: string): Promise<void>;
 	/**
@@ -1275,6 +1250,13 @@ export function createRuntimeClient(
 			await call(
 				{ type: "confirmVaultKey", ...input },
 				"vaultKeyConfirmed",
+				options,
+			);
+		},
+		confirmVaultMembers: async (input, options) => {
+			await call(
+				{ type: "confirmVaultMembers", ...input },
+				"vaultMembersConfirmed",
 				options,
 			);
 		},
@@ -1999,38 +1981,6 @@ export function createRuntimeClient(
 			call({ type: "setLoginPassword", ...input }, "accepted", callOptions),
 		setLoginAddress: (input, callOptions) =>
 			call({ type: "setLoginAddress", ...input }, "accepted", callOptions),
-		async findPasskeys(input, callOptions) {
-			const { choices } = await call(
-				{ type: "findPasskeys", ...input },
-				"passkeyChoices",
-				callOptions,
-			);
-			return choices;
-		},
-		async findPasskeyPlaces(input, callOptions) {
-			const { choices } = await call(
-				{ type: "findPasskeyPlaces", ...input },
-				"passkeyChoices",
-				callOptions,
-			);
-			return choices;
-		},
-		async usePasskey(accountId, passkey, callOptions) {
-			const { assertion } = await call(
-				{ type: "usePasskey", accountId, passkey },
-				"passkeyUsed",
-				callOptions,
-			);
-			return assertion;
-		},
-		async createPasskey(accountId, passkey, callOptions) {
-			const answer = await call(
-				{ type: "createPasskey", accountId, passkey },
-				["passkeyCreated", "passkeyExists"] as const,
-				callOptions,
-			);
-			return answer.type === "passkeyCreated" ? answer.created : null;
-		},
 		async noteVaultOpened(accountId, vaultId) {
 			await call(
 				{ type: "noteVaultOpened", accountId, vaultId },

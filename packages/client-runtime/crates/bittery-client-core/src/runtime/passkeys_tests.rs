@@ -1,10 +1,11 @@
 //! Passkeys as a website meets them: everything it gets is checked with the public key it was given.
+//! They go in where the connection of a browser and the system of a phone do. No request of a page does.
+use super::passkeys::{party_of, ClientDataOf, NewPasskey};
 use super::test_runtime::*;
 use super::test_server::*;
 use super::*;
 use crate::protocol::{
-    CreatedPasskey, NewPasskey, PasskeyAssertion, PasskeyChoice, PasskeyPlace, PasskeyUse,
-    PublicItemDraft,
+    CreatedPasskey, PasskeyAssertion, PasskeyChoice, PasskeyPlace, PublicItemDraft,
 };
 use crate::ItemDraft;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as BASE64URL, Engine as _};
@@ -14,6 +15,7 @@ use sha2::{Digest, Sha256};
 
 const HOME: &str = "vault-home";
 const SHOP: &str = "https://login.shop.example";
+const RP_ID: Option<&str> = Some("shop.example");
 const PRESENT: u8 = 0x01;
 const VERIFIED: u8 = 0x04;
 
@@ -44,7 +46,6 @@ pub(super) fn wanted(place: PasskeyPlace) -> NewPasskey {
         challenge: BASE64URL.encode(b"first challenge"),
         excluded: Vec::new(),
         place,
-        master_password: None,
     }
 }
 
@@ -58,54 +59,46 @@ async fn try_create(
     device: &TestRuntime,
     passkey: NewPasskey,
 ) -> Result<RuntimeResponse, RuntimeError> {
-    let account_id = account();
-    let request = RuntimeRequest::CreatePasskey {
-        account_id,
-        passkey,
-    };
-    device.request(request).await
+    let cancellation = RequestCancellation::new();
+    let runtime = &device.runtime;
+    let created = runtime.create_verified_passkey(account(), passkey, false, cancellation, None);
+    let created = created.await;
+    device.settle().await;
+    created
 }
 
-async fn create_passkey(device: &TestRuntime, passkey: NewPasskey) -> CreatedPasskey {
+pub(super) async fn create_passkey(device: &TestRuntime, passkey: NewPasskey) -> CreatedPasskey {
     match try_create(device, passkey).await.unwrap() {
         RuntimeResponse::PasskeyCreated { created } => created,
         other => panic!("expected a passkey, got {other:?}"),
     }
 }
 
-async fn find(device: &TestRuntime, origin: &str, allowed: &[&str]) -> Vec<PasskeyChoice> {
-    let request = RuntimeRequest::FindPasskeys {
-        origin: origin.into(),
-        rp_id: Some("shop.example".into()),
-        allowed: allowed.iter().map(|id| (*id).to_owned()).collect(),
-    };
-    match device.request(request).await.unwrap() {
+fn find(device: &TestRuntime, origin: &str, allowed: &[&str]) -> Vec<PasskeyChoice> {
+    let allowed: Vec<_> = allowed.iter().map(|id| (*id).to_owned()).collect();
+    let found = device.runtime.find_passkeys(origin, RP_ID, &allowed);
+    match found.outcome.unwrap() {
         RuntimeResponse::PasskeyChoices { choices } => choices,
         other => panic!("expected choices, got {other:?}"),
     }
 }
 
-fn use_of(item_id: &str, credential_id: &str) -> PasskeyUse {
-    PasskeyUse {
-        origin: SHOP.into(),
-        rp_id: Some("shop.example".into()),
-        challenge: BASE64URL.encode(b"second challenge"),
-        item_id: item_id.into(),
-        credential_id: credential_id.into(),
-        master_password: None,
-    }
-}
-
+/// Signs in with the passkey in `shop`.
 async fn try_use(
     device: &TestRuntime,
-    passkey: PasskeyUse,
+    (origin, rp_id): (&str, Option<&str>),
+    credential_id: &str,
 ) -> Result<PasskeyAssertion, RuntimeError> {
-    let account_id = account();
-    let request = RuntimeRequest::UsePasskey {
-        account_id,
-        passkey,
-    };
-    match device.request(request).await? {
+    let session = device.runtime.session(&account())?;
+    let party = party_of(origin, rp_id)?;
+    let challenge = BASE64URL.encode(b"second challenge");
+    let data = ClientDataOf::core(false, &challenge, &party.origin)?;
+    let which = ("shop", credential_id);
+    let runtime = &device.runtime;
+    let used = runtime.sign_in_with_passkey(&session, account(), &party, which, data, false);
+    let used = used.await;
+    device.settle().await;
+    match used? {
         RuntimeResponse::PasskeyUsed { assertion } => Ok(assertion),
         other => panic!("expected a signature, got {other:?}"),
     }
@@ -142,7 +135,7 @@ async fn a_passkey_that_was_created_signs_in_also_after_a_restart() {
 
     let device = device.crash_and_restart().await;
     device.unlock().await;
-    let [found] = &find(&device, SHOP, &[]).await[..] else {
+    let [found] = &find(&device, SHOP, &[])[..] else {
         panic!("expected one passkey");
     };
     assert_eq!(
@@ -150,7 +143,7 @@ async fn a_passkey_that_was_created_signs_in_also_after_a_restart() {
         (Some("shop"), "mira")
     );
     assert_eq!(found.credential_id.as_ref(), Some(&created.credential_id));
-    let assertion = try_use(&device, use_of("shop", &created.credential_id)).await;
+    let assertion = try_use(&device, (SHOP, RP_ID), &created.credential_id).await;
     let assertion = assertion.unwrap();
     assert_eq!(bytes(&assertion.user_handle), b"user-7");
     let (flags, counter) = check(&created, &assertion);
@@ -182,7 +175,7 @@ async fn nobody_but_core_sees_the_private_key() {
     // The password beside it stays.
     assert_eq!(stored.password.as_deref(), Some("secret"));
 
-    let assertion = try_use(&device, use_of("shop", &created.credential_id)).await;
+    let assertion = try_use(&device, (SHOP, RP_ID), &created.credential_id).await;
     for seen in [
         serde_json::to_string(&created).unwrap(),
         serde_json::to_string(&assertion.unwrap()).unwrap(),
@@ -198,24 +191,17 @@ async fn a_website_gets_only_its_own_passkeys() {
     let device = device().await;
     let created = create_passkey(&device, wanted(at_the_shop())).await;
     let id = created.credential_id.as_str();
-    assert_eq!(find(&device, SHOP, &[id]).await.len(), 1);
-    assert!(find(&device, SHOP, &["b3RoZXI"]).await.is_empty());
+    assert_eq!(find(&device, SHOP, &[id]).len(), 1);
+    assert!(find(&device, SHOP, &["b3RoZXI"]).is_empty());
 
     for origin in [
         "https://bank.example",
         "https://shop.example.evil.example",
         "null",
     ] {
-        let request = RuntimeRequest::FindPasskeys {
-            origin: origin.into(),
-            rp_id: Some("shop.example".into()),
-            allowed: Vec::new(),
-        };
-        let refused = device.request(request).await.unwrap_err();
-        assert_eq!(refused.code, RuntimeErrorCode::AccessDenied);
-        let mut elsewhere = use_of("shop", id);
-        elsewhere.origin = origin.into();
-        let refused = try_use(&device, elsewhere).await.unwrap_err();
+        let refused = device.runtime.find_passkeys(origin, RP_ID, &[]).outcome;
+        assert_eq!(refused.unwrap_err().code, RuntimeErrorCode::AccessDenied);
+        let refused = try_use(&device, (origin, RP_ID), id).await.unwrap_err();
         assert_eq!(refused.code, RuntimeErrorCode::AccessDenied);
         let mut elsewhere = wanted(at_the_shop());
         elsewhere.origin = origin.into();
@@ -223,10 +209,8 @@ async fn a_website_gets_only_its_own_passkeys() {
         assert_eq!(refused.code, RuntimeErrorCode::AccessDenied);
     }
     // The website of the relying party may ask, but this passkey belongs to another one.
-    let mut own = use_of("shop", id);
-    own.origin = "https://bank.example".into();
-    own.rp_id = None;
-    assert!(try_use(&device, own).await.is_err());
+    let own = try_use(&device, ("https://bank.example", None), id).await;
+    assert!(own.is_err());
 }
 
 #[tokio::test]
@@ -259,25 +243,7 @@ async fn a_website_that_knows_the_passkey_gets_no_second_one() {
     again.excluded = vec![created.credential_id];
     let answer = try_create(&device, again).await.unwrap();
     assert_eq!(answer, RuntimeResponse::PasskeyExists);
-    assert_eq!(find(&device, SHOP, &[]).await.len(), 1);
-}
-
-#[tokio::test]
-async fn only_the_master_password_proves_who_somebody_is() {
-    let device = device().await;
-    let created = create_passkey(&device, wanted(at_the_shop())).await;
-    let mut asked = use_of("shop", &created.credential_id);
-    asked.master_password = Some(crate::SecretString::from(PASSWORD.to_owned()));
-    let sent = device.server.state().received.len();
-    let assertion = try_use(&device, asked.clone()).await.unwrap();
-    assert_eq!(check(&created, &assertion).0 & VERIFIED, VERIFIED);
-    // It is checked here, so it works without a connection.
-    let sent = &device.server.state().received[sent..].to_vec();
-    assert!(!sent.iter().any(|request| request.path.contains("/auth/")));
-
-    asked.master_password = Some(crate::SecretString::from("wrong".to_owned()));
-    let refused = try_use(&device, asked).await.unwrap_err();
-    assert_eq!(refused.code, RuntimeErrorCode::CredentialsRejected);
+    assert_eq!(find(&device, SHOP, &[]).len(), 1);
 }
 
 #[tokio::test]
@@ -285,8 +251,8 @@ async fn a_lock_takes_the_passkeys_away() {
     let device = device().await;
     let created = create_passkey(&device, wanted(at_the_shop())).await;
     device.lock().await;
-    assert!(find(&device, SHOP, &[]).await.is_empty());
-    let refused = try_use(&device, use_of("shop", &created.credential_id)).await;
+    assert!(find(&device, SHOP, &[]).is_empty());
+    let refused = try_use(&device, (SHOP, RP_ID), &created.credential_id).await;
     assert_eq!(
         refused.unwrap_err().code,
         RuntimeErrorCode::AuthenticationRequired
@@ -316,12 +282,8 @@ async fn a_new_passkey_goes_where_the_person_may_write() {
         server.add_item(vault_id, item_id, &draft);
     }
     let device = TestRuntime::start(&server).await;
-    let request = RuntimeRequest::FindPasskeyPlaces {
-        origin: SHOP.into(),
-        rp_id: Some("shop.example".into()),
-        user_name: "mira".into(),
-    };
-    let RuntimeResponse::PasskeyChoices { choices } = device.request(request).await.unwrap() else {
+    let places = device.runtime.find_passkey_places(SHOP, RP_ID, "mira");
+    let Ok(RuntimeResponse::PasskeyChoices { choices }) = places.outcome else {
         panic!("expected choices");
     };
     let places = choices.iter();
@@ -334,4 +296,19 @@ async fn a_new_passkey_goes_where_the_person_may_write() {
         (None, HOME),
     ];
     assert_eq!(places, expected);
+}
+
+/// Script in a page could ask for a signature that nobody has chosen.
+#[test]
+fn a_page_has_no_request_for_passkeys() {
+    for request in [
+        "findPasskeys",
+        "findPasskeyPlaces",
+        "usePasskey",
+        "createPasskey",
+    ] {
+        let request = serde_json::json!({ "type": request });
+        let error = serde_json::from_value::<RuntimeRequest>(request).unwrap_err();
+        assert!(error.to_string().contains("unknown variant"), "{error}");
+    }
 }

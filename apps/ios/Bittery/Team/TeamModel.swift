@@ -24,10 +24,9 @@ final class TeamModel {
 	private let core: any CoreClient
 	private let accountId: String
 	private let messages: Messages
-	private let memory: VaultMemory
 
-	init(core: any CoreClient, accountId: String, messages: Messages, memory: VaultMemory) {
-		(self.core, self.accountId, self.messages, self.memory) = (core, accountId, messages, memory)
+	init(core: any CoreClient, accountId: String, messages: Messages) {
+		(self.core, self.accountId, self.messages) = (core, accountId, messages)
 	}
 
 	var canManage: Bool { page?.team.map { $0.userRole != .member } ?? false }
@@ -147,8 +146,8 @@ final class TeamModel {
 		}
 	}
 
-	/// Takes the Team and all its Vaults from a person. `vaults` are the ones that both see.
-	func remove(_ person: TeamPageMember, locksAccount: Bool, vaults: [VaultProjection]) async -> Bool {
+	/// Takes the Team and all its Vaults from a person.
+	func remove(_ person: TeamPageMember, locksAccount: Bool) async -> Bool {
 		guard let team = page?.team else { return false }
 		var isDone = false
 		await run(person.userId) {
@@ -156,7 +155,6 @@ final class TeamModel {
 			let request = RuntimeRequest.removeTeamMember(accountId: accountId, lockAccount: locks, teamId: team.id, userId: person.userId)
 			guard case .memberRemoved(let membersChanged, let due, let dueForOthers)? = await answer(to: request) else { return }
 			isDone = true
-			if membersChanged { vaults.filter { due.contains($0.vaultId) }.forEach(memory.rememberKnown) }
 			let name = firstName(person.name)
 			let done: LocalizedStringResource = locks ? .personRemovedLocked(name: name) : .personRemoved(name: name)
 			let rest: LocalizedStringResource? =

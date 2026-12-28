@@ -72,7 +72,7 @@ private const val MANY = 8
 fun MembersScreen(team: TeamViewModel, vault: VaultProjection, accountId: String, deeds: VaultDeeds, formerMembers: @Composable () -> Unit, onBack: () -> Unit) {
 	LaunchedEffect(Unit) { team.load() }
 	val canManage = vault.isShared && vault.isManaged
-	val strangers = deeds.memoryOf(accountId).strangersIn(vault)
+	val strangers = vault.strangers
 	var leaving by remember { mutableStateOf<VaultMemberProjection?>(null) }
 	FormFrame(button = { Button(stringResource(R.string.done), onBack, size = ButtonSize.Wide) }) {
 		Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -92,7 +92,7 @@ fun MembersScreen(team: TeamViewModel, vault: VaultProjection, accountId: String
 				stringResource(R.string.members_strangers, LocalResources.current.peopleWord(strangers.map { it.name })),
 				stringResource(R.string.members_strangers_text),
 			) {
-				Button(stringResource(R.string.members_strangers_right), { deeds.memoryOf(accountId).acceptStrangers(vault.vaultId) }, size = ButtonSize.Wide)
+				Button(stringResource(R.string.members_strangers_right), { deeds.confirmMembers(accountId, vault, strangers) }, size = ButtonSize.Wide)
 			}
 		if (canManage) formerMembers()
 		Column {

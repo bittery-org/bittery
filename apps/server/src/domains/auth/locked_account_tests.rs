@@ -33,6 +33,7 @@ async fn invited(app: &ApiTestApp) -> Invited {
         "userId": user_id,
         "vaultId": vault_id,
         "vaultName": "Personal",
+    "serverName": crate::test_support::TEST_SERVER_NAME,
         "email": fixture.invited_email,
         "name": "Invited User",
         "secretKeyHint": crypto.secret_key_hint,
@@ -44,7 +45,7 @@ async fn invited(app: &ApiTestApp) -> Invited {
         "recoveryKeyHint": crypto.recovery_key_hint,
         "recoveryKeyProof": crypto.recovery_key_proof,
         "encryptedVaultKey": own_vault_key(&vault_id, &user_id, 1),
-        "kdfParams": { "schemaVersion": 1, "algorithm": "pbkdf2-sha256", "iterations": 600_000 },
+        "kdfParams": crate::test_support::current_kdf_params(),
     });
     let signup = post(app, "/api/v1/auth/signups", body).await;
     assert!(signup.status.is_success(), "{}", signup.body);

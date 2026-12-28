@@ -168,6 +168,23 @@ async fn what_the_server_refuses_is_not_opened_here() {
     device.enter_password(PASSWORD).await.unwrap();
 }
 
+/// The Server has refused the password, and the connection is gone before it says anything else.
+#[tokio::test]
+async fn a_refusal_stands_when_nobody_answers_the_next_question() {
+    let device = device().await;
+    device.lock().await;
+    device.server.state().change_password("a new password");
+    device.server.state().stalled = Some("users/me".into());
+    let unlock = device.begin(quick_unlock(PASSWORD), None);
+    device.settle().await;
+    device.advance(10_000).await;
+    assert_eq!(device.status().access, AccountAccessState::Locked);
+    device.advance(60_000).await;
+    let refused = unlock.await.unwrap().unwrap_err();
+    assert_eq!(refused.code, RuntimeErrorCode::CredentialsRejected);
+    assert_eq!(device.status().access, AccountAccessState::Locked);
+}
+
 #[tokio::test]
 async fn a_hidden_vault_stays_hidden_without_a_connection() {
     let device = device().await;
@@ -220,28 +237,17 @@ async fn everything_that_asks_for_the_password_shares_one_pause() {
         current_master_password: password.into(),
         kind: crate::protocol::AccountKeyKind::RecoveryKey,
     };
-    let passkey = |password: &str| RuntimeRequest::UsePasskey {
-        account_id: account(),
-        passkey: crate::protocol::PasskeyUse {
-            origin: "https://shop.example".into(),
-            rp_id: None,
-            challenge: "Y2hhbGxlbmdl".into(),
-            item_id: "bank".into(),
-            credential_id: "none".into(),
-            master_password: Some(password.into()),
-        },
-    };
     for wrong in [
-        passkey("1"),
+        export("1"),
         new_key("2"),
         export("3"),
-        passkey("4"),
+        export("4"),
         new_key("5"),
     ] {
         let refused = device.request(wrong).await.unwrap_err();
         assert_eq!(refused.code, RuntimeErrorCode::CredentialsRejected);
     }
-    for right in [passkey(PASSWORD), new_key(PASSWORD), export(PASSWORD)] {
+    for right in [new_key(PASSWORD), export(PASSWORD)] {
         let paused = device.request(right).await.unwrap_err();
         assert_eq!(paused.code, RuntimeErrorCode::RateLimited);
         assert_eq!(wait_of(&paused), Some(30));

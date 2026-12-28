@@ -65,14 +65,14 @@ struct MembersView: View {
 	}
 
 	private var canManage: Bool { vault.isShared && vault.isManaged }
-	private var strangers: [VaultMemberProjection] { deeds.memory.strangers(in: vault) }
+	private var strangers: [VaultMemberProjection] { vault.strangers }
 
 	@ViewBuilder private var strangersNotice: some View {
 		if !strangers.isEmpty {
 			VStack(alignment: .leading, spacing: 8) {
 				Text(.membersStrangers(people: peopleWord(strangers.map(\.name)))).writing(.row.medium).accessibilityAddTraits(.isHeader)
 				Text(.membersStrangersText).writing(.small).foregroundStyle(look.inkSoft)
-				Button { deeds.memory.acceptStrangers(vault.vaultId) } label: { Text(.membersStrangersRight) }.bitteryButton(.normal, .wide)
+				Button { Task { await deeds.confirm(strangers, in: vault) } } label: { Text(.membersStrangersRight) }.bitteryButton(.normal, .wide)
 			}
 			.padding(16)
 			.surface(.inner, look.well, look.shadowWell)

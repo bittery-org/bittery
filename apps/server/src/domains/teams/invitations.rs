@@ -217,6 +217,15 @@ pub(crate) async fn send_invitation(
         &input.requested_vaults,
     )
     .await?;
+    record(
+        &mut transaction,
+        user_id,
+        "team_invitation_sent",
+        &invitation_id,
+        &email,
+        input.role,
+    )
+    .await?;
     transaction
         .commit()
         .await
@@ -226,6 +235,26 @@ pub(crate) async fn send_invitation(
         id: invitation_id,
         token,
     })
+}
+
+/// Nobody is behind the ID once the Invitation is gone, so the log keeps the address.
+async fn record(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+    action: &str,
+    invitation_id: &str,
+    email: &str,
+    role: TeamRole,
+) -> Result<(), AppError> {
+    insert_audit_event(
+        &mut **transaction,
+        user_id,
+        action,
+        "invitation",
+        invitation_id,
+        Some(json!({ "email": email, "role": role })),
+    )
+    .await
 }
 
 async fn load_team_type(
@@ -481,17 +510,23 @@ pub(crate) async fn cancel_invitation(
     input: ManagedInvitationInput,
 ) -> Result<(), AppError> {
     let mut transaction = begin_invitation_change(pool).await?;
-    let deleted = query("DELETE FROM team_invitation ti USING \"user\" actor WHERE ti.id = $1 AND ti.team_id = $2 AND ti.status <> 'accepted' AND actor.id = $3 AND actor.team_id = ti.team_id AND actor.role IN ('owner', 'admin')")
+    let (email, role): (String, TeamRole) = query_as("DELETE FROM team_invitation ti USING \"user\" actor WHERE ti.id = $1 AND ti.team_id = $2 AND ti.status <> 'accepted' AND actor.id = $3 AND actor.team_id = ti.team_id AND actor.role IN ('owner', 'admin') RETURNING ti.email, ti.role::text")
         .bind(&input.invitation_id)
         .bind(&input.team_id)
         .bind(user_id)
-        .execute(&mut *transaction)
+        .fetch_optional(&mut *transaction)
         .await
         .map_err(|error| database_error(error, "Failed to cancel invitation"))?
-        .rows_affected();
-    if deleted == 0 {
-        return Err(AppError::not_found("Invitation not found"));
-    }
+        .ok_or_else(|| AppError::not_found("Invitation not found"))?;
+    record(
+        &mut transaction,
+        user_id,
+        "team_invitation_cancelled",
+        &input.invitation_id,
+        &email,
+        role,
+    )
+    .await?;
     transaction
         .commit()
         .await
@@ -517,16 +552,25 @@ pub(crate) async fn resend_invitation(
     let mut transaction = begin_invitation_change(pool).await?;
     let invitation = load_managed_invitation(&mut transaction, user_id, &input).await?;
     let token = generate_secure_token();
-    query(
-        "UPDATE team_invitation SET token_hash = $1, expires_at = $2, status = 'pending', invited_by_id = $3 WHERE id = $4",
+    let (email, role): (String, TeamRole) = query_as(
+        "UPDATE team_invitation SET token_hash = $1, expires_at = $2, status = 'pending', invited_by_id = $3 WHERE id = $4 RETURNING email, role::text",
     )
     .bind(hash_token(&token))
     .bind(OffsetDateTime::now_utc() + time::Duration::days(7))
     .bind(user_id)
     .bind(&input.invitation_id)
-    .execute(&mut *transaction)
+    .fetch_one(&mut *transaction)
     .await
     .map_err(|error| database_error(error, "Failed to resend invitation"))?;
+    record(
+        &mut transaction,
+        user_id,
+        "team_invitation_resent",
+        &input.invitation_id,
+        &email,
+        role,
+    )
+    .await?;
     transaction
         .commit()
         .await

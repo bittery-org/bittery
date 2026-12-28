@@ -77,7 +77,7 @@ These steps replace the installer. Use a new directory so you don’t overwrite 
    EOF
    ```
 
-   For an external database, replace the `DB_PASSWORD` line with `DATABASE_URL='postgresql://user:pass@host:5432/bittery'` using your connection details. Single quotes preserve any `$` in the password. Leave the value of `COMPOSE_PROFILES=` empty.
+   For an external database, replace the `DB_PASSWORD` line with `DATABASE_URL='postgresql://user:pass@host:5432/bittery?sslmode=verify-full'` using your connection details. `sslmode=verify-full` encrypts the connection and checks that it leads to your database. Without it, the server warns you when it starts. Single quotes preserve any `$` in the password. Leave the value of `COMPOSE_PROFILES=` empty.
 
 3. **Start the services and check access.** Once the check confirms that sign-in is closed without the secret part, open the full address and [create your account](/docs/getting-started/create-account).
 
@@ -110,7 +110,7 @@ The `storage` profile starts [Silo](https://github.com/pgsty/silo), a fork of Mi
 
 ### Use an external S3 service
 
-1. **Create a bucket with your provider.** In its CORS rules, allow `GET` and `PUT` from any origin with the headers `Content-Type` and `x-amz-checksum-sha256`.
+1. **Create a bucket with your provider.** In its CORS rules, allow `GET` and `PUT` from any origin with the headers `Content-Type`, `If-None-Match` and `x-amz-checksum-sha256`. The provider needs to support `If-None-Match` for uploads, as Amazon S3 and Cloudflare R2 do.
 2. **Enter your provider’s settings.** Use the same variables in `.env` and add `BITTERY_STORAGE_REGION` if needed. If the bucket name is a subdomain, set `BITTERY_STORAGE_URL_STYLE=virtual`. Leave the `storage` profile off.
 3. **Allow the web app to connect.** Add the storage address to the web app’s content security policy. Edit the last `handle` block in the `Caddyfile` and replace `https://s3.example.com` with your storage address.
 
@@ -155,7 +155,7 @@ Caddy accepts requests for your domain and routes them by path.
 | `/healthz` | Server health check |
 | All other paths | Web app |
 
-> **Important:** Docker Compose sets `TRUST_PROXY_MODE=forwarded`. The bundled Caddy configuration overwrites `X-Forwarded-For` on every request. If you run [your own proxy](/docs/self-hosting/address#your-proxy), it must do the same. Otherwise, people can bypass sign-in limits.
+> **Important:** Docker Compose sets `TRUST_PROXY_MODE=forwarded`. The bundled Caddy configuration overwrites `X-Forwarded-For` on every request. If you run [your own proxy](/docs/self-hosting/address#your-proxy), it must write the visitor’s address there too, either on its own or at the end. Otherwise, people can bypass sign-in limits.
 
 Public services need HTTPS. Caddy, the server, and storage can use HTTP to talk to each other on the private Docker network.
 

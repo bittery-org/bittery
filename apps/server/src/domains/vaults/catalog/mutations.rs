@@ -2,7 +2,7 @@
 use super::*;
 use crate::domains::{
     operations::reject_operation,
-    stored_objects::{self, Picture},
+    stored_objects::{self, Picture, Room},
 };
 
 pub(crate) struct UpdateVaultOperationInput {
@@ -112,16 +112,17 @@ async fn apply_update(
 pub(crate) async fn set_vault_image(
     pool: &PgPool,
     object_storage: &dyn storage::ObjectStorage,
-    user_id: &str,
+    room: Room<'_>,
     vault_id: &str,
     picture: Picture,
 ) -> Result<(), AppError> {
+    let user_id = room.user_id;
     let access = load_vault_access(pool, vault_id, user_id).await?;
     if !access.role.can_manage() {
         return Err(AppError::forbidden("Access denied"));
     }
     let folder = format!("vaults/{vault_id}");
-    let key = stored_objects::upload(pool, object_storage, &folder, picture).await?;
+    let key = stored_objects::upload(pool, object_storage, room, &folder, picture).await?;
     change_vault_image(pool, user_id, vault_id, Some(&key)).await
 }
 

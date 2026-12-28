@@ -14,7 +14,7 @@ Wer den Server betreibt, kann dein Master-Passwort nicht für dich zurücksetzen
 
 ## Wie dein Gerät den Tresor öffnet
 
-1. **Dein Gerät berechnet einen Schlüssel.** Es verbindet dein Master-Passwort mit deinem Secret Key. Deine E-Mail-Adresse in Kleinbuchstaben dient als zusätzlicher Wert, das sogenannte Salt. PBKDF2 mit SHA-256 verwendet dafür 600.000 Durchläufe.
+1. **Dein Gerät berechnet einen Schlüssel.** Es verbindet dein Master-Passwort mit deinem Secret Key. Deine E-Mail-Adresse dient als zusätzlicher Wert, das sogenannte Salt. Dafür verwendet es Argon2id, das für jeden Versuch 48 MiB Speicher braucht.
 2. **Daraus entstehen zwei getrennte Schlüssel.** HKDF mit SHA-256 erzeugt den **Auth Key** für die Anmeldung und den **Master Unlock Key** zum Öffnen deiner Tresorschlüssel und deines privaten Schlüssels.
 3. **Dein Gerät öffnet den passenden Tresorschlüssel.** Jeder Tresor hat einen eigenen zufälligen AES-Schlüssel mit 256 Bit. Für jede berechtigte Person liegt er verschlüsselt auf dem Server. Deinen eigenen öffnest du mit dem Master Unlock Key. Für einen mit dir geteilten Tresor verwendet dein Gerät deinen privaten Schlüssel.
 4. **Der Tresorschlüssel öffnet die Einträge.** Beim Speichern verschlüsselt dein Gerät jeden Eintrag erneut mit einem frischen Zufallswert. Bei Einträgen und Anhängen prüft es außerdem, ob die Daten zu Tresor, Objekt, Typ, Version und Person gehören. Werden verschlüsselte Daten zwischen Einträgen vertauscht, schlägt diese Prüfung fehl.

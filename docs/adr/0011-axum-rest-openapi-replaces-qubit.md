@@ -39,6 +39,19 @@ Use explicit bulk operations instead of a generic batch endpoint. The server
 [limits](../../apps/server/src/http/limits.rs) item ciphertext to 1 MiB and an import request
 to 200 items and 16 MiB. Attachment bodies use separately authorized transfers.
 
+[A vault and a person hold a limited amount](../../apps/server/src/domains/vaults/room.rs), so that
+nobody fills the disk of everyone else. A write that does not fit gets the retained rejection
+`limit_reached`, and its content waits on the device. Outcomes stay for the life of the user, because
+a device may ask for one at any time. So whoever has made 20,000 changes in the last hour waits:
+the next one gets `429` and decides nothing. A batch counts once it is applied, so the last one
+can go a little beyond that.
+
+## What browsers may keep
+
+Authenticated responses use `Cache-Control: no-store`. So do website icons and the pictures of
+vaults and teams: a browser would keep their addresses readable on the disk, and these name the
+websites that somebody has a login for. Clients keep the pictures in memory until the next lock.
+
 ## Sync after interruptions and restores
 
 [Server-sent events](../../apps/server/src/domains/sync/sse.rs) notify clients of changes.

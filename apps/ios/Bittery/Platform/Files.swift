@@ -45,9 +45,9 @@ private let anyType = "application/octet-stream"
 /// The size of a file in the unit that says most.
 func fileSize(_ bytes: Int) -> String { Int64(bytes).formatted(.byteCount(style: .memory)) }
 
-/// The one file of an Item that is open. It has to lie in a folder, because Quick Look and the dialog for saving
-/// read only from there. The folder is unreadable while the phone is locked and in no backup, and it is emptied
-/// once somebody closes the file, with the next Lock, and when the app starts.
+/// The one file of an Item that is open, or the Emergency Kit on its way out. It has to lie in a folder, because Quick
+/// Look and the dialog for saving read only from there. The folder is unreadable while the phone is locked and in no
+/// backup, and it is emptied once somebody closes the file, with the next Lock, and when the app starts.
 @MainActor @Observable
 final class OpenedFiles {
 	/// A document that is shown from the memory. Quick Look would keep a second copy of it where nobody but iOS can
@@ -65,7 +65,7 @@ final class OpenedFiles {
 	init(core: any CoreClient, folder: URL = place) { (self.core, self.folder) = (core, folder) }
 
 	/// The app can end while a file is open. This comes before anybody unlocks.
-	nonisolated static func emptyAtStart(_ folder: URL = place) { try? FileManager.default.removeItem(at: folder) }
+	nonisolated static func emptyAtStart(_ folder: URL = place) { empty(folder) }
 
 	/// Answers what went wrong.
 	func open(_ file: AttachmentProjection) async -> RuntimeErrorCode? {
@@ -93,7 +93,7 @@ final class OpenedFiles {
 		if opening != nil { return nil }
 		opening = file.attachmentId
 		defer { if opening == file.attachmentId { opening = nil } }
-		guard let url = make(file.name) else { return .sinkFailure }
+		guard let url = Self.make(file.name, in: folder) else { return .sinkFailure }
 		let descriptor = Darwin.open(url.path, O_WRONLY)
 		if descriptor < 0 { return .sinkFailure }
 		let request = RuntimeRequest.downloadAttachment(accountId: file.accountId, attachmentId: file.attachmentId)
@@ -111,9 +111,23 @@ final class OpenedFiles {
 		return nil
 	}
 
-	private func make(_ name: String) -> URL? {
+	/// What the app has made itself, for the dialog that takes it to where somebody wants to have it.
+	nonisolated static func put(_ content: Data, named name: String, in folder: URL = place) -> URL? {
+		guard let url = make(name, in: folder) else { return nil }
 		do {
-			empty()
+			let file = try FileHandle(forWritingTo: url)
+			try file.write(contentsOf: content)
+			try file.close()
+			return url
+		} catch {
+			empty(folder)
+			return nil
+		}
+	}
+
+	private nonisolated static func make(_ name: String, in folder: URL) -> URL? {
+		do {
+			empty(folder)
 			try FileManager.default.createDirectory(
 				at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
 			var values = URLResourceValues()
@@ -130,5 +144,7 @@ final class OpenedFiles {
 		}
 	}
 
-	private func empty() { try? FileManager.default.removeItem(at: folder) }
+	private func empty() { Self.empty(folder) }
+
+	nonisolated static func empty(_ folder: URL = place) { try? FileManager.default.removeItem(at: folder) }
 }

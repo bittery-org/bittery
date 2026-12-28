@@ -25,8 +25,8 @@ import {
  * Sign-in, quick unlock, sign-out and the states the login screen shows in
  * between.
  *
- * One signup for the whole file, on a throwaway context: PBKDF2 at 600k
- * iterations plus SRP is too expensive to repeat per
+ * One signup for the whole file, on a throwaway context: Argon2id
+ * plus SRP is too expensive to repeat per
  * test, and nothing here needs a second account.
  */
 
@@ -93,7 +93,9 @@ test("each stored value lives in the store that owns it, and all of them belong 
 	expect(runtimeLocalKeys).toContain(`${RUNTIME_STORAGE_PREFIX}device-catalog`);
 	// Auto-lock needs the time of the last input in any tab.
 	expect(runtimeLocalKeys).toContain(`${RUNTIME_STORAGE_PREFIX}last-activity`);
-	expect(runtimeLocalKeys).toHaveLength(4);
+	// Biometrics and the Session count with the latest time that was seen here.
+	expect(runtimeLocalKeys).toContain(`${RUNTIME_STORAGE_PREFIX}latest-time`);
+	expect(runtimeLocalKeys).toHaveLength(5);
 	expect(
 		runtimeLocalKeys
 			.filter((key) => key.startsWith(runtimeAccountPrefix))

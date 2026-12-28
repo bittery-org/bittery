@@ -46,8 +46,7 @@ struct TeamTests {
 	}
 
 	private func model(_ core: TeamCore, _ messages: Messages = Messages()) async -> TeamModel {
-		let memory = VaultMemory(accountId: "lena", store: UserDefaults(suiteName: "test.\(UUID().uuidString)")!)
-		let model = TeamModel(core: core, accountId: "lena", messages: messages, memory: memory)
+		let model = TeamModel(core: core, accountId: "lena", messages: messages)
 		await model.read()
 		return model
 	}
@@ -103,10 +102,10 @@ struct TeamTests {
 		let model = await model(core)
 		var jonas = try #require(model.person("jonas"))
 		await core.next(.succeeded(.memberRemoved(membersChanged: false, vaultIdsDue: [], vaultsDueForOthers: 0)))
-		#expect(await model.remove(jonas, locksAccount: true, vaults: []))
+		#expect(await model.remove(jonas, locksAccount: true))
 		jonas.canBeLocked = false
 		await core.next(.failed(RuntimeError(code: .accessDenied, message: "")))
-		#expect(await !model.remove(jonas, locksAccount: true, vaults: []))
+		#expect(await !model.remove(jonas, locksAccount: true))
 		#expect(await core.requests == [
 			.removeTeamMember(accountId: "lena", lockAccount: true, teamId: "team", userId: "jonas"),
 			.removeTeamMember(accountId: "lena", lockAccount: false, teamId: "team", userId: "jonas"),

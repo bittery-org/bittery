@@ -168,7 +168,7 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 		val items = viewModel { ItemsViewModel(graph.core, accountId, graph.settings) }
 		val ways by items.places.collectAsStateWithLifecycle()
 		val mine = viewModel { AccountViewModel(graph.core, accountId, messages, graph.words) }
-		val team = viewModel { TeamViewModel(graph.core, accountId, messages, graph.words, graph.vaultDeeds.memoryOf(accountId)) }
+		val team = viewModel { TeamViewModel(graph.core, accountId, messages, graph.words) }
 		val security = viewModel { SecurityViewModel(graph.core, accountId, messages, graph.words) }
 		val copies = rowCopies(graph.copying, accountId)
 		// Bittery locked while somebody was writing. The form stands there again, and reads itself what was in it.

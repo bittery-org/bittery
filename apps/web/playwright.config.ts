@@ -157,7 +157,7 @@ export default defineConfig({
 	fullyParallel: false,
 	forbidOnly: !!process.env.CI,
 	retries: process.env.CI ? 2 : 0,
-	// A worker is a whole Chromium doing 600k-iteration PBKDF2, and they all share
+	// A worker is a whole Chromium doing Argon2id with 48 MiB, and they all share
 	// one single-process Vite dev server that compiles routes on demand; starving
 	// it surfaces as a route that never renders, not as a failed assertion.
 	// Deliberately a constant, not os.cpus(): the knee sits well below the core

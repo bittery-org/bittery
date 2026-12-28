@@ -1,13 +1,17 @@
 //! An extra entrance to the running Desktop Server. Nothing here outlives run_in_desktop:
 //! dropping the futures drops every socket, even a half-open handshake or a Sync stream.
 use super::AppState;
-use crate::{create_app, data_folder::https::Identity, domains::door, EdgeHttpConfig};
+use crate::{
+    create_app,
+    data_folder::https::{Certificate, Identity},
+    domains::door,
+    EdgeHttpConfig,
+};
 use axum::{extract::ConnectInfo, Router};
 use futures_util::{stream::FuturesUnordered, FutureExt, StreamExt};
 use hyper::{server::conn::http1, service::service_fn};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use std::{net::SocketAddr, sync::Arc, time::Duration};
-use time::OffsetDateTime;
 use tokio::{
     net::TcpListener,
     sync::{mpsc, oneshot},
@@ -154,7 +158,7 @@ async fn permitted(allowed: &Allowed, peer: SocketAddr) -> bool {
 struct Entrance {
     socket: TcpListener,
     allowed: Allowed,
-    identity: Identity,
+    certificate: Certificate,
     app: Router,
 }
 
@@ -197,20 +201,18 @@ impl Entrance {
             Self {
                 socket,
                 allowed,
-                identity,
+                certificate: Certificate::new(identity)?,
                 app: create_app(state, edge),
             },
         ))
     }
 
-    async fn run(self) {
+    async fn run(mut self) {
         let Ok(local) = self.socket.local_addr() else {
             return;
         };
         let mut connections = FuturesUnordered::new();
         let mut check = interval(Duration::from_secs(1));
-        let mut renew = OffsetDateTime::now_utc();
-        let mut tls = None;
         loop {
             tokio::select! {
                 biased;
@@ -223,13 +225,7 @@ impl Entrance {
                         continue;
                     };
                     if !permitted(&self.allowed, peer).await { continue; }
-                    let now = OffsetDateTime::now_utc();
-                    if now >= renew || tls.is_none() {
-                        let Ok(issued) = self.identity.issue(now) else { return };
-                        tls = Some(issued);
-                        renew = now + time::Duration::days(180);
-                    }
-                    let tls = tls.clone().expect("certificate issued above");
+                    let tls = self.certificate.current();
                     let app = self.app.clone();
                     let allowed = self.allowed.clone();
                     connections.push(async move {

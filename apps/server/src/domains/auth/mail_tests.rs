@@ -170,7 +170,7 @@ async fn post(
     };
     headers.insert(ACCEPT_LANGUAGE, HeaderValue::from_static(language));
     let answer = app
-        .api_json(
+        .api_json_proved(
             Method::POST,
             &format!("/api/v1/{path}"),
             Some(body),
@@ -227,7 +227,7 @@ async fn every_mail_goes_out_after_the_answer() {
         let body = json!({
             "newEmail": "new@example.com", "code": change_code, "srpSalt": "aa",
             "srpVerifier": "bb", "encryptedPrivateKey": "private", "encryptedVaultKeys": [],
-            "kdfParams": { "schemaVersion": 1, "algorithm": "pbkdf2-sha256", "iterations": 600000 }
+            "kdfParams": crate::test_support::current_kdf_params()
         });
         let changed = post(&app, Some("alice"), "users/me/email-changes", body, "en").await;
         assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
@@ -264,6 +264,39 @@ async fn every_mail_goes_out_after_the_answer() {
                 Some(code) => assert!(mail.contains(code.as_str()), "{mail}"),
                 None => assert!(!mail.contains("new@example.com"), "{mail}"),
             }
+        }
+    })
+    .await;
+}
+
+/// Whoever changed the credentials may not be the person, so the person hears of it.
+#[tokio::test]
+async fn new_credentials_are_announced_in_the_language_of_the_person() {
+    let mut server = MailServer::start(&[], 0).await;
+    server.open();
+    let settings = sends_through(&server.port, &[PLAIN]);
+    with_api_test_app_state("mail_new_credentials", settings, |app| async move {
+        seed(&app.pool).await;
+        let credentials = json!({
+            "srpSalt": "aa", "srpVerifier": "bb", "encryptedPrivateKey": "private",
+            "encryptedVaultKeys": [], "kdfParams": crate::test_support::current_kdf_params()
+        });
+        let mut secret_key = credentials.clone();
+        secret_key["secretKeyHint"] = json!("A3-ABCDEF");
+        let recovery_key = json!({ "encryptedMasterKey": "sealed", "recoveryKeyHint": "R1-ABCDEF", "recoveryKeyProof": "ab".repeat(32) });
+        for (method, path, body, language, subject) in [
+            (Method::POST, "password-changes", &credentials, "en", "master password of your Bittery account"),
+            (Method::POST, "secret-key-rotations", &secret_key, "de", "einen neuen Secret Key"),
+            (Method::PUT, "recovery-key", &recovery_key, "en", "a new Recovery Key"),
+        ] {
+            let mut headers = authenticated_json_headers(&app.issue_session("alice").await.token);
+            headers.insert(ACCEPT_LANGUAGE, HeaderValue::from_static(language));
+            let path = format!("/api/v1/users/me/{path}");
+            let changed = app.api_json_proved(method, &path, Some(body.clone()), headers).await;
+            assert_eq!(changed.status, StatusCode::OK, "{path}: {}", changed.body);
+            let mail = server.next().await;
+            assert_eq!(field(&mail, "To:"), "alice@example.com");
+            assert!(field(&mail, "Subject:").contains(subject), "{mail}");
         }
     })
     .await;

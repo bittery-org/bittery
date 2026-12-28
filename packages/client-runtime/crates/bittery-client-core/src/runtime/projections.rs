@@ -369,10 +369,7 @@ pub(super) fn vaults_that_are_here(shown: &ShownItems, state: &AccountState) -> 
     if vaults.list.iter().all(|vault| is_here(&vault)) {
         return Arc::clone(vaults);
     }
-    Arc::new(ShownVaults {
-        list: vaults.list.iter().filter(is_here).cloned().collect(),
-        next_color: vaults.next_color,
-    })
+    Arc::new(vaults.only(|vault| is_here(&vault)))
 }
 
 pub(super) fn writable_vaults(open: &[VaultsOf]) -> Vec<WritableVaultProjection> {
@@ -464,6 +461,9 @@ pub(super) fn shown_operation(operation: &OperationRecord) -> crate::OperationPr
 /// The Vaults of an Account, in the order a host can rely on. Their names were never ciphertext.
 pub(super) fn visible_vaults(state: &AccountState) -> Vec<VaultProjection> {
     let vaults = state.vaults.values().chain(state.new_vaults.values());
+    let asks_about_key = |vault: &AuthorityVaultRecord| {
+        !state.is_key_confirmed(vault) && !state.awaits_new_key(vault)
+    };
     vaults
         .map(|vault| VaultProjection {
             is_waiting: !state.vaults.contains_key(&vault.id),
@@ -478,27 +478,28 @@ pub(super) fn visible_vaults(state: &AccountState) -> Vec<VaultProjection> {
             icon: vault.icon.clone(),
             image_url: vault.image_url.clone(),
             key_rotation_due: vault.key_rotation_due,
-            unconfirmed_key_id: (!state.is_key_confirmed(vault)).then(|| vault.key_id()),
-            unconfirmed_key_reason: (!state.is_key_confirmed(vault)).then(|| {
-                if vault.has_a_foreign_key(&state.user_id) {
+            unconfirmed_key_id: asks_about_key(vault).then(|| vault.as_offered().key_id()),
+            unconfirmed_key_reason: asks_about_key(vault).then(|| {
+                if vault.as_offered().has_a_foreign_key(&state.user_id) {
                     UnconfirmedKeyReason::NotMadeByYou
                 } else {
                     UnconfirmedKeyReason::Replaced
                 }
             }),
             role: shown_role(&vault.role),
-            members: members(vault, &state.user_id),
+            members: members(vault, state),
         })
         .collect()
 }
 
-fn members(vault: &AuthorityVaultRecord, user_id: &str) -> Vec<VaultMemberProjection> {
+fn members(vault: &AuthorityVaultRecord, state: &AccountState) -> Vec<VaultMemberProjection> {
     let member = |member: &VaultMember| VaultMemberProjection {
         user_id: member.user_id.clone(),
         name: member.name.clone(),
         email: member.email.clone(),
         role: shown_role(&member.role),
-        is_you: member.user_id == user_id,
+        is_you: member.user_id == state.user_id,
+        is_unconfirmed: !state.is_member_confirmed(&vault.id, &member.user_id),
     };
     vault.members.iter().map(member).collect()
 }

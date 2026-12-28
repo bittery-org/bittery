@@ -77,20 +77,10 @@ export const listenServerLink = (listener: () => void) =>
 export const copyToClipboard = (args: CopyToClipboardArgs) =>
 	invoke<void>("copy_to_clipboard", { ...args });
 
-/**
- * Asks where the file goes. `false` means that the person changed their mind. What Bittery has not made
- * itself gets the mark of a download.
- */
-export async function saveFile(
-	file: Blob,
-	name: string,
-	{ isOwn }: { isOwn: boolean },
-): Promise<boolean> {
+/** Asks where the file goes. `false` means that the person changed their mind. */
+export async function saveFile(file: Blob, name: string): Promise<boolean> {
 	return invoke<boolean>("save_file", await file.arrayBuffer(), {
-		headers: {
-			"file-name": encodeURIComponent(name),
-			...(isOwn && { "is-own": "true" }),
-		},
+		headers: { "file-name": encodeURIComponent(name) },
 	});
 }
 

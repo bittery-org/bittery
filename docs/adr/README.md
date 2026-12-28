@@ -23,6 +23,8 @@ details, see the [client runtime](../../packages/client-runtime/CONTEXT.md) and
 ## Keys and sharing
 
 - [0001 · One Rust implementation of account and vault cryptography](0001-single-rust-crypto-core-for-every-platform.md)
+- [0021 · Argon2id and a sign-in for one server](0021-argon2id-and-a-sign-in-for-one-server.md)
+- [0022 · Attachments are sealed in pieces](0022-attachments-are-sealed-in-pieces.md)
 - [0003 · Store digests of bearer tokens and verification codes](0003-secret-tokens-are-stored-only-as-digests.md)
 - [0017 · Trust the first public key for a recipient on each device](0017-the-server-is-trusted-for-the-keys-of-other-people.md)
 - [0019 · Wrap vault keys for recipients with X-Wing and HPKE](0019-vault-keys-for-people-use-x25519-and-ml-kem.md)

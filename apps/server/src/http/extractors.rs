@@ -118,7 +118,7 @@ where
 }
 
 /// Of a Vault or a Team. The clients say so before they send one, see `packages/app/src/vaults/picture.ts`.
-const PICTURE_LIMIT_BYTES: usize = 2 * 1024 * 1024;
+pub(super) const PICTURE_LIMIT_BYTES: usize = 2 * 1024 * 1024;
 
 /// A picture as the raw request body. Its bytes decide the type, not the `Content-Type` header.
 #[derive(Debug)]

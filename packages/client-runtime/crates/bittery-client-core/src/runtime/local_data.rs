@@ -162,8 +162,10 @@ impl Runtime {
                     )
                     .await?;
                 kept.push(account.clone());
+            } else {
+                // Nobody knows any more how this one signs in. Listed all the same, no start would work.
+                self.forget_incarnation(&account.account_id, active).await;
             }
-            // Nobody knows any more how the others sign in. Listed all the same, no start would work.
         }
         let mut finished = catalog.with_accounts(kept)?;
         finished.local_data_reset_pending = false;

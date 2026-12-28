@@ -2,6 +2,7 @@
 //!
 //! Only a person does that, with a request that names everybody and every Vault. The Server says who is
 //! in the Team and which Vaults wait for whom, and nothing here acts on that by itself (ADR 0017).
+use super::changes::AccountScope;
 use super::foreground_server::ForegroundServerFlow;
 use super::team_admin::require_identifier;
 use super::*;
@@ -84,6 +85,17 @@ impl Runtime {
             }
         }
         flow.refresh_authority().await;
+        // After the refresh, because one that began before them would take them for somebody who has left.
+        let given = results.iter().filter(|it| it.refused.is_none());
+        let scope = AccountScope::from(&*flow.expected);
+        let confirmed = self.change_account(&scope, |state| {
+            for pair in given.clone() {
+                state.confirm_members(&pair.vault_id, [pair.user_id.clone()]);
+            }
+            Ok(())
+        });
+        // They have the Vault either way. Without this the person is asked about them once more.
+        let _ = confirmed.await;
         Ok(RuntimeResponse::AccessGiven { results })
     }
 }

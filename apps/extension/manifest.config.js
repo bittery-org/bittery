@@ -84,7 +84,8 @@ export default defineManifest({
 		{
 			resources: ["list.html", "assets/*"],
 			matches: ["<all_urls>"],
-			// So that no website can look whether Bittery is there. Chrome 127 does not do it yet.
+			// So that no website finds Bittery by asking for these files. Chrome 127 does not do it yet. A website can
+			// still notice it by what it does in the page, such as taking part in passkeys.
 			use_dynamic_url: true,
 		},
 	],

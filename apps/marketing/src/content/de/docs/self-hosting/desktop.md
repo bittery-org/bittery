@@ -42,4 +42,21 @@ Ein Gerät, auf dem deine Tresore schon liegen, kannst du weiter entsperren. Bit
 
 Unter **Einstellungen → Geräte** siehst du, wo dein Konto angemeldet ist. Melde dort ein verlorenes Gerät ab. Solange es offline ist, behält es seine Kopie. Schaltest du den Netzwerkzugriff aus, enden alle privaten Verbindungen sofort. Lokale Änderungen bleiben erhalten. Sperrst du die Tresore auf dem Laptop, bleibt der Zugriff aktiv. Um den Zugriff bei gesperrten Tresoren zu beenden, wähle im Menü des Bittery-Symbols **Zugriff in allen Netzwerken beenden** oder beende die Desktop-App. Beim Beenden stoppt der Server.
 
+## Selbst nach neuen Versionen schauen
+
+Die Desktop-App aktualisiert sich nicht selbst und fragt nie im Internet nach einer neueren Version. Verbundene Geräte vergleichen sich nur mit deinem Server. Auf dem Laptop haben App und Server immer dieselbe Version. **Dort bekommst du keinen Hinweis, auch wenn eine neue Version eine Sicherheitslücke schließt.**
+
+1. Schau regelmäßig bei den [Versionen auf GitHub](https://github.com/bittery-org/bittery/releases) nach. Mit einem GitHub-Konto kannst du dort **Watch → Custom → Releases** wählen und bekommst zu jeder eine Nachricht.
+2. Lade das Installationsprogramm für dein System herunter: `Bittery.dmg`, `Bittery-setup.exe`, `Bittery.AppImage` oder `Bittery.deb`.
+3. Prüfe vor dem Öffnen, woher es kommt. Installiere die [GitHub CLI](https://cli.github.com) und führe im Download-Ordner diesen Befehl mit dem Namen deiner Datei aus:
+
+   ```bash
+   gh attestation verify Bittery.dmg --repo bittery-org/bittery
+   ```
+
+   Schlägt die Prüfung fehl, lösche die Datei und installiere sie nicht.
+4. Beende Bittery und installiere die neue Version. Dein Server und deine Tresore bleiben erhalten.
+
+## Rund um die Uhr
+
 Soll dein Server rund um die Uhr erreichbar sein, plane einen Umzug in [einen Container](/de/docs/self-hosting/one-container) auf einem Rechner, der immer läuft. Übertrage die geprüfte Identität mit [Server umziehen](/de/docs/self-hosting/one-container#mit-einem-vertrauenswuerdigen-server-umziehen). Öffne auf jedem gekoppelten Gerät **Einstellungen → Serveradressen** und prüfe den Link vom neuen Server. Ein leerer Container startet einen eigenen Server.

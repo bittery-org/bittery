@@ -5,7 +5,8 @@
 //! transaction that starts to use it, so a failure at any point leaves no file behind. Only the
 //! scheduled job deletes, and nobody holds a connection or a lock while the storage service works.
 use crate::{
-    error::AppError, integrations::storage::ObjectStorage, shared::transaction::database_error,
+    db::events::begin_sync_event_transaction, error::AppError,
+    integrations::storage::ObjectStorage, shared::transaction::database_error,
 };
 use axum::body::Bytes;
 use sqlx::{query, query_scalar, PgPool, Postgres, Transaction};
@@ -60,15 +61,28 @@ fn is_avif(file: &[u8]) -> bool {
 pub(crate) async fn upload(
     pool: &PgPool,
     storage: &dyn ObjectStorage,
+    room: Room<'_>,
     folder: &str,
     picture: Picture,
 ) -> Result<String, AppError> {
     let key = format!("{folder}/{:032x}", rand::random::<u128>());
+    let failed = |error| database_error(error, "Failed to announce a picture upload");
+    let mut transaction = begin_sync_event_transaction(pool).await.map_err(failed)?;
+    let size = i32::try_from(picture.bytes.len()).unwrap_or(i32::MAX);
+    room.assert_fits(&mut transaction, size).await?;
+    query("INSERT INTO stored_picture (object_key, uploaded_by, file_size) VALUES ($1, $2, $3)")
+        .bind(&key)
+        .bind(room.user_id)
+        .bind(size)
+        .execute(&mut *transaction)
+        .await
+        .map_err(failed)?;
     query("INSERT INTO stored_object_cleanup (object_key, due_at) VALUES ($1, now() + INTERVAL '1 hour')")
         .bind(&key)
-        .execute(pool)
+        .execute(&mut *transaction)
         .await
-        .map_err(|error| database_error(error, "Failed to announce a picture upload"))?;
+        .map_err(failed)?;
+    transaction.commit().await.map_err(failed)?;
     storage
         .put(&key, picture.content_type, picture.bytes)
         .await
@@ -77,6 +91,47 @@ pub(crate) async fn upload(
             AppError::internal("The picture could not be stored")
         })?;
     Ok(key)
+}
+
+/// What one person may have stored on this Server.
+#[derive(Clone, Copy)]
+pub(crate) struct Room<'a> {
+    pub(crate) user_id: &'a str,
+    pub(crate) megabytes: u32,
+}
+
+impl Room<'_> {
+    /// A file takes the room of whoever uploaded it, wherever its Item is by now, and so does a picture. It
+    /// counts from the grant until the storage service has deleted it. The size of a file is the one that
+    /// people see, before the encryption.
+    ///
+    /// The caller holds the Sync order, so two files never count at the same time.
+    pub(crate) async fn assert_fits(
+        self,
+        transaction: &mut Transaction<'_, Postgres>,
+        file_size: i32,
+    ) -> Result<(), AppError> {
+        // One statement, because a file goes from one of these to the next.
+        let used: i64 = query_scalar(
+            "SELECT COALESCE(SUM(file_size), 0) FROM (
+                 SELECT file_size FROM item_attachment WHERE uploaded_by = $1
+                 UNION ALL
+                 SELECT file_size FROM pending_attachment_upload WHERE created_by = $1 AND consumed_at IS NULL
+                 UNION ALL
+                 SELECT file_size FROM stored_object_cleanup WHERE uploaded_by = $1
+                 UNION ALL
+                 SELECT file_size FROM stored_picture WHERE uploaded_by = $1
+             ) AS own",
+        )
+        .bind(self.user_id)
+        .fetch_one(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to add up the files of a person"))?;
+        if used + i64::from(file_size) > i64::from(self.megabytes) * 1024 * 1024 {
+            return Err(AppError::file_limit_reached(self.megabytes));
+        }
+        Ok(())
+    }
 }
 
 /// Takes an uploaded picture off the list, in the transaction that starts to use it.
@@ -121,7 +176,7 @@ pub(crate) async fn delete_unused(
             tracing::warn!(%error, "An unused file could not be deleted yet");
             AppError::internal("Stored file deletion failed and will be repeated")
         })?;
-        query("DELETE FROM stored_object_cleanup WHERE object_key = $1")
+        query("WITH picture AS (DELETE FROM stored_picture WHERE object_key = $1) DELETE FROM stored_object_cleanup WHERE object_key = $1")
             .bind(&key)
             .execute(pool)
             .await
