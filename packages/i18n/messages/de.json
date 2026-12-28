@@ -3,7 +3,7 @@
 	"backup_title": "Sicherungen des Servers",
 	"backup_write_key": "Schreibe diesen Sicherungsschlüssel jetzt ab. Bewahre ihn offline und getrennt von den Dateien und deinem Notfall-Kit auf. Du brauchst ihn zum Wiederherstellen. Er wird nur einmal angezeigt.",
 	"backup_move_confirm": "Synchronisiere zuerst alle Geräte und sichere die Daten auf einem zweiten Laufwerk. Der Umzug legt diesen Server dauerhaft still und beendet Bittery. Verwende die Umzugsdatei nur einmal und behalte ihren ursprünglichen Namen.",
-	"backup_moved": "Dieser Server ist dauerhaft stillgelegt. Stelle die Umzugsdatei einmal auf dem neuen Computer wieder her. Öffne auf jedem gekoppelten Gerät in den Einstellungen „Serveradressen“ und prüfe den Link vom neuen Server. Bewahre deinen Sicherungsschlüssel getrennt auf.",
+	"backup_moved": "Dieser Server ist dauerhaft stillgelegt. Stelle die Umzugsdatei einmal auf dem neuen Computer wieder her. Prüfe die Synchronisierung auf jedem gekoppelten Gerät. Prüfe einen neuen Link in den Einstellungen unter „Serveradressen“. Geräte ohne diese Option brauchen die bisherige Adresse. Bewahre deinen Sicherungsschlüssel getrennt auf.",
 	"backup_move_claimed": "Dieser Server ist dauerhaft stillgelegt. Der neue Computer hat die Umzugsdatei bereits übernommen. Schließe den Umzug dort ab und prüfe die neue Adresse auf jedem Gerät.",
 	"backup_recheck": "Die Abschrift stimmt nicht überein. Denselben Schlüssel noch einmal anzeigen und erneut versuchen?",
 	"backup_replace_drive": "Bewahre die Originaldatei auf. Ist sie vollständig, verwende sie für den Umzug. Wähle nur dann einen Ersatzordner, wenn kein anderer Server die Datei erhalten hat. Fortfahren?",

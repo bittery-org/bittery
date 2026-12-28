@@ -3,7 +3,7 @@
 	"backup_title": "Server backups",
 	"backup_write_key": "Write down this backup key now. Keep it offline, apart from the files and your Emergency Kit. You will need it to restore. You cannot see it again.",
 	"backup_move_confirm": "Sync all devices and save a fresh ordinary backup on a separate drive first. Moving permanently stops this Server and quits Bittery. Use the move file once and keep its original name.",
-	"backup_moved": "This Server has stopped permanently. Restore the move file once on the new computer. On each paired device, open Server addresses in Settings and verify the link from the new Server. Keep your backup key separate.",
+	"backup_moved": "This Server has stopped permanently. Restore the move file once on the new computer. Check Sync on each paired device. Verify a changed link in Settings under Server addresses. Devices without this option need the original address. Keep your backup key separate.",
 	"backup_move_claimed": "This Server has stopped permanently. The new computer already claimed the move file. Finish the move there and verify the new address on each device.",
 	"backup_recheck": "The copy did not match. Show the same key and try again?",
 	"backup_replace_drive": "Keep the original file. If it is complete, use it for the move. Choose a replacement folder only if no other Server received the file. Continue?",
