@@ -55,7 +55,7 @@ These protections assume an authentic, uncompromised client. They do not protect
 
 The address of a server has a secret part behind the `#`, made at the installation, with about 99 bits. Without it the server answers only its health check, a short description of itself, and the four requests of a share link, and administrators can close those as well. So strangers see the version, the limits of the API, and whether the server sends email or allows plain HTTP. They do not see whether anybody has signed up. The server decides on the route that it matched, before it reads a body, and it refuses everything that it does not name. It asks the database only for a share link: whether those are open. See [ADR 0018](docs/adr/0018-the-address-opens-the-server.md).
 
-- **Files with a signed address** are the one addition on a server that keeps them in its own folder, as the image for one container does. The server signs for exactly one file, method and end, and for an upload also its type and size, with a key made from `JWT_SECRET` (HMAC-SHA256). The door opens only for such a request. What comes back is encrypted, and a browser never shows it as a page.
+- **Files with a signed address** are the one addition on a server that keeps them in its own folder, as the image for one container does. The server signs for exactly one file, method and end, and for an upload also its type and size, with a key made from `JWT_SECRET` (HMAC-SHA256). An address for an upload takes one file, once: whatever is stored under it is never replaced. An address for a download lives for five minutes, also if the person loses access in that time. Both hold for S3 storage as well. The door opens only for such a request. What comes back is encrypted, and a browser never shows it as a page.
 - **It is a first door.** It replaces neither the sign-in nor any key. Whoever knows it can reach the sign-in.
 - **Browsers** exchange it once for a cookie (`__Host-`, `HttpOnly`, `Secure`, `SameSite=Lax`). No script can read the cookie itself, but the page of Bittery can ask the server for the secret, because it shows the address on the Emergency Kit and in the settings. Apps keep it beside the address of the account and send it as the header `Bittery-Door`, to that server only and after no redirect.
 - **Pictures** in an app cannot send a header, so their address has a key derived from the secret (HMAC-SHA256). It opens pictures and nothing else.
@@ -74,6 +74,8 @@ The address of a server has a secret part behind the `#`, made at the installati
 ### Website Icons
 
 Web and Desktop can show the icon of a website beside a login. They ask your server for it with the name of the website, such as `example.com`, and never with the rest of the address, your user name or who you are. The server fetches the icon from the website, keeps it for everybody and renews it after 30 days. So the server knows which websites its users have logins for. The list does not say whose they are, but whoever runs the server can see in its requests which address asked. The websites themselves only hear from the server.
+
+Icons, and the pictures of vaults and teams, stay in the memory of the app and go with the next lock. The server tells browsers not to store them, because their addresses would name the websites on the disk.
 
 Whoever does not want that turns off "Load icons of websites" in the settings. It counts for one account on one device. The app then asks for no icon on any page and shows a letter instead.
 
@@ -383,6 +385,13 @@ Without a key of its own in a shared vault (see [above](#which-vault-key-an-app-
 - **Exchange the names of two vaults.** The name, the icon and the color of a vault are not encrypted. Look at what is in a vault before you put something into it that others must not see.
 - **Refuse, delay or delete.** Keep a backup if the server is yours, and export your vaults from time to time if it is not.
 
+### What Administrators Can See and Do
+
+Two kinds of administrators can do more than you may expect:
+
+- **The owner and the admins of a team** see for every member which vaults of the team they are in, also those that the administrator is not in: the name, the role and the number of items. They see the member's devices, and the share links the member made to items of the team, with the email address that a link is for. They cannot read an item of a vault they are not in, and do not see personal vaults.
+- **An admin of a vault** can replace its key, and the server cannot check what is in the wrapped copies for the others. So an admin who means harm, or an app that somebody has changed, can make the vault unreadable for everybody else, including its owner. Only a backup of the server from before brings it back. Make somebody an admin of a vault only if you would trust them with its content.
+
 ## Secure Sharing (Share Links)
 
 Items can be shared via encrypted links:
@@ -451,7 +460,11 @@ at first setup, the operating system decides which issuers to trust. Only a plan
 
 ## Server backups and recovery
 
-Desktop and the single container write the same encrypted file. See the [backup and move guide](apps/marketing/src/content/en/docs/self-hosting/one-container.md#backups). The Server saves what reached it. Devices can still have pending work. External databases, S3 files, proxy credentials and settings supplied through the environment need their own backups. Never give a synced folder the Server data directory, private update folders or restore staging area. They contain plaintext metadata and Server secrets.
+Desktop and the single container write the same encrypted file. See the [backup and move guide](apps/marketing/src/content/en/docs/self-hosting/one-container.md#backups). The Server saves what reached it. Devices can still have pending work. External databases, S3 files, proxy credentials and settings supplied through the environment need their own backups.
+
+**Docker Compose is different: its backups are not encrypted.** `./bittery backup` and `./bittery update` write a plain archive into `backups` with the database, the stored files and `.env`. Vaults in it stay encrypted, but it has everything that the server can read and every secret of the server. Keep these files as safe as the server itself, and encrypt them before you copy them elsewhere.
+
+Never give a synced folder the Server data directory, private update folders or restore staging area. They contain plaintext metadata and Server secrets.
 
 **File alone.** The filename, size, timing and the presence of backups are visible. A copy alone gives no way to read a Vault, sign in, open the door or impersonate the Server. A storage provider can still delete, replace or withhold files, including by replaying an older valid file. Keep an independent copy of ordinary backups. Never duplicate a move file. Check the date and source before restoring.
 
@@ -576,11 +589,13 @@ A deleted item stays in the trash, encrypted as before, and can be restored. The
 
 ### Audit Logging
 
-The owner and the administrators of a team can read what its members did since they joined:
+The owner and the administrators of a team can read what happened in it:
 
-- **Every entry** has the person, the time, what was done, and the ID of the vault, item, link or person it was done to
-- **Vaults, items and links** are only in it if the vault belongs to the team. What happens in a personal vault is not written down
-- **Sign-ins, recoveries**, new credentials, signed out devices and changes of the membership are in it for every member. Only sign-ins and recoveries, also failed ones, have an IP address and a browser
+- **Every entry** belongs to the team in which it happened. It has the person with their name at that time, the time, what was done, and the ID of the vault, item, link or person it was done to
+- **It stays when somebody leaves**, is removed or deletes their account, with their name and without their email address. What a person did before they joined, or does after they have left, is not in it
+- **Vaults, items, files and links** are only in it if the vault belongs to the team. What happens in a personal vault is not written down. The edits of one item by one person are one entry for an hour. Who opened a link is there as long as its item is
+- **The team itself**: its name and picture, who joined or left, roles, invitations with the email address they went to, and whether share links are open
+- **Sign-ins, recoveries**, new credentials and signed out devices are in it for every member. Only sign-ins and recoveries, also failed ones, have an IP address and a browser
 
 An entry is deleted after one year. That an account was deleted stays, with its ID and without a name or an email address.
 
