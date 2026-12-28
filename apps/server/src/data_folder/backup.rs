@@ -465,6 +465,10 @@ fn stage(
         if purpose == Purpose::Move {
             let from = backup.canonicalize()?;
             let expected = received.ok_or("Missing authenticated move file.")?;
+            let name = schedule::handoff_name(&expected);
+            if backup.file_name() != name.file_name() || from.file_name() != name.file_name() {
+                return Err(format!("Keep the original move filename: {}", name.display()).into());
+            }
             if !fs::symlink_metadata(backup)?.is_file() || schedule::checksum(&from)? != expected {
                 return Err("The move file changed during the transfer.".into());
             }

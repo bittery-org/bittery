@@ -7,6 +7,7 @@ Build the optional native test binary with cargo test --no-run --lib -p bittery-
 in packages/client-runtime. The test name is restored_server_with_native_pinning.
 """
 import errno
+import fcntl
 import hashlib
 import json
 import os
@@ -32,6 +33,8 @@ def command(*args, key=None, refused=False):
         assert key.strip() not in live.stdout + live.stderr
     if (live.returncode != 0) != refused:
         raise AssertionError(f"Unexpected result from {args[:1]}: {live.returncode}")
+    if args == ("address",) and refused:
+        assert not live.stdout and b"/open#" not in live.stderr
     return live.stdout.decode().strip()
 
 
@@ -158,6 +161,7 @@ def safety_checks(source, key, backup):
         env["BITTERY_DATA_DIR"] = str(case)
         previous = None if fresh else (case / "secrets.env").read_bytes()
         command("restore", backup, "--yes", "--key-stdin", key=key)
+        command("address", refused=True)
         # A real transaction error after the SQL in a valid authenticated backup.
         wrapper = root / "psql"
         wrapper.write_text(f'#!/bin/sh\nexec {shlex.quote(str(pg / "psql"))} "$@" --command "SELECT 1 / 0"\n')
@@ -278,6 +282,17 @@ def exercise():
     start(source)
     address = command("address")
     assert "?pin=" in address
+    # A restore owns this lock while replacing both the door and the direct HTTPS key.
+    with (source / "work.lock").open() as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with sp.Popen([binary, "address"], env=env, cwd=root,
+                      stdout=sp.PIPE, stderr=sp.PIPE) as reader:
+            try:
+                reader.communicate(timeout=.5)
+                raise AssertionError("Pairing address read during restore")
+            except sp.TimeoutExpired:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+            assert reader.communicate(timeout=10)[0].decode().strip() == address
     native_pin(address, True)
     tls = (source / "tls-key.der").read_bytes()
     secrets = (source / "secrets.env").read_bytes()
@@ -348,10 +363,16 @@ def exercise():
     command("move", "--yes", "--key-stdin", key=key)
     move = next(drive.glob("*-move-*.bittery"))
     command(refused=True)
+    command("address", refused=True)
+    # Losing a successfully exported file cannot enable a second export.
+    saved_move = move.rename(root / move.name)
+    command("move", "--to", drive, "--yes", "--key-stdin", key=key, refused=True)
+    assert not move.exists() and not (source / "move.ready").exists()
     # Interrupt the handoff after the source retired but before the drive received the copy.
-    move.rename(source / "move.ready")
+    saved_move.rename(source / "move.ready")
     (source / "moved").unlink()
     command(refused=True)
+    command("address", refused=True)
     pending = source / "move.ready"
     original = pending.read_bytes()
     pending.write_bytes(original[:-65])
@@ -360,6 +381,14 @@ def exercise():
     assert not list(drive.glob("bittery-move-*.bittery"))
     command(refused=True)
     pending.write_bytes(original)
+    # A visible retirement rename may still need a directory sync. Allow
+    # file reads but deny opening the directory itself for that sync.
+    source.chmod(0o300)
+    try:
+        command("move", "--yes", "--key-stdin", key=key, refused=True)
+        assert pending.exists() and not move.exists() and not (source / "moved").exists()
+    finally:
+        source.chmod(0o700)
     # The first drive was permanently lost after retirement. The final dump is
     # already fixed. It must remain recoverable without starting the source.
     drive.rename(root / "old-drive")
@@ -403,6 +432,11 @@ def exercise():
     env["BITTERY_DATA_DIR"] = str(root / "new")
     command("restore", backup, "--yes", "--move", "--key-stdin", key=key, refused=True)
     command("restore", move, "--yes", "--key-stdin", key=key, refused=True)
+    renamed = move.with_name("bittery-move-" + "0" * 64 + ".bittery")
+    move.rename(renamed)
+    command("restore", renamed, "--move", "--yes", "--key-stdin", key=key, refused=True)
+    assert renamed.read_bytes() == original and not (root / "new" / "restore").exists()
+    renamed.rename(move)
     command("restore", move, "--move", "--yes", "--key-stdin", key=key)
     assert not move.exists()
     command("restore", backup, "--yes", "--key-stdin", key=key, refused=True)
@@ -427,7 +461,10 @@ def exercise():
     command("restore", move, "--move", "--yes", "--key-stdin", key=key, refused=True)
     assert not (another / "restore").exists()
     assert receipt.read_bytes() == move.read_bytes() == original
-    move.unlink()
+    move.rename(renamed)
+    command("restore", renamed, "--move", "--yes", "--key-stdin", key=key, refused=True)
+    assert not (another / "restore").exists() and renamed.read_bytes() == original
+    renamed.unlink()
     stop()
     # A source interrupted between completing its copy and writing the retirement
     # marker must see the destination's receipt, never issue a second live move.

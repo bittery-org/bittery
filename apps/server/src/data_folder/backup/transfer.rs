@@ -77,7 +77,7 @@ pub(in crate::data_folder) async fn move_stopped(
     let _taken = folder.take()?;
     let alone = folder.work_alone_async().await?;
     if folder.path().join("moved").try_exists()? {
-        return Err("This Server has already moved.".into());
+        return Err("Export already succeeded. The move file cannot be reissued. If lost before import, keep this Server off and restore an ordinary backup without --move.".into());
     }
     if schedule::external_secrets(folder)
         || !super::has_files(folder)
@@ -94,7 +94,15 @@ pub(in crate::data_folder) async fn move_stopped(
     folder.make_ready()?;
     let pending = folder.path().join("move.ready");
     if let Some(directory) = replacement {
-        schedule::redirect(folder, directory, key)?;
+        if !pending.try_exists()? {
+            return Err("Only an unfinished export can be redirected.".into());
+        }
+        let (folder, directory) = (folder.clone(), directory.to_owned());
+        let key = zeroize::Zeroizing::new(key.to_owned());
+        schedule::on_drive(&alone, move || {
+            schedule::redirect(&folder, &directory, &key)
+        })
+        .await?;
     }
     let postgres = if pending.try_exists()? {
         None

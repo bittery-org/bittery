@@ -247,7 +247,7 @@ Bittery ersetzt den direkten HTTPS-Schlüssel und die Servergeheimnisse, meldet 
 
 ### Mit einem vertrauenswürdigen Server umziehen
 
-1. Synchronisiere alle Geräte. Kläre ausstehende und ungespeicherte Änderungen. Schalte den Reisemodus vor dem Umzug für jedes lokale Konto aus. Halte den Sicherungsschlüssel bereit. Wähle in der Desktop-App **Server umziehen** und gib den Schlüssel im Systemdialog ein. Bei einem Container mit eigener Datenbank, eigenen Dateien und eigenen Geheimnissen stoppst du das Original und startest dasselbe Image mit den beiden Volumes.
+1. Synchronisiere alle Geräte. Kläre ausstehende und ungespeicherte Änderungen. Schalte den Reisemodus vor dem Umzug für jedes lokale Konto aus. Erstelle vor der Stilllegung eine aktuelle gewöhnliche Sicherung und bewahre sie auf einem anderen Laufwerk als die Umzugsdatei auf. Halte den Sicherungsschlüssel bereit. Wähle in der Desktop-App **Server umziehen** und gib den Schlüssel im Systemdialog ein. Bei einem Container mit eigener Datenbank, eigenen Dateien und eigenen Geheimnissen stoppst du das Original und startest dasselbe Image mit den beiden Volumes.
 
    ```bash
    docker stop bittery
@@ -255,7 +255,7 @@ Bittery ersetzt den direkten HTTPS-Schlüssel und die Servergeheimnisse, meldet 
      ghcr.io/bittery-org/bittery:latest move
    ```
 
-2. Lass den alten Server ausgeschaltet. Bei einer Unterbrechung verbindest du das Laufwerk wieder und wiederholst den Umzugsbefehl oder öffnest die Desktop-App erneut. Ist das Laufwerk nach der Stilllegung verloren oder voll, wähle in der Desktop-App einen Ersatzordner oder binde einen anderen Ordner als `/backup` ein und verwende `move --to /backup`. Tue das nur, wenn der Umzug noch keinen neuen Server erreicht hat. Vernichte frühere Kopien. Übertrage die letzte Datei `bittery-move-….bittery` einmal. Wähle auf dem neuen Computer **Geplanter Umzug** oder verwende ein leeres Datenvolume und eine beschreibbare Sicherungsablage.
+2. Lass den alten Server ausgeschaltet. Übertrage die fertige Datei `bittery-move-….bittery` genau einmal. **Behalte den ursprünglichen Dateinamen bei.** Die Prüfsumme im Namen muss zum Dateiinhalt passen. An ihr erkennt Bittery die zugehörige `.used`-Datei. Wähle auf dem neuen Computer **Geplanter Umzug** oder verwende ein leeres Datenvolume und eine beschreibbare Sicherungsablage. Ersetze `FILE.bittery` unten durch den vollständigen ursprünglichen Dateinamen.
 
    ```bash
    docker run --rm -it -v new-server:/data -v /mnt/usb/bittery:/backup \
@@ -264,6 +264,10 @@ Bittery ersetzt den direkten HTTPS-Schlüssel und die Servergeheimnisse, meldet 
 
 3. Starte mit `-v new-server:/data`. Der direkte HTTPS-Schlüssel, der geheime Teil der Adresse, die Sitzungen und der Synchronisierungsverlauf bleiben erhalten. Der alte Server verweigert den Neustart. Seine lokalen Konten bleiben gesperrt, auch in der Browsererweiterung. Behalte die gespeicherten Daten, bis du die neue Adresse geprüft hast. Die Datei erhält die Endung `.used`. Falls ein synchronisierter Ordner die ursprüngliche Datei wiederherstellt, behalte die `.used`-Datei und schließe den Umzug auf dem ersten Zielcomputer ab. Dupliziere die Datei nicht. Eine Offline-Datei kann nicht verhindern, dass jemand eine Kopie anderswo startet. Prüfe den neuen Server und lösche zuerst alle wiederhergestellten Kopien sicher, dann die `.used`-Datei.
 4. Gib die neue Adresse aus dem vertrauenswürdigen Terminal vertraulich weiter. Ein gespeicherter Schlüssel verrät dem Handy die neue Adresse nicht. Prüfe Adresse und Kopplungscode auf jedem Gerät anhand des Terminals, auch wenn ein Gerät beim Umzug ausgeschaltet war. Brich ab, wenn der Schlüssel unerwartet abweicht. Ein Proxy behält seinen eigenen Schlüssel. Richte die Sicherungen auf dem neuen Computer wieder ein.
+
+**Bricht der Export ab**, verbinde das Laufwerk wieder und wiederhole den Umzugsbefehl oder öffne die Desktop-App erneut. Ist der alte Server schon stillgelegt und das Laufwerk nicht verfügbar oder voll, wähle in der Desktop-App einen Ersatzordner oder binde einen anderen Ordner als `/backup` ein und verwende `move --to /backup`. Stelle vorher sicher, dass kein anderer Server die Datei erhalten hat. Bewahre das Original auch dann auf, wenn die Erfolgsmeldung ausblieb. Verwende es, wenn es vollständig ist. Hat der Import schon begonnen, schließe ihn auf diesem Computer ab. Entferne übrige Kopien erst, wenn du den neuen Server geprüft hast.
+
+**Geht die Datei nach erfolgreichem Export vor dem Import verloren**, kann der alte Server sie nicht erneut ausgeben. Lass ihn ausgeschaltet und [stelle eine gewöhnliche Sicherung wieder her](#nach-verlust-oder-bei-verdacht-auf-missbrauch-wiederherstellen), ohne `--move`. Änderungen seit dieser Sicherung können verloren gehen. Prüfe die neue Identität und kopple jedes Gerät erneut.
 
 ## Aktualisieren
 
