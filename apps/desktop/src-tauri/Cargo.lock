@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "Bittery"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "async-trait",
  "bittery-client-core",
@@ -713,7 +713,7 @@ dependencies = [
 
 [[package]]
 name = "bittery-server"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "age",
  "async-stream",
