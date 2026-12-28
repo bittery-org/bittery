@@ -90,15 +90,8 @@ fn fingerprint(key: &KeyPair) -> String {
     hex::encode(Sha256::digest(key.subject_public_key_info()))
 }
 
-/// The address command can race the first start. It never makes a key itself.
-pub(super) async fn public_pin(folder: &DataFolder) -> Result<String, Failure> {
-    for _ in 0..300 {
-        if folder.path().join(KEY).try_exists()? {
-            return Ok(fingerprint(&read_key(folder)?));
-        }
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    }
-    Err("The HTTPS key is not ready. Check the Server log.".into())
+pub(super) fn public_pin(folder: &DataFolder) -> Result<String, Failure> {
+    Ok(fingerprint(&read_key(folder)?))
 }
 
 type Connection = (TlsStream<TcpStream>, SocketAddr);
@@ -185,7 +178,7 @@ mod tests {
         let folder = TestFolder::ready();
         let mut first = direct("https://home.test:3000");
         Identity::start(&folder, &mut first).unwrap().unwrap();
-        let pin = public_pin(&folder).await.unwrap();
+        let pin = public_pin(&folder).unwrap();
         assert!(device_address(&first).ends_with(&format!("?pin={pin}")));
         let key = read_key(&folder).unwrap();
         let anchor = CertificateParams::default().self_signed(&key).unwrap();

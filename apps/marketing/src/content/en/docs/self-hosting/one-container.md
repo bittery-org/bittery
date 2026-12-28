@@ -255,7 +255,7 @@ Bittery replaces the direct HTTPS key and Server secrets, signs out every device
      ghcr.io/bittery-org/bittery:latest move
    ```
 
-2. Keep the old Server off. If interrupted, reconnect the drive and repeat the move command or reopen Desktop. If the drive is lost or full after retirement, choose a replacement folder in Desktop or mount another directory as `/backup` and use `move --to /backup`. Only do this if the original transfer never reached a new Server. Destroy any earlier copy. Transfer the final `bittery-move-….bittery` file once. On the new computer, choose **Planned move** when restoring, or use a new empty volume and a writable backup mount.
+2. Keep the old Server off. Transfer the final `bittery-move-….bittery` file once. **Keep the original filename.** Bittery checks the digest in the name against the file and uses it to find the receipt. On the new computer, choose **Planned move** when restoring, or use a new empty volume and a writable backup mount. Replace `FILE.bittery` below with the full original filename.
 
    ```bash
    docker run --rm -it -v new-server:/data -v /mnt/usb/bittery:/backup \
@@ -264,6 +264,10 @@ Bittery replaces the direct HTTPS key and Server secrets, signs out every device
 
 3. Start with `-v new-server:/data`. The final file keeps the direct HTTPS key, door secret, Sessions and Sync history. The original Server refuses to restart. Its local Accounts stay locked, including in the browser Extension. Keep the saved data while you verify the new address. The move file is marked `.used`. If a synced folder brings the original file back, keep the receipt and finish the move on the first destination. Don’t duplicate it. No offline file can prevent an owner from running a copy elsewhere. After checking the new Server, remove any recreated copies securely before removing the receipt.
 4. Share the new address from the trusted terminal privately. A saved key cannot tell a phone that the address changed. On each device, including any that missed the move, check the address and pairing code against that terminal. If the key unexpectedly differs, stop. A proxy keeps its own key. Set up backups again on the new computer.
+
+**If the export stops before it succeeds**, reconnect the drive and repeat the move command or reopen Desktop. If the source has retired and the drive is unavailable or full, choose a replacement folder in Desktop or mount another directory as `/backup` and use `move --to /backup`. First make sure no other Server received the file and destroy any earlier copy. If an import has started, finish it on that computer.
+
+**If the file is lost after a successful export and before import**, the source cannot issue it again. Keep the old Server off and [recover from an ordinary backup](#restore-after-loss-or-suspected-compromise) without `--move`. Changes since that backup may be lost. Verify the new identity and pair each device again.
 
 ## Update
 

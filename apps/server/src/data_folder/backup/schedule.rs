@@ -212,8 +212,7 @@ impl Plan {
             )?;
             // No portable copy, even a complete .part, can exist before the source retires.
             fs::rename(&ready, folder.path().join("move.ready"))?;
-            sync_folder(folder.path())?;
-            return self.deliver_handoff(folder, drive).map(Some);
+            return Self::deliver_handoff(folder, drive).map(Some);
         }
         let prefix = if kind == Kind::Manual {
             "backup"
@@ -272,7 +271,9 @@ impl Plan {
         Ok(())
     }
 
-    fn deliver_handoff(&self, folder: &DataFolder, drive: &Drive) -> Result<PathBuf, Failure> {
+    fn deliver_handoff(folder: &DataFolder, drive: &Drive) -> Result<PathBuf, Failure> {
+        // A retry can see either rename even if its directory sync failed.
+        sync_folder(folder.path())?;
         let ready = folder.path().join("move.ready");
         let expected = fs::read_to_string(folder.path().join("move.digest"))?;
         if checksum(&ready)? != expected {
@@ -281,15 +282,16 @@ impl Plan {
                     .into(),
             );
         }
-        let target = PathBuf::from(format!("bittery-move-{expected}.bittery"));
+        let target = handoff_name(&expected);
         if let Some(previous) = drive.previous_handoff(&target)? {
-            if drive.checksum(&previous)? != expected {
-                return Err("The move file has changed.".into());
-            }
-            return Ok(self.destination.join(previous));
+            return drive.finish_publication(&previous, &expected);
         }
         drive.publish(&ready, &target, &expected)
     }
+}
+
+pub(super) fn handoff_name(digest: &str) -> PathBuf {
+    PathBuf::from(format!("bittery-move-{digest}.bittery"))
 }
 
 pub(super) fn checksum(path: &Path) -> io::Result<String> {
@@ -348,16 +350,35 @@ pub(super) enum Kind {
     Move,
 }
 
+// Cancellation must not release the work lock while a drive operation is still running.
+pub(super) async fn on_drive<T: Send + 'static>(
+    alone: &File,
+    work: impl FnOnce() -> Result<T, Failure> + Send + 'static,
+) -> Result<T, Failure> {
+    let writing = alone.try_clone()?;
+    tokio::task::spawn_blocking(move || {
+        let _writing = writing;
+        work()
+    })
+    .await?
+}
+
+fn destination(directory: &Path, folder: &DataFolder) -> Result<PathBuf, Failure> {
+    let destination = directory.canonicalize()?;
+    if !destination.is_dir() || destination.starts_with(folder.path().canonicalize()?) {
+        return Err("Choose an existing folder outside the Server data folder.".into());
+    }
+    Ok(destination)
+}
+
 pub(super) async fn configure(
     folder: &DataFolder,
     directory: &Path,
     key: &str,
 ) -> Result<PathBuf, Failure> {
     let alone = folder.work_alone_async().await?;
-    let destination = directory.canonicalize()?;
-    if !destination.is_dir() || destination.starts_with(folder.path().canonicalize()?) {
-        return Err("Choose an existing folder outside the Server data folder.".into());
-    }
+    let (directory, local) = (directory.to_owned(), folder.clone());
+    let destination = on_drive(&alone, move || destination(&directory, &local)).await?;
     let marker = format!(".bittery-{:032x}", rand::random::<u128>());
     let protection = Protection::from_key(key)?;
     let plan = Plan {
@@ -388,7 +409,7 @@ pub(super) fn redirect(folder: &DataFolder, directory: &Path, key: &str) -> Resu
         return Err("Missing or damaged pending move.".into());
     }
     verify_with_key(&ready, key)?;
-    let name = PathBuf::from(format!("bittery-move-{expected}.bittery"));
+    let name = handoff_name(&expected);
     if let Ok(previous) = Drive::open(&plan.destination, &plan.marker, false) {
         if let Some(file) = previous.previous_handoff(&name)? {
             // A receipt always blocks a second delivery. An incomplete,
@@ -398,11 +419,7 @@ pub(super) fn redirect(folder: &DataFolder, directory: &Path, key: &str) -> Resu
             }
         }
     }
-    let destination = directory.canonicalize()?;
-    if !destination.is_dir() || destination.starts_with(folder.path().canonicalize()?) {
-        return Err("Choose an existing folder outside the Server data folder.".into());
-    }
-    plan.destination = destination;
+    plan.destination = destination(directory, folder)?;
     plan.marker = format!(".bittery-{:032x}", rand::random::<u128>());
     let drive = Drive::open(&plan.destination, &plan.marker, true)?;
     drive.preflight(fs::metadata(ready)?.len())?;
@@ -426,7 +443,7 @@ pub(super) async fn make(
 
 async fn run(
     folder: &DataFolder,
-    mut plan: Plan,
+    plan: Plan,
     kind: Kind,
     alone: &File,
     key: Option<&str>,
@@ -434,13 +451,22 @@ async fn run(
     if folder.restore().try_exists()? || folder.update().try_exists()? {
         return Err("Finish the restore or update first.".into());
     }
-    let drive = Drive::open(&plan.destination, &plan.marker, plan.scheduled.is_empty())?;
+    let (mut plan, drive) = on_drive(alone, move || {
+        let drive = Drive::open(&plan.destination, &plan.marker, plan.scheduled.is_empty())?;
+        Ok((plan, drive))
+    })
+    .await?;
     if kind == Kind::Move {
         let key = key.ok_or("A move needs the backup key.")?;
         plan.check_key(key)?;
         if folder.path().join("move.ready").try_exists()? {
-            verify_with_key(&folder.path().join("move.ready"), key)?;
-            return plan.deliver_handoff(folder, &drive).map(Some);
+            let folder = folder.clone();
+            let key = zeroize::Zeroizing::new(key.to_owned());
+            return on_drive(alone, move || {
+                verify_with_key(&folder.path().join("move.ready"), &key)?;
+                Plan::deliver_handoff(&folder, &drive).map(Some)
+            })
+            .await;
         }
     }
     let key = key.map(|value| zeroize::Zeroizing::new(value.to_owned()));
@@ -457,11 +483,7 @@ async fn run(
     )
     .await?;
     let folder = folder.clone();
-    // A shutdown may cancel the waiting task while the filesystem still has the last write.
-    // Keep restore, update and the next start out until the blocking work is really done.
-    let writing = alone.try_clone()?;
-    tokio::task::spawn_blocking(move || {
-        let _writing = writing;
+    on_drive(alone, move || {
         let result = plan.publish(
             &folder,
             &parts,
@@ -473,7 +495,7 @@ async fn run(
         let _ = fs::remove_dir_all(&parts);
         result
     })
-    .await?
+    .await
 }
 
 pub(crate) async fn scheduled(folder: DataFolder) -> Result<(), Failure> {
@@ -569,6 +591,26 @@ mod tests {
             fingerprint(&parts, &look_through(&parts).unwrap()).unwrap()
         };
         assert_ne!(snapshot(false), snapshot(true));
+    }
+
+    #[test]
+    fn a_renamed_move_is_not_delivered_until_the_drive_directory_is_synced() {
+        let root = TestFolder::ready();
+        let drive = TestFolder::ready();
+        let mut mounted = Drive::open(drive.path(), "present", true).unwrap();
+        let pending = root.path().join("move.ready");
+        fs::write(&pending, "handoff").unwrap();
+        let digest = checksum(&pending).unwrap();
+        fs::write(root.path().join("move.digest"), &digest).unwrap();
+        let published = drive.path().join(handoff_name(&digest));
+
+        mounted.fail_sync = true;
+        // The first attempt renamed the file, but could not persist its name.
+        assert!(Plan::deliver_handoff(&root, &mounted).is_err());
+        assert!(published.exists());
+        assert!(Plan::deliver_handoff(&root, &mounted).is_err());
+        mounted.fail_sync = false;
+        assert_eq!(Plan::deliver_handoff(&root, &mounted).unwrap(), published);
     }
 
     #[test]
