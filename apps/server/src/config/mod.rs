@@ -113,8 +113,39 @@ impl ServerConfig {
         self.bind_address_on(self.port)
     }
 
+    /// Whether a client that calls the Server like this means this one: by the key that a Device was paired with, by
+    /// the address that people open, or by another one that the operator has named. On its own computer the Server
+    /// goes by every name, because nobody else can be there.
+    pub(crate) fn is_called(&self, name: &str) -> bool {
+        if let Some(key) = name.strip_prefix("key:") {
+            return self.tls_spki_sha256.as_deref() == Some(key);
+        }
+        let Some(origin) = name.strip_prefix("origin:") else {
+            return false;
+        };
+        let origin_of = |address: &str| {
+            let url = url::Url::parse(address.trim()).ok()?;
+            Some((url.origin().ascii_serialization(), is_this_computer(&url)))
+        };
+        let Some((called, is_here)) = origin_of(origin).filter(|(exact, _)| exact == origin) else {
+            return false;
+        };
+        let others = self.cors_origin.iter().flat_map(|all| all.split(','));
+        let mut own = others.chain([self.web_app_url.as_str()]);
+        is_here || own.any(|address| origin_of(address).is_some_and(|(own, _)| own == called))
+    }
+
     pub(crate) fn bind_address_on(&self, port: u16) -> String {
         format!("{}:{port}", self.host)
+    }
+}
+
+fn is_this_computer(url: &url::Url) -> bool {
+    match url.host() {
+        Some(url::Host::Domain(name)) => name == "localhost",
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
     }
 }
 
@@ -986,6 +1017,46 @@ mod tests {
             let error = smtp(settings).err().expect("half of the settings");
             assert!(!error.to_string().contains("very-secret"));
         }
+    }
+
+    #[test]
+    fn a_server_goes_by_its_own_names_only() {
+        let config = Config::from_lookup(|name| match name {
+            "WEB_APP_URL" => Some("https://Bittery.example.com:443/".to_owned()),
+            "CORS_ORIGIN" => Some("https://10.0.0.7:3000, https://vault.lan".to_owned()),
+            "DATABASE_URL" => Some("postgres://db/bittery".to_owned()),
+            "JWT_SECRET" => Some("s".repeat(40)),
+            "BITTERY_DOOR_KEY" => Some(crate::test_support::TEST_DOOR_KEY.to_owned()),
+            _ => None,
+        });
+        let mut server = config.unwrap().server;
+        for own in [
+            "origin:https://bittery.example.com",
+            "origin:https://10.0.0.7:3000",
+            "origin:https://vault.lan",
+            "origin:http://localhost:3000",
+            "origin:http://127.0.0.1:0",
+        ] {
+            assert!(server.is_called(own), "{own}");
+        }
+        let key = "ab".repeat(32);
+        for other in [
+            "origin:http://bittery.example.com",
+            "origin:https://bittery.example.com:8443",
+            "origin:https://bittery.example.com.evil.example",
+            "origin:https://bittery.example.com/",
+            "origin:https://BITTERY.example.com",
+            "origin:https://localhost.evil.example",
+            "origin:null",
+            "bittery.example.com",
+            "key:",
+            &format!("key:{key}"),
+        ] {
+            assert!(!server.is_called(other), "{other}");
+        }
+        server.tls_spki_sha256 = Some(key.clone());
+        assert!(server.is_called(&format!("key:{key}")));
+        assert!(!server.is_called(&format!("key:{}", "cd".repeat(32))));
     }
 
     #[test]

@@ -1,7 +1,8 @@
 use super::{
     enforce_window_limit, hash_normalized_email, recovery_key_proof_hash, request_ip_key,
-    validate_hex_string, validate_own_keys, validate_resource_id, validated_name,
-    EmailCheckResponse, RegistrationStatusResponse, SignupInput, ValidatedKdfProfile,
+    require_current_kdf, require_own_name, validate_hex_string, validate_own_keys,
+    validate_resource_id, validated_name, EmailCheckResponse, RegistrationStatusResponse,
+    SignupInput,
 };
 use crate::shared::validate_token;
 use bittery_crypto_core::{is_public_key, normalize_email};
@@ -41,7 +42,8 @@ pub(crate) async fn signup(
     request: &RequestMetadata,
     mut input: SignupInput,
 ) -> Result<(), AppError> {
-    let kdf_profile = validate_signup_input(&input)?;
+    validate_signup_input(&input)?;
+    require_own_name(app_state, &input.server_name)?;
     input.name = validated_name(&input.name)?.to_owned();
     input.email = normalize_email(&input.email);
     let pool = &app_state.db_pool;
@@ -89,7 +91,7 @@ pub(crate) async fn signup(
     if let Some(token) = &input.invitation_token {
         let invitation =
             get_pending_signup_invitation(&mut transaction, token, &input.email).await?;
-        insert_user_account(&mut transaction, &input, kdf_profile).await?;
+        insert_user_account(&mut transaction, &input).await?;
         join_team(&mut transaction, &input.user_id, &invitation).await?;
         query("UPDATE \"user\" SET made_by_team_id = $1 WHERE id = $2")
             .bind(&invitation.team_id)
@@ -100,7 +102,7 @@ pub(crate) async fn signup(
     } else {
         // Two people may sign up on a new Server at the same time. Only one becomes its administrator.
         assert_no_user_registered(&mut *transaction).await?;
-        insert_user_account(&mut transaction, &input, kdf_profile).await?;
+        insert_user_account(&mut transaction, &input).await?;
         found_team(&mut transaction, &input.user_id).await?;
     }
     insert_personal_vault(&mut transaction, &input).await?;
@@ -132,7 +134,7 @@ pub(crate) async fn check_email(
     .await?;
     let normalized_email = normalize_email(email);
     let secret_key_hint = query_as::<_, DbCheckEmailRow>(
-        "SELECT secret_key_hint FROM \"user\" WHERE LOWER(email) = $1 LIMIT 1",
+        "SELECT secret_key_hint FROM \"user\" WHERE email = $1 LIMIT 1",
     )
     .bind(&normalized_email)
     .fetch_optional(&app_state.db_pool)
@@ -156,7 +158,7 @@ async fn ensure_user_does_not_exist(
     user_id: &str,
 ) -> Result<(), AppError> {
     let taken = query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM \"user\" WHERE LOWER(email) = $1) OR EXISTS(SELECT 1 FROM audit_log WHERE user_id = $2 AND action = 'account_deleted')",
+        "SELECT EXISTS(SELECT 1 FROM \"user\" WHERE email = $1) OR EXISTS(SELECT 1 FROM audit_log WHERE user_id = $2 AND action = 'account_deleted')",
     )
     .bind(email)
     .bind(user_id)
@@ -188,9 +190,8 @@ async fn get_pending_signup_invitation(
 async fn insert_user_account(
     transaction: &mut Transaction<'_, Postgres>,
     input: &SignupInput,
-    kdf_profile: ValidatedKdfProfile,
 ) -> Result<(), AppError> {
-    query("INSERT INTO \"user\" (id, email, name, email_verified, secret_key_hint, srp_salt, srp_verifier, public_key, encrypted_private_key, encrypted_master_key, recovery_key_hint, kdf_algorithm, kdf_iterations, kdf_schema_version, recovery_key_proof_hash, recovery_key_created_at) VALUES ($1, $2, $3, true, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, now())")
+    query("INSERT INTO \"user\" (id, email, name, email_verified, secret_key_hint, srp_salt, srp_verifier, public_key, encrypted_private_key, encrypted_master_key, recovery_key_hint, recovery_key_proof_hash, recovery_key_created_at) VALUES ($1, $2, $3, true, $4, $5, $6, $7, $8, $9, $10, $11, now())")
         .bind(&input.user_id)
         .bind(&input.email)
         .bind(&input.name)
@@ -201,9 +202,6 @@ async fn insert_user_account(
         .bind(&input.encrypted_private_key)
         .bind(&input.encrypted_master_key)
         .bind(&input.recovery_key_hint)
-        .bind(kdf_profile.algorithm)
-        .bind(kdf_profile.iterations)
-        .bind(kdf_profile.schema_version)
         .bind(recovery_key_proof_hash(&input.recovery_key_proof)?)
         .execute(transaction.as_mut())
         .await
@@ -257,7 +255,7 @@ async fn insert_personal_vault(
     Ok(())
 }
 
-fn validate_signup_input(input: &SignupInput) -> Result<ValidatedKdfProfile, AppError> {
+fn validate_signup_input(input: &SignupInput) -> Result<(), AppError> {
     if let Some(token) = &input.invitation_token {
         validate_token(token)?;
     }
@@ -278,7 +276,7 @@ fn validate_signup_input(input: &SignupInput) -> Result<ValidatedKdfProfile, App
         &[&input.secret_key_hint, &input.recovery_key_hint],
     )?;
     recovery_key_proof_hash(&input.recovery_key_proof)?;
-    ValidatedKdfProfile::try_from(&input.kdf_params)
+    require_current_kdf(&input.kdf_params)
 }
 
 async fn has_any_registered_user<'e>(
@@ -303,7 +301,7 @@ async fn assert_no_user_registered<'e>(
 }
 
 fn emails_match(invitation_email: &str, normalized_email: &str) -> bool {
-    invitation_email.trim().to_lowercase() == normalized_email
+    normalize_email(invitation_email) == normalized_email
 }
 
 #[derive(Debug, sqlx::FromRow)]

@@ -183,8 +183,8 @@ export function createInvitation(
 	const team = `team_e2e_${nanoid(12)}`;
 	const tokenHash = createHash("sha256").update(token).digest("hex");
 	runE2eSql(
-		`INSERT INTO "user" (id, name, email, srp_salt, srp_verifier, public_key, encrypted_private_key, kdf_algorithm, kdf_iterations, kdf_schema_version)
-			VALUES ('user_e2e_founder', 'Founder', 'founder@test.bittery.com', '', '', '', '', 'pbkdf2-sha256', 600000, 1)
+		`INSERT INTO "user" (id, name, email, srp_salt, srp_verifier, public_key, encrypted_private_key)
+			VALUES ('user_e2e_founder', 'Founder', 'founder@test.bittery.com', '', '', '', '')
 			ON CONFLICT DO NOTHING;
 		INSERT INTO team (id, name, owner_id, type)
 			VALUES ('${team}', '${sqlString(teamName)}', 'user_e2e_founder', 'organization');

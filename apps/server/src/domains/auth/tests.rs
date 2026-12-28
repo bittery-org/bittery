@@ -20,36 +20,17 @@ use crate::db::events::hash_token;
 use crate::domains::auth::email::emailed_code_capture;
 use crate::test_support::{
     accept_log_entries, assert_problem, assign_user_to_team, authenticated_json_headers,
-    overtaken_by, own_vault_key, pause_account_deletion, public_key, seed_team, seed_user,
-    seed_vault, seed_vault_key, vault_key_for_member, wait_for_advisory_waiters, with_api_test_app,
-    with_api_test_app_state, with_test_config, AccountDeletionPoint, ApiTestApp, LiveTab,
+    current_kdf_params, overtaken_by, own_vault_key, pause_account_deletion, public_key, seed_team,
+    seed_user, seed_vault, seed_vault_key, vault_key_for_member, wait_for_advisory_waiters,
+    with_api_test_app, with_api_test_app_state, with_test_config, AccountDeletionPoint, ApiTestApp,
+    LiveTab, TEST_SERVER_NAME,
 };
 use time::{Duration, OffsetDateTime};
-
-pub(super) const TEST_SRP_ITERATIONS: u32 = 1_000;
-/// The server policy floor. Client-submitted KDF params (signup + credential
-/// mutations) must meet this, so test payloads submit it even though the SRP
-/// verifier itself is derived cheaply at [`TEST_SRP_ITERATIONS`]. The two are
-/// decoupled: `kdf_iterations` is metadata the server stores/echoes and does not
-/// affect SRP verification.
-const CURRENT_KDF_ITERATIONS: u32 = 600_000;
 
 fn account_deletion_headers(token: &str, request_id: &str) -> HeaderMap {
     let mut headers = authenticated_json_headers(token);
     headers.insert("idempotency-key", request_id.parse().unwrap());
     headers
-}
-
-fn floor_kdf_params_json() -> serde_json::Value {
-    kdf_params_json(CURRENT_KDF_ITERATIONS)
-}
-
-fn kdf_params_json(iterations: u32) -> serde_json::Value {
-    json!({
-        "schemaVersion": 1,
-        "algorithm": "pbkdf2-sha256",
-        "iterations": iterations,
-    })
 }
 
 #[derive(Clone)]
@@ -139,7 +120,7 @@ async fn the_first_person_signs_up_signs_in_and_refreshes() {
             );
 
             let malformed_start = app
-                .api_json(Method::POST, "/api/v1/auth/login-attempts", Some(json!({ "email": normalized_email, "clientPublicKey": "not-hex" })), unauthenticated_json_headers())
+                .api_json(Method::POST, "/api/v1/auth/login-attempts", Some(json!({ "email": normalized_email, "clientPublicKey": "not-hex", "serverName": TEST_SERVER_NAME })), unauthenticated_json_headers())
                 .await;
             malformed_start.assert_contract_status();
             assert_problem(
@@ -150,7 +131,7 @@ async fn the_first_person_signs_up_signs_in_and_refreshes() {
 
             let ephemeral = build_login_ephemeral_fixture();
             let start_login = app
-					.api_json(Method::POST, "/api/v1/auth/login-attempts", Some(json!({ "email": normalized_email, "clientPublicKey": ephemeral.public_key })), unauthenticated_json_headers())
+					.api_json(Method::POST, "/api/v1/auth/login-attempts", Some(json!({ "email": normalized_email, "clientPublicKey": ephemeral.public_key, "serverName": TEST_SERVER_NAME })), unauthenticated_json_headers())
 					.await;
             start_login.assert_contract_status();
             let start_ok = &start_login.body;
@@ -162,9 +143,7 @@ async fn the_first_person_signs_up_signs_in_and_refreshes() {
                 &ephemeral,
                 start_salt,
                 server_public_key,
-                &crypto.auth_password,
-                TEST_SRP_ITERATIONS,
-            );
+                &crypto.auth_password);
             let attempt_id = start_ok["attemptId"]
                 .as_str()
                 .expect("login attempt ID should be returned");
@@ -380,6 +359,7 @@ async fn auth_invited_signup_handles_missing_and_valid_invitations() {
 "userId": user_id,
         "vaultId": vault_id,
         "vaultName": "Personal",
+"serverName": TEST_SERVER_NAME,
                         "email": fixture.invited_email,
                         "name": "Invited User",
                         "secretKeyHint": missing_crypto.secret_key_hint,
@@ -391,7 +371,7 @@ async fn auth_invited_signup_handles_missing_and_valid_invitations() {
                         "recoveryKeyHint": missing_crypto.recovery_key_hint,
                         "recoveryKeyProof": missing_crypto.recovery_key_proof,
                         "encryptedVaultKey": own_vault_key(&vault_id, &user_id, 1),
-                        "kdfParams": floor_kdf_params_json(),
+                        "kdfParams": current_kdf_params(),
                     })),
                     unauthenticated_json_headers(),
                 )
@@ -415,6 +395,7 @@ async fn auth_invited_signup_handles_missing_and_valid_invitations() {
 "userId": user_id,
         "vaultId": vault_id,
         "vaultName": "Personal",
+"serverName": TEST_SERVER_NAME,
                         "email": fixture.invited_email,
                         "name": "Invited User",
                         "secretKeyHint": crypto.secret_key_hint,
@@ -426,7 +407,7 @@ async fn auth_invited_signup_handles_missing_and_valid_invitations() {
                         "recoveryKeyHint": crypto.recovery_key_hint,
                         "recoveryKeyProof": crypto.recovery_key_proof,
                         "encryptedVaultKey": own_vault_key(&vault_id, &user_id, 1),
-                        "kdfParams": floor_kdf_params_json(),
+                        "kdfParams": current_kdf_params(),
                     })),
                     unauthenticated_json_headers(),
                 )
@@ -462,6 +443,7 @@ async fn an_invited_signup_checks_the_invitation_when_its_turn_comes() {
             "userId": user_id,
             "vaultId": vault_id,
             "vaultName": "Personal",
+            "serverName": TEST_SERVER_NAME,
                     "email": fixture.invited_email,
                     "name": "Invited User",
                     "secretKeyHint": crypto.secret_key_hint,
@@ -473,7 +455,7 @@ async fn an_invited_signup_checks_the_invitation_when_its_turn_comes() {
                     "recoveryKeyHint": crypto.recovery_key_hint,
                     "recoveryKeyProof": crypto.recovery_key_proof,
                     "encryptedVaultKey": own_vault_key(&vault_id, &user_id, 1),
-                    "kdfParams": floor_kdf_params_json(),
+                    "kdfParams": current_kdf_params(),
                 })),
             unauthenticated_json_headers(),
         );
@@ -599,7 +581,7 @@ async fn auth_recovery_flow_verifies_codes_returns_data_and_resets_password() {
                             "encryptedVaultKey": "k".repeat(crate::domains::vaults::key::ENCRYPTED_VAULT_KEY_MAX_BYTES + 1),
                             "vaultKeyVersion": 1
                         }],
-                        "kdfParams": floor_kdf_params_json(),
+                        "kdfParams": current_kdf_params(),
                     })),
                     unauthenticated_json_headers(),
                 )
@@ -629,7 +611,7 @@ async fn auth_recovery_flow_verifies_codes_returns_data_and_resets_password() {
                             "encryptedVaultKey": own_vault_key(&fixture.vault_id, &fixture.user_id, 2),
                             "vaultKeyVersion": 2
                         }],
-                        "kdfParams": floor_kdf_params_json(),
+                        "kdfParams": current_kdf_params(),
                     })),
                     unauthenticated_json_headers(),
                 )
@@ -655,7 +637,7 @@ async fn auth_recovery_flow_verifies_codes_returns_data_and_resets_password() {
                             "vaultId": fixture.vault_id,
                             "encryptedVaultKey": own_vault_key(&fixture.vault_id, &fixture.user_id, 1), "vaultKeyVersion": 1
                         }],
-                        "kdfParams": floor_kdf_params_json(),
+                        "kdfParams": current_kdf_params(),
                     })),
                     unauthenticated_json_headers(),
                 )
@@ -721,7 +703,7 @@ async fn auth_account_mutations_update_credentials_and_revoke_sessions() {
                             "vaultId": fixture.vault_id,
                             "encryptedVaultKey": own_vault_key(&fixture.vault_id, &fixture.user_id, 1), "vaultKeyVersion": 1
                         }],
-                        "kdfParams": floor_kdf_params_json(),
+                        "kdfParams": current_kdf_params(),
                     })),
                     authenticated_json_headers(&update_session.token),
                 )
@@ -758,7 +740,7 @@ async fn auth_account_mutations_update_credentials_and_revoke_sessions() {
                         "srpVerifier": change_crypto.srp_verifier,
                         "encryptedPrivateKey": change_crypto.encrypted_private_key,
                         "encryptedVaultKeys": [{ "vaultId": fixture.vault_id, "encryptedVaultKey": oversized_key, "vaultKeyVersion": 1 }],
-                        "kdfParams": floor_kdf_params_json(),
+                        "kdfParams": current_kdf_params(),
                     })),
                     authenticated_json_headers(&change_session.token),
                 )
@@ -780,7 +762,7 @@ async fn auth_account_mutations_update_credentials_and_revoke_sessions() {
                             "vaultId": fixture.vault_id,
                             "encryptedVaultKey": own_vault_key(&fixture.vault_id, &fixture.user_id, 1), "vaultKeyVersion": 1
                         }],
-                        "kdfParams": floor_kdf_params_json(),
+                        "kdfParams": current_kdf_params(),
                     })),
                     authenticated_json_headers(&change_session.token),
                 )
@@ -809,7 +791,7 @@ async fn auth_account_mutations_update_credentials_and_revoke_sessions() {
                         "srpVerifier": regenerate_crypto.srp_verifier,
                         "encryptedPrivateKey": regenerate_crypto.encrypted_private_key,
                         "encryptedVaultKeys": [{ "vaultId": fixture.vault_id, "encryptedVaultKey": oversized_key, "vaultKeyVersion": 1 }],
-                        "kdfParams": floor_kdf_params_json(),
+                        "kdfParams": current_kdf_params(),
                     })),
                     authenticated_json_headers(&current_session.token),
                 )
@@ -832,7 +814,7 @@ async fn auth_account_mutations_update_credentials_and_revoke_sessions() {
                             "vaultId": fixture.vault_id,
                             "encryptedVaultKey": own_vault_key(&fixture.vault_id, &fixture.user_id, 1), "vaultKeyVersion": 1
                         }],
-                        "kdfParams": floor_kdf_params_json(),
+                        "kdfParams": current_kdf_params(),
                     })),
                     authenticated_json_headers(&current_session.token),
                 )
@@ -894,7 +876,7 @@ async fn a_credential_change_needs_a_recent_sign_in() {
                 "srpVerifier": next.srp_verifier,
                 "encryptedPrivateKey": next.encrypted_private_key,
                 "encryptedVaultKeys": [{ "vaultId": fixture.vault_id, "encryptedVaultKey": own_vault_key(&fixture.vault_id, &fixture.user_id, 1), "vaultKeyVersion": 1 }],
-                "kdfParams": floor_kdf_params_json(),
+                "kdfParams": current_kdf_params(),
             });
             body.as_object_mut()
                 .unwrap()
@@ -1002,7 +984,7 @@ async fn a_change_that_cannot_be_logged_did_not_happen() {
             "srpVerifier": next.srp_verifier,
             "encryptedPrivateKey": next.encrypted_private_key,
             "encryptedVaultKeys": [{ "vaultId": fixture.vault_id, "encryptedVaultKey": own_vault_key(&fixture.vault_id, &fixture.user_id, 1), "vaultKeyVersion": 1 }],
-            "kdfParams": floor_kdf_params_json(),
+            "kdfParams": current_kdf_params(),
         });
         let recovery_key = json!({ "encryptedMasterKey": "sealed", "recoveryKeyHint": "R1-ABCDEF", "recoveryKeyProof": "ab".repeat(32) });
         let device = format!("sessions/{}", other.session_id);
@@ -2676,7 +2658,7 @@ async fn recover(
             "encryptedVaultKeys": [{
                 "vaultId": fixture.vault_id, "encryptedVaultKey": own_vault_key(&fixture.vault_id, &fixture.user_id, 1), "vaultKeyVersion": 1
             }],
-            "kdfParams": floor_kdf_params_json(),
+            "kdfParams": current_kdf_params(),
         })),
         unauthenticated_json_headers(),
     )
@@ -2881,6 +2863,33 @@ async fn with_mail_the_recovery_key_never_takes_the_place_of_the_code() {
     .await;
 }
 
+/// With another sign for a letter, one address must not become a second Account beside the first.
+#[tokio::test]
+async fn an_address_in_another_spelling_is_taken_as_well() {
+    with_api_test_app("email_spelling", |app| async move {
+        let crypto = build_auth_crypto_fixture("spelling", "password");
+        insert_login_user(&app.pool, "alice", "alice@example.com", &crypto).await;
+        insert_login_user(&app.pool, "mallory", "mallory@example.com", &crypto).await;
+        let session = app.issue_session("mallory").await;
+        for spelling in ["\u{1d400}lice@example.com", "Alice@EXAMPLE.com", "\u{ff21}lice@example.com"] {
+            let change = json!({
+                "newEmail": spelling, "srpSalt": crypto.srp_salt, "srpVerifier": crypto.srp_verifier,
+                "encryptedPrivateKey": "key", "encryptedVaultKeys": [], "kdfParams": current_kdf_params(),
+            });
+            let headers = authenticated_json_headers(&session.token);
+            let path = "/api/v1/users/me/email-changes";
+            let refused = app.api_json(Method::POST, path, Some(change), headers).await;
+            assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{spelling}");
+        }
+        let addresses: Vec<String> = query_scalar("SELECT email FROM \"user\" ORDER BY email")
+            .fetch_all(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(addresses, ["alice@example.com", "mallory@example.com"]);
+    })
+    .await;
+}
+
 #[test]
 fn auth_email_normalization_uses_nfkc() {
     assert_eq!(
@@ -2889,11 +2898,17 @@ fn auth_email_normalization_uses_nfkc() {
     );
 }
 
+/// A client takes much longer to get from a password to such a key. The Server never sees either.
+fn auth_key_of(password: &str) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(password).into()
+}
+
 pub(super) fn build_auth_crypto_fixture(label: &str, auth_password: &str) -> AuthCryptoFixture {
     let client = SrpClient::default();
     let srp_salt = client.generate_salt();
     let private_key = client
-        .derive_safe_private_key(&srp_salt, auth_password, Some(TEST_SRP_ITERATIONS))
+        .private_key_of(&srp_salt, &auth_key_of(auth_password))
         .expect("private key should derive");
     let srp_verifier = client
         .derive_verifier(&private_key)
@@ -2931,14 +2946,19 @@ pub(super) fn derive_login_proof(
     salt: &str,
     server_public_key: &str,
     auth_password: &str,
-    iterations: u32,
 ) -> String {
     let client = SrpClient::default();
     let private_key = client
-        .derive_safe_private_key(salt, auth_password, Some(iterations))
+        .private_key_of(salt, &auth_key_of(auth_password))
         .expect("private key should derive");
     let session = client
-        .derive_session(&ephemeral.secret, server_public_key, salt, "", &private_key)
+        .derive_session(
+            &ephemeral.secret,
+            server_public_key,
+            salt,
+            TEST_SERVER_NAME,
+            &private_key,
+        )
         .expect("login proof should derive");
     session.proof.clone()
 }
@@ -3304,7 +3324,7 @@ async fn recovery_verification_code_is_stored_hashed_and_still_verifies() {
 /// Starts a sign-in and answers with this proof, or stops at what refuses it.
 async fn try_sign_in(app: &ApiTestApp, email: &str, from: &str, proof: &str) -> StatusCode {
     let ephemeral = build_login_ephemeral_fixture();
-    let start = json!({ "email": email, "clientPublicKey": ephemeral.public_key });
+    let start = json!({ "email": email, "clientPublicKey": ephemeral.public_key, "serverName": TEST_SERVER_NAME });
     let start = app.api_json(
         Method::POST,
         "/api/v1/auth/login-attempts",
@@ -3333,7 +3353,7 @@ async fn sign_in_with(
     crypto: &AuthCryptoFixture,
 ) -> StatusCode {
     let ephemeral = build_login_ephemeral_fixture();
-    let start = json!({ "email": email, "clientPublicKey": ephemeral.public_key });
+    let start = json!({ "email": email, "clientPublicKey": ephemeral.public_key, "serverName": TEST_SERVER_NAME });
     let start = app.api_json(
         Method::POST,
         "/api/v1/auth/login-attempts",
@@ -3347,7 +3367,6 @@ async fn sign_in_with(
         &crypto.srp_salt,
         server_key,
         &crypto.auth_password,
-        TEST_SRP_ITERATIONS,
     );
     let path = format!(
         "/api/v1/auth/login-attempts/{}/finish",
@@ -3412,7 +3431,7 @@ async fn refused_sign_ins_stop_only_whoever_made_them() {
             for _ in 0..8 {
                 let ephemeral = build_login_ephemeral_fixture();
                 let start =
-                    json!({ "email": person.email, "clientPublicKey": ephemeral.public_key });
+                    json!({ "email": person.email, "clientPublicKey": ephemeral.public_key, "serverName": TEST_SERVER_NAME });
                 let path = "/api/v1/auth/login-attempts";
                 let start = app.api_json(Method::POST, path, Some(start), headers_with_ip(home));
                 assert_eq!(start.await.status, StatusCode::CREATED);
@@ -3730,6 +3749,7 @@ fn signup_params(crypto: &AuthCryptoFixture, email: &str) -> serde_json::Value {
         "userId": user_id,
         "vaultId": vault_id,
         "vaultName": "Personal",
+    "serverName": TEST_SERVER_NAME,
         "email": email,
         "name": "Rate Limit Signup",
         "secretKeyHint": crypto.secret_key_hint,
@@ -3741,7 +3761,7 @@ fn signup_params(crypto: &AuthCryptoFixture, email: &str) -> serde_json::Value {
         "recoveryKeyHint": crypto.recovery_key_hint,
         "recoveryKeyProof": crypto.recovery_key_proof,
         "encryptedVaultKey": own_vault_key(&vault_id, &user_id, 1),
-        "kdfParams": floor_kdf_params_json(),
+        "kdfParams": current_kdf_params(),
     })
 }
 
@@ -3750,16 +3770,15 @@ fn signup_params(crypto: &AuthCryptoFixture, email: &str) -> serde_json::Value {
 // ---------------------------------------------------------------------------
 
 /// Insert a login-capable user directly, with a real (hex) SRP verifier/salt so
-/// `startLogin` can build an ephemeral, and an explicit stored KDF work factor.
-pub(super) async fn insert_kdf_login_user(
+/// `startLogin` can build an ephemeral.
+pub(super) async fn insert_login_user(
     pool: &PgPool,
     user_id: &str,
     email: &str,
     crypto: &AuthCryptoFixture,
-    kdf_iterations: i32,
 ) {
     query(
-        "INSERT INTO \"user\" (id, name, email, email_verified, secret_key_hint, srp_salt, srp_verifier, public_key, encrypted_private_key, kdf_algorithm, kdf_iterations, kdf_schema_version) VALUES ($1, $2, $3, true, $4, $5, $6, $7, $8, 'pbkdf2-sha256', $9, 1)",
+        "INSERT INTO \"user\" (id, name, email, email_verified, secret_key_hint, srp_salt, srp_verifier, public_key, encrypted_private_key) VALUES ($1, $2, $3, true, $4, $5, $6, $7, $8)",
     )
     .bind(user_id)
     .bind(user_id)
@@ -3769,10 +3788,9 @@ pub(super) async fn insert_kdf_login_user(
     .bind(&crypto.srp_verifier)
     .bind(&crypto.public_key)
     .bind(&crypto.encrypted_private_key)
-    .bind(kdf_iterations)
     .execute(pool)
     .await
-    .expect("kdf login user should seed");
+    .expect("login user should seed");
 }
 
 async fn start_login_ok(app: &ApiTestApp, email: &str) -> serde_json::Value {
@@ -3781,7 +3799,7 @@ async fn start_login_ok(app: &ApiTestApp, email: &str) -> serde_json::Value {
         .api_json(
             Method::POST,
             "/api/v1/auth/login-attempts",
-            Some(json!({ "email": email, "clientPublicKey": ephemeral.public_key })),
+            Some(json!({ "email": email, "clientPublicKey": ephemeral.public_key, "serverName": TEST_SERVER_NAME })),
             unauthenticated_json_headers(),
         )
         .await;
@@ -3789,28 +3807,11 @@ async fn start_login_ok(app: &ApiTestApp, email: &str) -> serde_json::Value {
     response.body.clone()
 }
 
-async fn stored_kdf_row(pool: &PgPool, user_id: &str) -> (String, i32, i32) {
-    sqlx::query_as::<_, (String, i32, i32)>(
-        "SELECT kdf_algorithm, kdf_iterations, kdf_schema_version FROM \"user\" WHERE id = $1",
-    )
-    .bind(user_id)
-    .fetch_one(pool)
-    .await
-    .expect("kdf row should load")
-}
-
 #[tokio::test]
 async fn start_login_known_and_unknown_emails_return_identical_kdf_profiles() {
     with_api_test_app("start_login_indistinguishable_kdf", |app| async move {
         let known = build_auth_crypto_fixture("kdf-known", "pw-known");
-        insert_kdf_login_user(
-            &app.pool,
-            "kdf_user_known",
-            "known-kdf@example.com",
-            &known,
-            600_000,
-        )
-        .await;
+        insert_login_user(&app.pool, "kdf_user_known", "known-kdf@example.com", &known).await;
 
         let known_start = start_login_ok(&app, "known-kdf@example.com").await;
         let unknown_start = start_login_ok(&app, "unknown-kdf@example.com").await;
@@ -3824,14 +3825,7 @@ async fn start_login_known_and_unknown_emails_return_identical_kdf_profiles() {
 async fn a_login_starts_with_the_same_form_whether_there_is_an_account_or_not() {
     with_api_test_app("start_login_form", |app| async move {
         let crypto = build_auth_crypto_fixture("form", "password");
-        insert_kdf_login_user(
-            &app.pool,
-            "user_form",
-            "known@example.com",
-            &crypto,
-            600_000,
-        )
-        .await;
+        insert_login_user(&app.pool, "user_form", "known@example.com", &crypto).await;
         let form = |answer: serde_json::Value| {
             let fields = answer.as_object().unwrap().clone().into_iter();
             let lengths = fields.map(|(name, value)| {
@@ -3857,12 +3851,7 @@ async fn start_login_unknown_email_returns_stable_default_kdf_params() {
 
         // Unknown emails receive the current client default (not the floor) so
         // enumeration probes look identical to accounts created today.
-        assert_eq!(
-            first["kdfParams"]["iterations"],
-            json!(bittery_crypto_core::current_kdf_profile().iterations)
-        );
-        assert_eq!(first["kdfParams"]["algorithm"], json!("pbkdf2-sha256"));
-        assert_eq!(first["kdfParams"]["schemaVersion"], json!(1));
+        assert_eq!(first["kdfParams"], current_kdf_params());
 
         // Enumeration defence: identical, deterministic response across calls.
         assert_eq!(first["kdfParams"], second["kdfParams"]);
@@ -3897,7 +3886,7 @@ async fn finish_login_ok(
         .api_json(
             Method::POST,
             "/api/v1/auth/login-attempts",
-            Some(json!({ "email": email, "clientPublicKey": ephemeral.public_key })),
+            Some(json!({ "email": email, "clientPublicKey": ephemeral.public_key, "serverName": TEST_SERVER_NAME })),
             unauthenticated_json_headers(),
         )
         .await;
@@ -3911,7 +3900,6 @@ async fn finish_login_ok(
             .as_str()
             .expect("server public key should be returned"),
         &crypto.auth_password,
-        TEST_SRP_ITERATIONS,
     );
     let attempt_id = start.body["attemptId"]
         .as_str()
@@ -3942,12 +3930,11 @@ async fn finish_login_returns_the_team_badge_a_solo_account_shows() {
         |state| with_test_config(state, &[("BITTERY_STORAGE_CDN_URL", TEST_CDN_URL)]),
         |app| async move {
             let crypto = build_auth_crypto_fixture("login-badge", "login-badge-password");
-            insert_kdf_login_user(
+            insert_login_user(
                 &app.pool,
                 "login_badge_user",
                 "login-badge@example.com",
                 &crypto,
-                CURRENT_KDF_ITERATIONS as i32,
             )
             .await;
             seed_team(
@@ -3984,12 +3971,11 @@ async fn finish_login_returns_the_team_badge_a_solo_account_shows() {
 async fn finish_login_omits_the_team_badge_when_there_is_no_team() {
     with_api_test_app("finish_login_no_team_badge", |app| async move {
         let crypto = build_auth_crypto_fixture("login-teamless", "login-teamless-password");
-        insert_kdf_login_user(
+        insert_login_user(
             &app.pool,
             "login_teamless_user",
             "login-teamless@example.com",
             &crypto,
-            CURRENT_KDF_ITERATIONS as i32,
         )
         .await;
 
@@ -4003,96 +3989,73 @@ async fn finish_login_omits_the_team_badge_when_there_is_no_team() {
 }
 
 #[tokio::test]
-async fn signup_persists_only_the_exact_current_kdf_profile() {
+async fn signup_takes_only_the_exact_current_kdf_profile() {
     with_api_test_app("signup_kdf_round_trip", |app| async move {
-        let email = "kdf-signup@example.com";
         let crypto = build_auth_crypto_fixture("kdf-signup", "kdf-signup-pass");
-        let signup = app
-            .api_json(
-                Method::POST,
-                "/api/v1/auth/signups",
-                Some(signup_params(&crypto, email)),
-                unauthenticated_json_headers(),
-            )
-            .await;
-        signup.assert_contract_status();
-        assert_eq!(signup.body["success"], json!(true));
-        let user_id: String = query_scalar("SELECT id FROM \"user\"")
-            .fetch_one(&app.pool)
-            .await
-            .unwrap();
+        let signup = async |kdf_params: serde_json::Value| {
+            let mut params = signup_params(&crypto, "kdf-signup@example.com");
+            params["kdfParams"] = kdf_params;
+            let headers = unauthenticated_json_headers();
+            let path = "/api/v1/auth/signups";
+            app.api_json(Method::POST, path, Some(params), headers)
+                .await
+        };
+        let mut weak = current_kdf_params();
+        weak["iterations"] = json!(1);
+        let refused = signup(weak).await;
+        assert_problem(&refused.body, "BAD_REQUEST", "Invalid KDF parameters");
 
-        let (algorithm, iterations, schema_version) = stored_kdf_row(&app.pool, &user_id).await;
-        assert_eq!(algorithm, "pbkdf2-sha256");
-        assert_eq!(iterations, CURRENT_KDF_ITERATIONS as i32);
-        assert_eq!(schema_version, 1);
-
-        // Login echoes the stored params back for this user.
-        let start = start_login_ok(&app, email).await;
-        assert_eq!(
-            start["kdfParams"]["iterations"],
-            json!(CURRENT_KDF_ITERATIONS)
-        );
-
-        // Below-floor submission is rejected before the account is created.
-        let mut weak = signup_params(&crypto, "kdf-weak@example.com");
-        weak["kdfParams"] = kdf_params_json(310_000);
-        let below_floor = app
-            .api_json(
-                Method::POST,
-                "/api/v1/auth/signups",
-                Some(weak),
-                unauthenticated_json_headers(),
-            )
-            .await;
-        below_floor.assert_contract_status();
-        assert_problem(&below_floor.body, "BAD_REQUEST", "Invalid KDF parameters");
+        let taken = signup(current_kdf_params()).await;
+        assert_eq!(taken.body["success"], json!(true));
     })
     .await;
 }
 
+/// Somebody was lured to another Server, which passes everything on to this one.
 #[tokio::test]
-async fn change_password_rewrites_kdf_params_alongside_verifier() {
-    with_api_test_app("change_password_kdf", |app| async move {
-        let original = build_auth_crypto_fixture("kdf-change-orig", "orig-pass");
-        insert_kdf_login_user(
-            &app.pool,
-            "kdf_change_user",
-            "kdf-change@example.com",
-            &original,
-            CURRENT_KDF_ITERATIONS as i32,
-        )
-        .await;
-        let session = app.issue_session("kdf_change_user").await;
+async fn a_sign_in_that_was_meant_for_another_server_does_not_work_here() {
+    with_api_test_app("sign_in_for_another_server", |app| async move {
+        let crypto = build_auth_crypto_fixture("lured", "lured-password");
+        insert_login_user(&app.pool, "lured", "lured@example.com", &crypto).await;
+        let ephemeral = build_login_ephemeral_fixture();
+        let start = async |server_name: &str| {
+            let body = json!({
+                "email": "lured@example.com", "clientPublicKey": ephemeral.public_key,
+                "serverName": server_name,
+            });
+            let headers = unauthenticated_json_headers();
+            let path = "/api/v1/auth/login-attempts";
+            app.api_json(Method::POST, path, Some(body), headers).await
+        };
+        const LURE: &str = "origin:https://bittery.example.org";
+        for name in [LURE, "key:00", "origin:", "", "https://bittery.test"] {
+            let refused = start(name).await;
+            assert_eq!(refused.status, StatusCode::FORBIDDEN, "{name}");
+            assert_eq!(refused.body["code"], "SERVER_NAME_UNKNOWN");
+        }
 
-        let next = build_auth_crypto_fixture("kdf-change-next", "next-pass");
-        let change = app
+        // So the other Server has to name this one, but the proof that it gets still names itself.
+        let attempt = start(TEST_SERVER_NAME).await.body;
+        let salt = attempt["salt"].as_str().unwrap();
+        let client = SrpClient::default();
+        let private_key = client
+            .private_key_of(salt, &auth_key_of(&crypto.auth_password))
+            .unwrap();
+        let public = attempt["serverPublicKey"].as_str().unwrap();
+        let session = client.derive_session(&ephemeral.secret, public, salt, LURE, &private_key);
+        let id = attempt["attemptId"].as_str().unwrap();
+        let finished = app
             .api_json(
                 Method::POST,
-                "/api/v1/users/me/password-changes",
+                &format!("/api/v1/auth/login-attempts/{id}/finish"),
                 Some(json!({
-                    "srpSalt": next.srp_salt,
-                    "srpVerifier": next.srp_verifier,
-                    "encryptedPrivateKey": next.encrypted_private_key,
-                    "encryptedVaultKeys": [],
-                    "kdfParams": kdf_params_json(600_000),
+                    "clientPublicKey": ephemeral.public_key,
+                    "clientProof": session.unwrap().proof,
                 })),
-                authenticated_json_headers(&session.token),
+                unauthenticated_json_headers(),
             )
             .await;
-        change.assert_contract_status();
-        assert_eq!(change.body["success"], json!(true));
-
-        // Params written in the same transaction as the new verifier.
-        let (algorithm, iterations, schema_version) =
-            stored_kdf_row(&app.pool, "kdf_change_user").await;
-        assert_eq!(algorithm, "pbkdf2-sha256");
-        assert_eq!(iterations, 600_000);
-        assert_eq!(schema_version, 1);
-
-        // A subsequent login receives the new work factor.
-        let start = start_login_ok(&app, "kdf-change@example.com").await;
-        assert_eq!(start["kdfParams"]["iterations"], json!(600_000));
+        assert_eq!(finished.status, StatusCode::UNAUTHORIZED);
     })
     .await;
 }
@@ -4108,20 +4071,17 @@ async fn verifier_mutations_reject_every_noncurrent_kdf_profile() {
         )
         .await;
         let session = app.issue_session("kdf_policy_user").await;
+        let with = |field: &str, value: serde_json::Value| {
+            let mut profile = current_kdf_params();
+            profile[field] = value;
+            profile
+        };
         let invalid_profiles = [
-            kdf_params_json(310_000),
-            kdf_params_json(1_200_001),
-            kdf_params_json(u32::MAX),
-            json!({
-                "schemaVersion": 1,
-                "algorithm": "PBKDF2-SHA256",
-                "iterations": CURRENT_KDF_ITERATIONS,
-            }),
-            json!({
-                "schemaVersion": 2,
-                "algorithm": "pbkdf2-sha256",
-                "iterations": CURRENT_KDF_ITERATIONS,
-            }),
+            with("iterations", json!(5)),
+            with("memoryKib", json!(65_536)),
+            with("parallelism", json!(4)),
+            with("algorithm", json!("pbkdf2-sha256")),
+            with("schemaVersion", json!(1)),
         ];
 
         for profile in invalid_profiles {
@@ -4224,7 +4184,7 @@ pub(super) async fn credential_change(
         "srpVerifier": next.srp_verifier,
         "encryptedPrivateKey": next.encrypted_private_key,
         "encryptedVaultKeys": [{ "vaultId": fixture.vault_id, "encryptedVaultKey": own_vault_key(&fixture.vault_id, &fixture.user_id, 1), "vaultKeyVersion": 1 }],
-        "kdfParams": floor_kdf_params_json(),
+        "kdfParams": current_kdf_params(),
     });
     if change == "recovery" {
         body["recoveryToken"] = json!(begin_recovery(app, &fixture.email).await);
@@ -4425,7 +4385,7 @@ pub(super) async fn prove_login(
         .api_json(
             Method::POST,
             "/api/v1/auth/login-attempts",
-            Some(json!({ "email": email, "clientPublicKey": ephemeral.public_key })),
+            Some(json!({ "email": email, "clientPublicKey": ephemeral.public_key, "serverName": TEST_SERVER_NAME })),
             unauthenticated_json_headers(),
         )
         .await;
@@ -4435,7 +4395,6 @@ pub(super) async fn prove_login(
         started.body["salt"].as_str().unwrap(),
         started.body["serverPublicKey"].as_str().unwrap(),
         &crypto.auth_password,
-        TEST_SRP_ITERATIONS,
     );
     (
         started.body["attemptId"].as_str().unwrap().to_owned(),
@@ -4799,12 +4758,11 @@ async fn travel_mode_also_counts_for_a_new_device_and_ends_only_with_the_passwor
 async fn change_password_rolls_back_credentials_and_vault_keys_after_late_failure() {
     with_api_test_app("change_password_kdf_rollback", |app| async move {
         let original = build_auth_crypto_fixture("kdf-rollback-orig", "orig-pass");
-        insert_kdf_login_user(
+        insert_login_user(
             &app.pool,
             "kdf_rollback_user",
             "kdf-rollback@example.com",
-            &original,
-            CURRENT_KDF_ITERATIONS as i32,
+            &original
         )
         .await;
         seed_vault(
@@ -4838,8 +4796,8 @@ async fn change_password_rolls_back_credentials_and_vault_keys_after_late_failur
         .await
         .expect("failure trigger should install");
 
-        let before = sqlx::query_as::<_, (String, String, String, String, i32, i32)>(
-            "SELECT srp_salt, srp_verifier, encrypted_private_key, kdf_algorithm, kdf_iterations, kdf_schema_version FROM \"user\" WHERE id = $1",
+        let before = sqlx::query_as::<_, (String, String, String)>(
+            "SELECT srp_salt, srp_verifier, encrypted_private_key FROM \"user\" WHERE id = $1",
         )
         .bind("kdf_rollback_user")
         .fetch_one(&app.pool)
@@ -4856,7 +4814,7 @@ async fn change_password_rolls_back_credentials_and_vault_keys_after_late_failur
                         "vaultId": "kdf_rollback_vault",
                         "encryptedVaultKey": own_vault_key("kdf_rollback_vault", "kdf_rollback_user", 1), "vaultKeyVersion": 1,
                     }],
-                    "kdfParams": floor_kdf_params_json(),
+                    "kdfParams": current_kdf_params(),
                 })), authenticated_json_headers(&session.token))
             .await;
         assert_problem(
@@ -4865,8 +4823,8 @@ async fn change_password_rolls_back_credentials_and_vault_keys_after_late_failur
             "The server could not complete the request.",
         );
 
-        let after = sqlx::query_as::<_, (String, String, String, String, i32, i32)>(
-            "SELECT srp_salt, srp_verifier, encrypted_private_key, kdf_algorithm, kdf_iterations, kdf_schema_version FROM \"user\" WHERE id = $1",
+        let after = sqlx::query_as::<_, (String, String, String)>(
+            "SELECT srp_salt, srp_verifier, encrypted_private_key FROM \"user\" WHERE id = $1",
         )
         .bind("kdf_rollback_user")
         .fetch_one(&app.pool)

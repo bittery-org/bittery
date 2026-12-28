@@ -1,6 +1,5 @@
 use super::{
-    assert_item_write_access, attachment_upload_lifetime, base64_encoded_length,
-    encrypted_attachment_storage_size,
+    assert_item_write_access, attachment_upload_lifetime, encrypted_attachment_storage_size,
 };
 use crate::db::enums::VaultRole;
 use crate::domains::sessions::service::VerifiedSession;
@@ -534,20 +533,12 @@ fn assert_item_write_access_rejects_read_only_access() {
     assert_eq!(error.message, "write denied");
 }
 
+/// 40 bytes at the start, and 16 for each piece of 64 KiB.
 #[test]
-fn base64_encoded_length_uses_three_byte_chunks() {
-    assert_eq!(base64_encoded_length(0), 0);
-    assert_eq!(base64_encoded_length(1), 4);
-    assert_eq!(base64_encoded_length(2), 4);
-    assert_eq!(base64_encoded_length(3), 4);
-    assert_eq!(base64_encoded_length(4), 8);
-}
-
-#[test]
-fn encrypted_attachment_storage_size_accounts_for_metadata_overhead() {
-    assert_eq!(encrypted_attachment_storage_size(1), 98);
-    assert_eq!(encrypted_attachment_storage_size(3), 98);
-    assert_eq!(encrypted_attachment_storage_size(4), 102);
+fn a_sealed_file_is_a_little_longer() {
+    assert_eq!(encrypted_attachment_storage_size(1), 1 + 40 + 16);
+    assert_eq!(encrypted_attachment_storage_size(65_536), 65_536 + 40 + 16);
+    assert_eq!(encrypted_attachment_storage_size(65_537), 65_537 + 40 + 32);
 }
 
 #[test]
@@ -4053,7 +4044,7 @@ async fn vault_attachment_handlers_cover_presign_and_access_paths() {
 				.fetch_one(&app.pool)
 				.await
 				.expect("pending attachment storage size should load");
-				assert_eq!(pending_storage_size, 102);
+				assert_eq!(pending_storage_size, 60);
 
 				let invalid_envelope_version = app
 					.api_json(Method::POST, &format!("/api/v1/items/{}/attachments", fixture.active_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "attachmentId": "attachment_pending", "storageKey": "invalid-key", "encryptedAttachmentKey": "encrypted-attachment-key", "attachmentKeyIv": "attachment-key-iv", "attachmentKeyAlgorithm": "aes-gcm", "envelopeVersion": 0, "encryptedName": "encrypted-name", "encryptedContentType": "encrypted-content-type", "encryptionIv": "attachment-iv", "encryptedContentTypeIv": "content-type-iv", "encryptionAlgorithm": "aes-gcm", "fileSize": 4 })), owner_headers.clone())

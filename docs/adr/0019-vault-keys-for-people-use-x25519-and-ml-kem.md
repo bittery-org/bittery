@@ -136,6 +136,6 @@ from a quantum computer. These stay as they are:
   somebody else reads.
 - **Someone who has a quantum computer now** and controls the Server. The Server is still trusted for the first key of a person.
 
-AES-256-GCM, HKDF and PBKDF2 are symmetric, and no quantum computer that is foreseeable breaks them. They protect the keys of a person's
+AES-256-GCM, HKDF and Argon2id are symmetric, and no quantum computer that is foreseeable breaks them. They protect the keys of a person's
 own Vaults, and the private key itself. Only the copies that a Device keeps with waiting work were wrapped with RSA, also for own Vaults,
 and they use the new format now.

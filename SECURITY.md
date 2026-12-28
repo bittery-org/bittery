@@ -93,12 +93,12 @@ Bittery can look for your passwords in known data leaks. The check is off until 
 
 Your master password is brought into one spelling first (Unicode NFKC), because an "ü" is one character on some keyboards and two on others. Upper and lower case count, and nothing is cut off at the ends. Characters that only look different become the same, for example the different kinds of spaces. The password and your Secret Key are then combined into a single input using length-prefixed concatenation (preventing collision attacks) and processed through two stages:
 
-1. **PBKDF2-SHA256** with 600,000 iterations and your lowercase email as the salt, producing a 256-bit master key
+1. **Argon2id** with 48 MiB of memory, six passes and one lane, producing a 256-bit master key. The salt is a SHA-256 of a label and your email address in one spelling
 2. **HKDF-SHA256** splits this master key into two purpose-specific keys:
    - **Auth Key** (info: `"bittery-auth-key"`) — used for SRP-6a authentication
    - **Master Unlock Key** (info: `"bittery-unlock-key"`) — encrypts your vault keys and your private key
 
-The iteration count follows [OWASP recommendations](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) for PBKDF2-SHA256. The keys and intermediate values of this derivation are erased from memory with the Rust `zeroize` crate. Three things are not: a few characters at a time while the spelling of your password is unified, the numbers that the SRP-6a proof calculates with, because the library for them has no way to do it, and in a browser the copies of your password and of keys that JavaScript has held. They go when the memory is used again or the page is closed.
+Argon2id needs its memory for every single guess, which is what makes guessing on graphics cards expensive. The numbers are above what [OWASP recommends](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html), and [ADR 0021](docs/adr/0021-argon2id-and-a-sign-in-for-one-server.md) says why they are not higher. The keys and intermediate values of this derivation are erased from memory with the Rust `zeroize` crate. Three things are not: a few characters at a time while the spelling of your password is unified, the numbers that the SRP-6a proof calculates with, because the library for them has no way to do it, and in a browser the copies of your password and of keys that JavaScript has held. They go when the memory is used again or the page is closed.
 
 ### Secret Key
 
@@ -131,8 +131,10 @@ Bittery uses **AES-256-GCM** for symmetric encryption. Serialized payloads use t
 - **Key size**: 256 bits
 - **IV/Nonce**: 96 bits, cryptographically random, generated fresh for every encryption operation
 - **Authentication**: GCM provides authenticated encryption (AEAD) — tampering is detected automatically
-- **Context binding**: Item and attachment payloads are bound to deterministic entity context (`vaultId`, `entityId`, `entityType`, `version`, `userId`) to prevent ciphertext swapping across entities
+- **Context binding**: Items, and the key, the name and the type of an attachment, are bound to deterministic entity context (`vaultId`, `entityId`, `entityType`, `version`, `userId`) to prevent ciphertext swapping across entities
 - **Output format**: JSON containing base64-encoded ciphertext, IV, and algorithm identifier
+
+**The content of an attachment** has a format of its own, because a file is too large to open in one go. It is sealed in pieces of 64 KiB, each with AES-256-GCM and a tag of its own, under a key that is made anew for every upload and bound to the vault, the attachment and the person who uploaded it. Nothing of a piece is used before its tag was checked. Pieces cannot be exchanged, left out or added, and a file that was cut off is refused. The format is in [ADR 0022](docs/adr/0022-attachments-are-sealed-in-pieces.md).
 
 ### Asymmetric Encryption
 
@@ -178,13 +180,15 @@ Bittery uses the **Secure Remote Password (SRP-6a)** protocol ([RFC 5054](https:
 
 **How it works**:
 
-1. During **signup**, the client computes an SRP verifier (`v = g^x mod N`) from the Auth Key and sends it to the server along with a random salt. The server stores only the salt and verifier.
+1. During **signup**, the client computes an SRP verifier (`v = g^x mod N`, with `x` from HKDF-SHA256 over the Auth Key and the salt) and sends it to the server along with a random salt. The server stores only the salt and verifier.
 2. During **login**, a Diffie-Hellman-like key exchange occurs:
    - Client and server exchange ephemeral public values
    - Both sides independently compute a shared session key
    - Client sends a proof that it knows the password (without revealing it)
    - Server verifies the proof and responds with its own proof
 3. If successful, the server creates a random **session token** for the client and keeps only its SHA-256 hash.
+
+**The proof is for one server.** It contains the name of the server that your device means: its TLS key on a device that was paired with it, and its address everywhere else. A server refuses a name that is not its own. So a server that you were lured to cannot pass your sign-in on to the real one. For that your server has to know its addresses, from `WEB_APP_URL` and `CORS_ORIGIN`.
 
 At no point does the server see the password or the Auth Key. The verifier only lets somebody test guesses, and each guess needs the right Secret Key as well.
 
@@ -196,20 +200,20 @@ On a new device a sign-in needs the master password and the Secret Key, so a sto
 
 ### Login KDF Policy and Pinning
 
-During login challenge (`startLogin`), the server returns explicit KDF parameters (`schemaVersion`, `algorithm`, `iterations`, `salt`).
+During login challenge (`startLogin`), the server returns explicit KDF parameters (`schemaVersion`, `algorithm`, `memoryKib`, `iterations`, `parallelism`, `salt`).
 
 The client enforces:
-- `schemaVersion` must be `1`
-- `algorithm` must be `pbkdf2-sha256`
-- `iterations` must fall within `600,000`–`1,200,000` — the upper bound keeps a tampered challenge from imposing unbounded work
+- `schemaVersion` must be `2`
+- `algorithm` must be `argon2id`, with a `parallelism` of `1`
+- `memoryKib` must fall within `49,152`–`98,304` and `iterations` within `6`–`12`. The upper bounds keep a tampered challenge from imposing unbounded work
 - `salt` must be valid hex and at least 16 bytes
-- after the first successful login, the client pins the schema, the algorithm and the iterations locally; later logins reject another schema or algorithm and fewer iterations. A higher number replaces the pinned one once the login has succeeded
+- after the first successful login, the client pins the profile locally; later logins reject another schema or algorithm, less memory and fewer iterations. A higher number replaces the pinned one once the login has succeeded
 
 The salt is not pinned, because a new password brings a new one. It protects only the proof that you know the password: the keys that open your vaults are derived with your email address as the salt, and a different salt from the server makes the login fail.
 
 This blocks KDF downgrade/tampering attempts if the login challenge path is manipulated.
 
-The client bounds come from `packages/crypto/kdf-policy.json`, which the crypto core reads directly. The server declares the profile it serves independently, as constants in `apps/server/src/domains/auth/mod.rs` — the two are separate sources and must be changed together. See `docs/kdf-policy.md` for the deployment policy behind the numbers.
+The client bounds come from `packages/crypto/kdf-policy.json`, which the crypto core reads for the clients and the server. See `docs/kdf-policy.md` for the deployment policy behind the numbers.
 
 ### Session Management
 
@@ -287,7 +291,7 @@ A sign-in counts as refused before the server looks at it, and is taken back if 
 Account Password + Secret Key + Email
         │
         ▼
-   PBKDF2-SHA256 (600k iterations)
+   Argon2id (48 MiB, 6 passes)
         │
         ▼
    HKDF-SHA256 split
@@ -552,7 +556,7 @@ The browser profile keeps what you need to unlock again and to read your items o
 - your vaults and items as the server stores them, encrypted, with the wrapped vault keys
 - the session token, until the tab is closed
 
-It keeps neither your master password nor any copy of the Master Unlock Key, wrapped or not. Unlocking derives that key again from your password and the stored Secret Key. Somebody with a copy of the profile therefore still needs your master password. The Secret Key does not protect it in that case, so its strength matters: every guess costs 600,000 PBKDF2 rounds.
+It keeps neither your master password nor any copy of the Master Unlock Key, wrapped or not. Unlocking derives that key again from your password and the stored Secret Key. Somebody with a copy of the profile therefore still needs your master password. The Secret Key does not protect it in that case, so its strength matters: every guess costs six passes of Argon2id over 48 MiB of memory.
 
 Every app also remembers, on this device only, the last 20 passwords that Bittery made and you took along, and every older one that a login still waits for, so that a password you set on a website is not lost when Bittery locks before you saved it. It shows them for 30 days. They are sealed under the Master Unlock Key, never reach the server, and go when you sign out. One that is older than 30 days is deleted when the next password is made, and stays sealed on the device until then.
 
@@ -588,17 +592,19 @@ An entry is deleted after one year. That an account was deleted stays, with its 
 
 | Parameter | Value |
 |-----------|-------|
-| Key derivation | PBKDF2-SHA256 + HKDF-SHA256 |
-| PBKDF2 iterations | 600,000 (accepted range 600,000–1,200,000) |
+| Key derivation | Argon2id + HKDF-SHA256 |
+| Argon2id | 48 MiB, 6 passes, 1 lane (accepted: 48–96 MiB, 6–12 passes) |
 | Master key size | 256 bits |
 | Vault key size | 256 bits |
 | Symmetric encryption | AES-256-GCM (`AES-GCM-AAD-V1`) |
 | Ciphertext binding | Deterministic entity context for items and attachments |
+| Attachment content | AES-256-GCM in pieces of 64 KiB, a key for each upload |
 | GCM IV length | 96 bits (random per operation) |
 | Login KDF hardening | Baseline policy checks + local parameter pinning |
 | Asymmetric encryption | HPKE with X25519 and ML-KEM-768 (X-Wing), HKDF-SHA256 and AES-256-GCM |
 | SRP group | 4,096-bit safe prime (RFC 5054) |
 | SRP hash | SHA-256 |
+| SRP identity | The server that the sign-in is for |
 | Secret Key entropy | 135 bits |
 | Session token | 256 random bits, stored as a SHA-256 hash |
 | Session duration | Web 24 hours, desktop and phones 30 days |

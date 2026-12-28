@@ -1,12 +1,11 @@
 use super::{
     email::deliver_email_changed_notice,
-    enforce_window_limit, hash_normalized_email, recovery_key_proof_hash, validate_hex_string,
-    validate_own_keys, validate_resource_id, validated_name,
+    enforce_window_limit, hash_normalized_email, recovery_key_proof_hash, require_current_kdf,
+    validate_hex_string, validate_own_keys, validate_resource_id, validated_name,
     verification_code::{
         LockoutVerificationCodeOutcome, VerificationCodeService, VerificationPurpose,
     },
     CredentialsInput, EncryptedVaultKeyInput, StoreRecoveryKeyInput, UpdateEmailInput,
-    ValidatedKdfProfile,
 };
 use bittery_crypto_core::normalize_email;
 use serde_json::{json, Value};
@@ -77,7 +76,7 @@ pub(crate) async fn request_email_change_code(
         enforce_window_limit(app_state.rate_limiter.as_ref(), scope, &key, limit).await?;
     }
     let is_taken: bool =
-        query_scalar("SELECT EXISTS(SELECT 1 FROM \"user\" WHERE LOWER(email) = $1 AND id <> $2)")
+        query_scalar("SELECT EXISTS(SELECT 1 FROM \"user\" WHERE email = $1 AND id <> $2)")
             .bind(&new_email)
             .bind(&session.user_id)
             .fetch_one(&app_state.db_pool)
@@ -105,7 +104,7 @@ pub(crate) async fn update_email(
 ) -> Result<(), AppError> {
     require_recent_sign_in(session.password_proved_at)?;
     enforce_account_mutation_limit(app_state, session, SCOPE_UPDATE_EMAIL_USER).await?;
-    let kdf_profile = validate_credentials(&input.credentials)?;
+    validate_credentials(&input.credentials)?;
     let new_email = validated_email(&input.new_email)?;
     // A wrong code is counted here, where no later failure takes that back.
     let verification_id = if app_state.config.sends_mail() {
@@ -120,7 +119,6 @@ pub(crate) async fn update_email(
         &new_email,
         verification_id.as_deref(),
         &input,
-        kdf_profile,
     )
     .await?;
     deliver_email_changed_notice(&app_state.config, &old_email, language);
@@ -184,10 +182,10 @@ pub(crate) async fn change_password(
 ) -> Result<(), AppError> {
     require_recent_sign_in(session.password_proved_at)?;
     enforce_account_mutation_limit(app_state, session, SCOPE_CHANGE_PASSWORD_USER).await?;
-    let kdf_profile = validate_credentials(&input)?;
+    validate_credentials(&input)?;
 
     let mut transaction = begin_credential_change(&app_state.db_pool, session).await?;
-    replace_credentials(&mut transaction, session, &input, kdf_profile, None).await?;
+    replace_credentials(&mut transaction, session, &input, None).await?;
     query("UPDATE \"user\" SET password_changed_at = now() WHERE id = $1")
         .bind(&session.user_id)
         .execute(transaction.as_mut())
@@ -208,11 +206,11 @@ pub(crate) async fn regenerate_secret_key(
     require_recent_sign_in(session.password_proved_at)?;
     enforce_account_mutation_limit(app_state, session, SCOPE_REGENERATE_SECRET_KEY_USER).await?;
     validate_own_keys(&[], &[secret_key_hint])?;
-    let kdf_profile = validate_credentials(&input)?;
+    validate_credentials(&input)?;
 
     let mut transaction = begin_credential_change(&app_state.db_pool, session).await?;
     let kept = Some(session.session_id.as_str());
-    replace_credentials(&mut transaction, session, &input, kdf_profile, kept).await?;
+    replace_credentials(&mut transaction, session, &input, kept).await?;
     query("UPDATE \"user\" SET secret_key_hint = $1 WHERE id = $2")
         .bind(secret_key_hint)
         .bind(&session.user_id)
@@ -332,12 +330,12 @@ async fn log_change(
     .await
 }
 
-fn validate_credentials(input: &CredentialsInput) -> Result<ValidatedKdfProfile, AppError> {
+fn validate_credentials(input: &CredentialsInput) -> Result<(), AppError> {
     validate_hex_string(&input.srp_salt, "Invalid SRP salt")?;
     validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
     validate_own_keys(&[&input.encrypted_private_key], &[])?;
     validate_encrypted_vault_keys(&input.encrypted_vault_keys)?;
-    ValidatedKdfProfile::try_from(&input.kdf_params)
+    require_current_kdf(&input.kdf_params)
 }
 
 /// What every change of the credentials has in common. The old Recovery Key opens nothing any more, the
@@ -346,16 +344,12 @@ async fn replace_credentials(
     transaction: &mut Transaction<'_, Postgres>,
     session: &VerifiedSession,
     input: &CredentialsInput,
-    kdf_profile: ValidatedKdfProfile,
     kept: Option<&str>,
 ) -> Result<(), AppError> {
-    query("UPDATE \"user\" SET srp_salt = $1, srp_verifier = $2, encrypted_private_key = $3, encrypted_master_key = NULL, recovery_key_hint = NULL, recovery_key_proof_hash = NULL, recovery_key_created_at = NULL, kit_checked_at = NULL, kdf_algorithm = $4, kdf_iterations = $5, kdf_schema_version = $6 WHERE id = $7")
+    query("UPDATE \"user\" SET srp_salt = $1, srp_verifier = $2, encrypted_private_key = $3, encrypted_master_key = NULL, recovery_key_hint = NULL, recovery_key_proof_hash = NULL, recovery_key_created_at = NULL, kit_checked_at = NULL WHERE id = $4")
         .bind(&input.srp_salt)
         .bind(&input.srp_verifier)
         .bind(&input.encrypted_private_key)
-        .bind(kdf_profile.algorithm)
-        .bind(kdf_profile.iterations)
-        .bind(kdf_profile.schema_version)
         .bind(&session.user_id)
         .execute(transaction.as_mut())
         .await
@@ -379,7 +373,6 @@ async fn update_user_email_data(
     new_email: &str,
     verification_id: Option<&str>,
     input: &UpdateEmailInput,
-    kdf_profile: ValidatedKdfProfile,
 ) -> Result<String, AppError> {
     let mut transaction = begin_credential_change(&app_state.db_pool, session).await?;
     if let Some(verification_id) = verification_id {
@@ -391,7 +384,7 @@ async fn update_user_email_data(
         }
     }
     let (old_email, is_taken): (String, bool) = query_as(
-        "SELECT email, EXISTS(SELECT 1 FROM \"user\" other WHERE LOWER(other.email) = $1 AND other.id <> $2) FROM \"user\" WHERE id = $2",
+        "SELECT email, EXISTS(SELECT 1 FROM \"user\" other WHERE other.email = $1 AND other.id <> $2) FROM \"user\" WHERE id = $2",
     )
     .bind(new_email)
     .bind(&session.user_id)
@@ -404,14 +397,7 @@ async fn update_user_email_data(
             None => AppError::bad_request("The email address was not changed"),
         });
     }
-    replace_credentials(
-        &mut transaction,
-        session,
-        &input.credentials,
-        kdf_profile,
-        None,
-    )
-    .await?;
+    replace_credentials(&mut transaction, session, &input.credentials, None).await?;
     query("UPDATE \"user\" SET email = $1, email_verified = $2 WHERE id = $3")
         .bind(new_email)
         .bind(verification_id.is_some())

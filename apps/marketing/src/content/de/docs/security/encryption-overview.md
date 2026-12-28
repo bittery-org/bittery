@@ -11,7 +11,7 @@ Dein Gerät verwendet für die Anmeldung einen anderen Schlüssel als zum Öffne
 | Aufgabe | Verfahren | Wofür Bittery es verwendet |
 |---|---|---|
 | Verschlüsseln und Prüfen | AES-256-GCM | Einträge, Anhänge, eigene Tresorschlüssel und private Schlüssel |
-| Schlüssel ableiten | PBKDF2-SHA256 | 600.000 Durchläufe mit Master-Passwort, Secret Key und der E-Mail-Adresse als Salt |
+| Schlüssel ableiten | Argon2id | 48 MiB Speicher und 6 Durchläufe mit Master-Passwort, Secret Key und der E-Mail-Adresse als Salt |
 | Schlüssel trennen | HKDF-SHA256 | Auth Key für die Anmeldung und Master Unlock Key zum Entsperren |
 | Tresor freigeben | HPKE mit X25519 und ML-KEM-768 | Verschlüsselt den Tresorschlüssel für die andere Person |
 | Anmelden | SRP-6a | Gerät und Server prüfen ihre gegenseitigen Nachweise |
@@ -37,13 +37,16 @@ So erkennt Bittery zum Beispiel, wenn der verschlüsselte Inhalt eines Eintrags 
 
 Jede Datei hat einen eigenen Schlüssel. Beim Verschlüsseln von Dateischlüssel, Name und Dateityp bezeichnet `entityId` die Datei selbst. Ihre Zuordnung zu einem bestimmten Eintrag innerhalb des Tresors prüft Bittery damit nicht.
 
+Den Inhalt einer Datei verschlüsselt Bittery in Stücken von 64 KiB. Jedes hat einen eigenen Prüfwert, und dein Gerät verwendet nichts aus einem Stück, bevor es ihn geprüft hat. Stücke lassen sich nicht vertauschen, weglassen oder ergänzen.
+
 ## Anmeldung mit SRP-6a
 
 Das **Secure Remote Password**-Verfahren prüft die Anmeldung, ohne dass dein Gerät dein Master-Passwort oder dessen Hash an den Server sendet.
 
 1. **Beim Anlegen des Kontos** berechnet dein Gerät aus dem Auth Key und einem zufälligen Salt einen Prüfwert, den SRP-Verifier. Der Server speichert das Salt und den Prüfwert.
 2. **Bei der Anmeldung** tauschen Gerät und Server kurzlebige öffentliche Werte aus. Beide berechnen unabhängig voneinander denselben Sitzungsschlüssel.
-3. **Beide Seiten prüfen den Nachweis der Gegenseite.** Nach erfolgreicher Prüfung stellt der Server ein zufälliges Sitzungstoken aus. Er speichert nur dessen SHA-256-Hash.
+3. **Der Nachweis nennt den Server.** Er enthält die Adresse des Servers, den du meinst, oder auf einem gekoppelten Gerät dessen TLS-Schlüssel. Ein anderer Server kann deine Anmeldung deshalb nicht weiterreichen.
+4. **Beide Seiten prüfen den Nachweis der Gegenseite.** Nach erfolgreicher Prüfung stellt der Server ein zufälliges Sitzungstoken aus. Er speichert nur dessen SHA-256-Hash.
 
 Der SRP-Prüfwert allein öffnet keinen Tresor. Die Nachweise schützen den Austausch bei der Anmeldung. Sie setzen voraus, dass dein Gerät die unveränderte App ausführt.
 
@@ -61,11 +64,13 @@ Zu Beginn der Anmeldung liefert der Server mit `startLogin` ein Profil für die 
 
 | Feld | Zulässiger Wert |
 |---|---|
-| `schemaVersion` | `1` |
-| `algorithm` | `pbkdf2-sha256` |
-| `iterations` | 600.000 bis 1.200.000 Durchläufe |
+| `schemaVersion` | `2` |
+| `algorithm` | `argon2id` |
+| `memoryKib` | 49.152 bis 98.304 (48 bis 96 MiB) |
+| `iterations` | 6 bis 12 Durchläufe |
+| `parallelism` | 1 |
 
-Nach der ersten erfolgreichen Anmeldung speichert das Gerät das Profil. Danach lehnt es ein anderes Schema, ein anderes Verfahren und eine niedrigere Zahl von Durchläufen ab. Das SRP-Salt (`salt`) prüft Bittery getrennt. Es muss aus einer geraden Zahl von Hexadezimalzeichen bestehen und mindestens 16 Byte lang sein. Bei einem Passwortwechsel ändert es sich. Darum gehört es nicht zum gespeicherten KDF-Profil.
+Nach der ersten erfolgreichen Anmeldung speichert das Gerät das Profil. Danach lehnt es ein anderes Schema, ein anderes Verfahren sowie weniger Speicher oder weniger Durchläufe ab. Das SRP-Salt (`salt`) prüft Bittery getrennt. Es muss aus einer geraden Zahl von Hexadezimalzeichen bestehen und mindestens 16 Byte lang sein. Bei einem Passwortwechsel ändert es sich. Darum gehört es nicht zum gespeicherten KDF-Profil.
 
 ## Einen Tresor teilen
 

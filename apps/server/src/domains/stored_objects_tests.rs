@@ -314,7 +314,7 @@ async fn object_storage_is_asked_outside_the_write_order() {
     let started = Arc::new(tokio::sync::Notify::new());
     let release = Arc::new(tokio::sync::Notify::new());
     let storage =
-        RecordingObjectStorage::succeeding_with_delayed_head(102, started.clone(), release.clone());
+        RecordingObjectStorage::succeeding_with_delayed_head(60, started.clone(), release.clone());
     with_storage(storage, |app, _| async move {
         let session = app.issue_session("vault_owner_user").await;
         let headers = authenticated_json_headers(&session.token);

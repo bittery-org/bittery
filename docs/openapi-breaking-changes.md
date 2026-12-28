@@ -255,3 +255,21 @@ It no longer needs a Session of its own. Desktop and the Extension ship together
 no longer issues Sessions for the old handoff.
 
 - POST /api/v1/sessions/current/extension api path removed without deprecation
+
+## Argon2id, and a sign-in for one Server
+
+A profile of the derivation names the memory and the lanes, and a sign-in and a signup name the Server that they are for
+([ADR 0021](adr/0021-argon2id-and-a-sign-in-for-one-server.md)). Clients of before cannot sign in with an Account of now anyway.
+
+- POST /api/v1/auth/login-attempts added the new required request property `serverName`
+- POST /api/v1/auth/recovery-sessions/reset-password added the new required request property `kdfParams/memoryKib`
+- POST /api/v1/auth/recovery-sessions/reset-password added the new required request property `kdfParams/parallelism`
+- POST /api/v1/auth/signups added the new required request property `kdfParams/memoryKib`
+- POST /api/v1/auth/signups added the new required request property `kdfParams/parallelism`
+- POST /api/v1/auth/signups added the new required request property `serverName`
+- POST /api/v1/users/me/email-changes added the new required request property `kdfParams/memoryKib`
+- POST /api/v1/users/me/email-changes added the new required request property `kdfParams/parallelism`
+- POST /api/v1/users/me/password-changes added the new required request property `kdfParams/memoryKib`
+- POST /api/v1/users/me/password-changes added the new required request property `kdfParams/parallelism`
+- POST /api/v1/users/me/secret-key-rotations added the new required request property `kdfParams/memoryKib`
+- POST /api/v1/users/me/secret-key-rotations added the new required request property `kdfParams/parallelism`

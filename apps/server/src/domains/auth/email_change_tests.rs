@@ -39,7 +39,7 @@ async fn change(app: &ApiTestApp, user: &str, new_email: &str, code: Value) -> A
     let body = json!({
         "newEmail": new_email, "code": code, "srpSalt": "aa", "srpVerifier": "bb",
         "encryptedPrivateKey": "private", "encryptedVaultKeys": [],
-        "kdfParams": { "schemaVersion": 1, "algorithm": "pbkdf2-sha256", "iterations": 600000 }
+        "kdfParams": crate::test_support::current_kdf_params()
     });
     send(app, user, "email-changes", body).await
 }

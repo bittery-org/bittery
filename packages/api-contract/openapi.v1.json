@@ -7066,6 +7066,7 @@
           "REMOVED_FROM_TEAM",
           "ACCOUNT_DELETED",
           "SERVER_CLOSED",
+          "SERVER_NAME_UNKNOWN",
           "SHARE_LINKS_DISABLED",
           "CONFLICT",
           "RATE_LIMITED",
@@ -7495,13 +7496,25 @@
         "required": [
           "schemaVersion",
           "algorithm",
-          "iterations"
+          "memoryKib",
+          "iterations",
+          "parallelism"
         ],
         "properties": {
           "algorithm": {
             "type": "string"
           },
           "iterations": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "memoryKib": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "parallelism": {
             "type": "integer",
             "format": "int32",
             "minimum": 0
@@ -7519,13 +7532,25 @@
         "required": [
           "schemaVersion",
           "algorithm",
-          "iterations"
+          "memoryKib",
+          "iterations",
+          "parallelism"
         ],
         "properties": {
           "algorithm": {
             "type": "string"
           },
           "iterations": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "memoryKib": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "parallelism": {
             "type": "integer",
             "format": "int32",
             "minimum": 0
@@ -9158,6 +9183,7 @@
       "SignupRequest": {
         "type": "object",
         "required": [
+          "serverName",
           "userId",
           "vaultId",
           "email",
@@ -9212,6 +9238,10 @@
           },
           "secretKeyHint": {
             "type": "string"
+          },
+          "serverName": {
+            "type": "string",
+            "description": "See `startLogin`."
           },
           "srpSalt": {
             "type": "string"
@@ -9268,6 +9298,7 @@
         "type": "object",
         "required": [
           "email",
+          "serverName",
           "clientPublicKey"
         ],
         "properties": {
@@ -9276,6 +9307,10 @@
           },
           "email": {
             "type": "string"
+          },
+          "serverName": {
+            "type": "string",
+            "description": "The Server that the client means: `key:` and the SHA-256 of its paired TLS key in hexadecimal, or `origin:`\nand the origin that the client connects to. The proof names it as the identity `I` of RFC 5054."
           }
         },
         "additionalProperties": false

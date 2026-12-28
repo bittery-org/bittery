@@ -86,8 +86,15 @@ impl AuthHttpClient<'_> {
         } = &answer
         {
             let problem = server_problem(headers, body);
-            if problem.is_some_and(|it| it.code == ErrorCode::ServerClosed) {
-                return Err(server_closed());
+            match problem.map(|it| it.code) {
+                Some(ErrorCode::ServerClosed) => return Err(server_closed()),
+                Some(ErrorCode::ServerNameUnknown) => {
+                    return Err(RuntimeError::new(
+                        RuntimeErrorCode::ServerNameUnknown,
+                        "the Server does not go by this address",
+                    ))
+                }
+                _ => {}
             }
         }
         if let HttpResponse::Completed {

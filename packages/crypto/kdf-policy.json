@@ -1,7 +1,9 @@
 {
-	"schemaVersion": 1,
-	"algorithm": "pbkdf2-sha256",
-	"minimumIterations": 600000,
-	"defaultIterations": 600000,
-	"maximumIterations": 1200000
+	"schemaVersion": 2,
+	"algorithm": "argon2id",
+	"memoryKib": 49152,
+	"maximumMemoryKib": 98304,
+	"iterations": 6,
+	"maximumIterations": 12,
+	"parallelism": 1
 }

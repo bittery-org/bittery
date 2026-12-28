@@ -274,6 +274,15 @@ impl<'transport> AuthHttpClient<'transport> {
         self.base_url.as_str().trim_end_matches('/').to_owned()
     }
 
+    /// Which Server this client means, for the proof of a sign-in: the one with the key that the Device was paired
+    /// with, whatever its address is at the moment, or the one at this origin.
+    pub(crate) fn server_name(&self) -> String {
+        match self.tls_pin() {
+            Some(key) => format!("key:{}", hex::encode(key)),
+            None => format!("origin:{}", self.base_url.origin().ascii_serialization()),
+        }
+    }
+
     pub(crate) fn door(&self) -> Option<&DoorSecret> {
         self.door.as_ref()
     }
@@ -2732,7 +2741,7 @@ mod tests {
                 "application/json",
                 json!({
                     "attemptId": "attempt /?",
-                    "kdfParams": { "algorithm": "pbkdf2", "iterations": 600000, "schemaVersion": 1 },
+                    "kdfParams": { "algorithm": "argon2id", "memoryKib": 49152, "iterations": 6, "parallelism": 1, "schemaVersion": 2 },
                     "salt": "salt",
                     "serverPublicKey": "server-public-key"
                 }),
@@ -2781,6 +2790,7 @@ mod tests {
         let attempt = client
             .start_login(
                 &StartLoginRequest {
+                    server_name: "origin:https://vault.example.test".into(),
                     client_public_key: "client-public-key".into(),
                     email: "alice@example.test".into(),
                 },
@@ -2823,7 +2833,7 @@ mod tests {
                 serde_json::from_value::<Vec<u8>>(requests[0]["body"].clone()).unwrap()
             )
             .unwrap(),
-            r#"{"email":"alice@example.test","clientPublicKey":"client-public-key"}"#
+            r#"{"email":"alice@example.test","clientPublicKey":"client-public-key","serverName":"origin:https://vault.example.test"}"#
         );
         assert_eq!(
             String::from_utf8(
@@ -3116,9 +3126,11 @@ mod tests {
                 json!({
                     "attemptId": "attempt-1",
                     "kdfParams": {
-                        "algorithm": "pbkdf2",
-                        "iterations": 1,
-                        "schemaVersion": 1,
+                        "algorithm": "argon2id",
+                        "memoryKib": 49152,
+                        "iterations": 6,
+                        "parallelism": 1,
+                        "schemaVersion": 2,
                         "unexpectedNested": true
                     },
                     "salt": "salt",
@@ -3159,6 +3171,7 @@ mod tests {
             client
                 .start_login(
                     &StartLoginRequest {
+                        server_name: "origin:https://vault.example.test".into(),
                         client_public_key: "key".into(),
                         email: "alice@example.test".into(),
                     },
@@ -3197,6 +3210,7 @@ mod tests {
             assert!(client
                 .start_login(
                     &StartLoginRequest {
+                        server_name: "origin:https://vault.example.test".into(),
                         client_public_key: "key".into(),
                         email: "alice@example.test".into(),
                     },

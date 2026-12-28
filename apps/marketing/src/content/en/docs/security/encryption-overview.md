@@ -11,7 +11,7 @@ Your device uses separate keys to sign in and unlock your vaults. Each vault als
 | Task | Method | How Bittery uses it |
 |---|---|---|
 | Encrypt and verify | AES-256-GCM | Protects items, attachments, your own vault keys, and private keys |
-| Derive a key | PBKDF2-SHA256 | Runs 600,000 rounds with your master password and Secret Key, using your email address as the salt |
+| Derive a key | Argon2id | Takes 48 MiB of memory and 6 passes with your master password and Secret Key, using your email address as the salt |
 | Derive separate keys | HKDF-SHA256 | Produces the auth key for sign-in and the master unlock key for unlocking |
 | Share a vault | HPKE with X25519 and ML-KEM-768 | Encrypts the vault key for the other person |
 | Sign in | SRP-6a | Your device and the server verify each other’s proofs |
@@ -37,13 +37,16 @@ For example, Bittery can tell if the encrypted contents of one item turn up in a
 
 Each file has its own key. When Bittery encrypts the file key, name, and type, `entityId` identifies the file itself. This check can’t tell which item in the vault the file belongs to.
 
+The content of a file is encrypted in pieces of 64 KiB. Each has its own authentication tag, and your device uses nothing of a piece before it has checked the tag. Pieces can’t be exchanged, left out, or added.
+
 ## SRP-6a sign-in
 
 With the **Secure Remote Password** protocol, your device can prove that you know your credentials without sending the server your master password or a hash of it.
 
 1. **When you create your account**, your device uses the auth key and a random salt to calculate an SRP verifier. The server stores the salt and verifier.
 2. **When you sign in**, your device and the server exchange short-lived public values. Each independently derives the same session key.
-3. **Each side verifies the other’s proof.** Once verification succeeds, the server issues a random session token and stores only its SHA-256 hash.
+3. **The proof names the server.** It contains the address or, on a paired device, the TLS key of the server you mean. Another server can’t pass your sign-in on.
+4. **Each side verifies the other’s proof.** Once verification succeeds, the server issues a random session token and stores only its SHA-256 hash.
 
 The SRP verifier alone can’t open a vault. The proofs protect the sign-in exchange and assume the app running on your device hasn’t been tampered with.
 
@@ -61,11 +64,13 @@ At the start of sign-in, the server returns a key derivation (KDF) profile in it
 
 | Field | Allowed value |
 |---|---|
-| `schemaVersion` | `1` |
-| `algorithm` | `pbkdf2-sha256` |
-| `iterations` | 600,000 to 1,200,000 rounds |
+| `schemaVersion` | `2` |
+| `algorithm` | `argon2id` |
+| `memoryKib` | 49,152 to 98,304 (48 to 96 MiB) |
+| `iterations` | 6 to 12 passes |
+| `parallelism` | 1 |
 
-Your device saves the profile after your first successful sign-in. It then rejects changes to the schema or algorithm and any decrease in the number of rounds. Bittery checks the SRP salt (`salt`) separately. It must contain an even number of hexadecimal characters and represent at least 16 bytes. The salt changes when you change your password, so Bittery leaves it out of the saved KDF profile.
+Your device saves the profile after your first successful sign-in. It then rejects changes to the schema or algorithm and any decrease in memory or passes. Bittery checks the SRP salt (`salt`) separately. It must contain an even number of hexadecimal characters and represent at least 16 bytes. The salt changes when you change your password, so Bittery leaves it out of the saved KDF profile.
 
 ## Share a vault
 

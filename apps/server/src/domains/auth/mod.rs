@@ -1,5 +1,6 @@
 #[cfg(test)]
 use bittery_crypto_core::normalize_email;
+use bittery_crypto_core::{is_current_kdf_profile, KdfProfile};
 use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -15,12 +16,10 @@ use crate::{
         rate_limit::{self, rate_limited_error, RateLimiter, WindowLimit},
         validate_resource_id,
     },
+    AppState,
 };
 
 const JWT_ISSUER: &str = "bittery";
-const CURRENT_KDF_SCHEMA_VERSION: u32 = 1;
-const CURRENT_KDF_ALGORITHM: &str = "pbkdf2-sha256";
-const CURRENT_KDF_ITERATIONS: u32 = 600_000;
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -66,53 +65,25 @@ pub(crate) struct MeResponse {
     pub created_at: String,
 }
 
-/// KDF parameters the client derived its SRP verifier with.
-///
-/// The salt is transported separately as `srp_salt`; these fields describe the
-/// algorithm/work factor so login can be reproduced and so verifier-producing
-/// API requests can enforce the exact current server profile.
-#[derive(Debug, Clone)]
-pub struct KdfParamsInput {
-    pub schema_version: u32,
-    pub algorithm: String,
-    pub iterations: u32,
+/// The verifier has to come from the one profile that `startLogin` names. With a second one, the answer for an
+/// address without an Account would need one of the two as well.
+fn require_current_kdf(profile: &KdfProfile) -> Result<(), AppError> {
+    let is_current = is_current_kdf_profile(profile);
+    is_current
+        .then_some(())
+        .ok_or_else(|| AppError::bad_request("Invalid KDF parameters"))
 }
 
-/// A client profile accepted for persistence by a verifier-producing request.
-///
-/// This is deliberately stricter than the client-side profile window: while
-/// clients may validate a bounded future work factor, the server persists one
-/// exact profile so known and unknown `startLogin` responses remain
-/// indistinguishable. Introducing another stored profile requires a
-/// deterministic decoy/negotiation design before deployment.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct ValidatedKdfProfile {
-    pub(crate) schema_version: i32,
-    pub(crate) algorithm: &'static str,
-    pub(crate) iterations: i32,
-}
-
-impl TryFrom<&KdfParamsInput> for ValidatedKdfProfile {
-    type Error = AppError;
-
-    fn try_from(params: &KdfParamsInput) -> Result<Self, Self::Error> {
-        if params.schema_version != CURRENT_KDF_SCHEMA_VERSION
-            || params.algorithm != CURRENT_KDF_ALGORITHM
-            || params.iterations != CURRENT_KDF_ITERATIONS
-        {
-            return Err(AppError::bad_request("Invalid KDF parameters"));
-        }
-
-        Ok(Self {
-            schema_version: CURRENT_KDF_SCHEMA_VERSION as i32,
-            algorithm: CURRENT_KDF_ALGORITHM,
-            iterations: CURRENT_KDF_ITERATIONS as i32,
-        })
-    }
+/// A client says which Server it means, and its sign-in proof holds for that one alone. So a Server that somebody
+/// was lured to cannot sign in here with what it gets.
+fn require_own_name(app_state: &AppState, name: &str) -> Result<(), AppError> {
+    let is_own = app_state.config.server.is_called(name);
+    is_own.then_some(()).ok_or_else(AppError::another_server)
 }
 
 #[derive(Debug, Clone)]
 pub struct SignupInput {
+    pub server_name: String,
     pub invitation_token: Option<String>,
     pub user_id: String,
     pub vault_id: String,
@@ -128,7 +99,7 @@ pub struct SignupInput {
     pub recovery_key_hint: String,
     pub recovery_key_proof: String,
     pub encrypted_vault_key: String,
-    pub kdf_params: KdfParamsInput,
+    pub kdf_params: KdfProfile,
 }
 
 #[derive(Debug, Clone)]
@@ -147,6 +118,7 @@ pub struct AuthVaultKeyResponse {
 #[derive(Debug, Clone)]
 pub struct StartLoginInput {
     pub email: String,
+    pub server_name: String,
     pub client_public_key: String,
 }
 
@@ -162,7 +134,21 @@ pub struct FinishLoginInput {
 pub(crate) struct KdfParamsResponse {
     pub schema_version: u32,
     pub algorithm: String,
+    pub memory_kib: u32,
     pub iterations: u32,
+    pub parallelism: u32,
+}
+
+impl From<KdfProfile> for KdfParamsResponse {
+    fn from(profile: KdfProfile) -> Self {
+        Self {
+            schema_version: profile.schema_version,
+            algorithm: profile.algorithm,
+            memory_kib: profile.memory_kib,
+            iterations: profile.iterations,
+            parallelism: profile.parallelism,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -255,7 +241,7 @@ pub struct ResetPasswordInput {
     pub current_recovery_key_proof: String,
     pub secret_key_hint: String,
     pub encrypted_vault_keys: Vec<EncryptedVaultKeyInput>,
-    pub kdf_params: KdfParamsInput,
+    pub kdf_params: KdfProfile,
 }
 
 #[derive(Debug, Clone)]
@@ -272,7 +258,7 @@ pub struct CredentialsInput {
     pub srp_verifier: String,
     pub encrypted_private_key: String,
     pub encrypted_vault_keys: Vec<EncryptedVaultKeyInput>,
-    pub kdf_params: KdfParamsInput,
+    pub kdf_params: KdfProfile,
 }
 
 #[derive(Debug, Clone)]

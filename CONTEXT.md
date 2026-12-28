@@ -78,7 +78,7 @@ The client-generated document holding a user's Secret Key and Recovery Key, show
 _Avoid_: Recovery Kit, backup file
 
 **KDF profile**:
-The password-stretching parameters (algorithm and iteration count) the server declares at login. The client pins them after first use so they can never be silently weakened.
+The password-stretching parameters (algorithm, memory and iteration count) the server declares at login. The client pins them after first use so they can never be silently weakened.
 _Avoid_: KDF params, iteration settings
 
 **Key rotation**:

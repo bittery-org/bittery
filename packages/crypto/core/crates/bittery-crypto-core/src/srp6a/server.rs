@@ -43,7 +43,7 @@ impl SrpServer {
     /// * `server_secret_ephemeral` - Server's secret ephemeral (b)
     /// * `client_public_ephemeral` - Client's public ephemeral (A)
     /// * `salt` - User's salt
-    /// * `username` - Username
+    /// * `server` - Which Server this is, as the client names it in its proof
     /// * `verifier` - User's verifier (v)
     /// * `client_session_proof` - Client's proof (M1)
     ///
@@ -54,7 +54,7 @@ impl SrpServer {
         server_secret_ephemeral: &str,
         client_public_ephemeral: &str,
         salt: &str,
-        username: &str,
+        server: &str,
         verifier: &str,
         client_session_proof: &str,
     ) -> Result<Session, CryptoError> {
@@ -79,7 +79,7 @@ impl SrpServer {
         let big_k = self.protocol.hash_values(&[&big_s]);
         let expected_m = self
             .protocol
-            .client_proof(username, &s, &big_a, &big_b, &big_k);
+            .client_proof(server, &s, &big_a, &big_b, &big_k);
         if !SrpInt::from_hex(client_session_proof)?.equals(&expected_m) {
             return Err(CryptoError::InvalidSessionProof);
         }
@@ -126,14 +126,10 @@ mod tests {
         let client = SrpClient::default();
         let server = SrpServer::default();
 
-        let username = "testuser";
-        let password = "secretpassword123";
-
+        let name = "origin:https://bittery.example.com";
         // Registration: Client generates salt and verifier
         let salt = client.generate_salt();
-        let private_key = client
-            .derive_safe_private_key(&salt, password, Some(1000))
-            .unwrap(); // Low iterations for testing
+        let private_key = client.private_key_of(&salt, &[7; 32]).unwrap();
         let verifier = client.derive_verifier(&private_key).unwrap();
 
         // Login Step 1: Client generates ephemeral
@@ -148,7 +144,7 @@ mod tests {
                 &client_ephemeral.secret,
                 &server_ephemeral.public,
                 &salt,
-                username,
+                name,
                 &private_key,
             )
             .expect("Client session derivation failed");
@@ -159,7 +155,7 @@ mod tests {
                 &server_ephemeral.secret,
                 &client_ephemeral.public,
                 &salt,
-                username,
+                name,
                 &verifier,
                 &client_session.proof,
             )
@@ -232,21 +228,15 @@ mod tests {
         let client = SrpClient::default();
         let server = SrpServer::default();
 
-        let username = "testuser";
-        let correct_password = "correctpassword";
-        let wrong_password = "wrongpassword";
+        let name = "origin:https://bittery.example.com";
 
         // Register with correct password
         let salt = client.generate_salt();
-        let correct_private_key = client
-            .derive_safe_private_key(&salt, correct_password, Some(1000))
-            .unwrap();
+        let correct_private_key = client.private_key_of(&salt, &[7; 32]).unwrap();
         let verifier = client.derive_verifier(&correct_private_key).unwrap();
 
         // Try to login with wrong password
-        let wrong_private_key = client
-            .derive_safe_private_key(&salt, wrong_password, Some(1000))
-            .unwrap();
+        let wrong_private_key = client.private_key_of(&salt, &[8; 32]).unwrap();
         let client_ephemeral = client.generate_ephemeral();
         let server_ephemeral = server.generate_ephemeral(&verifier).unwrap();
 
@@ -255,7 +245,7 @@ mod tests {
                 &client_ephemeral.secret,
                 &server_ephemeral.public,
                 &salt,
-                username,
+                name,
                 &wrong_private_key,
             )
             .expect("Client session derivation should succeed");
@@ -265,12 +255,40 @@ mod tests {
             &server_ephemeral.secret,
             &client_ephemeral.public,
             &salt,
-            username,
+            name,
             &verifier,
             &client_session.proof,
         );
 
         assert!(matches!(result, Err(CryptoError::InvalidSessionProof)));
+    }
+
+    /// Somebody signs in at a Server that passes everything on to the one where the Account is.
+    #[test]
+    fn a_proof_for_one_server_does_not_open_another() {
+        let (client, server) = (SrpClient::default(), SrpServer::default());
+        let salt = client.generate_salt();
+        let private_key = client.private_key_of(&salt, &[7; 32]).unwrap();
+        let verifier = client.derive_verifier(&private_key).unwrap();
+        let ours = client.generate_ephemeral();
+        let theirs = server.generate_ephemeral(&verifier).unwrap();
+        let passed_on = |typed: &str| {
+            let session =
+                client.derive_session(&ours.secret, &theirs.public, &salt, typed, &private_key);
+            server.derive_session(
+                &theirs.secret,
+                &ours.public,
+                &salt,
+                "origin:https://bittery.example.com",
+                &verifier,
+                &session.unwrap().proof,
+            )
+        };
+        assert!(passed_on("origin:https://bittery.example.com").is_ok());
+        for other in ["origin:https://bittery.example.org", ""] {
+            let refused = passed_on(other);
+            assert!(matches!(refused, Err(CryptoError::InvalidSessionProof)));
+        }
     }
 
     #[test]

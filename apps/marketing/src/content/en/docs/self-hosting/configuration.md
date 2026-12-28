@@ -36,7 +36,7 @@ Only consider HTTP between machines on a private network that already protects d
 | Variable | Default | What it controls |
 |---|---|---|
 | `BITTERY_ALLOW_INSECURE_HTTP` | `false` | Tells apps whether the server allows unencrypted HTTP between machines. |
-| `CORS_ORIGIN` | `https://${DOMAIN}` in Compose | Allowed origins for API requests. Separate multiple origins with commas and leave out paths. |
+| `CORS_ORIGIN` | `https://${DOMAIN}` in Compose | Allowed origins for API requests, and further addresses of this server. People can only sign in at `WEB_APP_URL` and at the addresses listed here. Separate multiple origins with commas and leave out paths. |
 | `REQUEST_TIMEOUT_SECONDS` | `30` | Time limit in seconds for regular HTTP requests. It doesn’t apply to the persistent sync event stream. |
 | `DATABASE_MAX_CONNECTIONS` | `5` in Compose | Maximum PostgreSQL connections per server. Required when `NODE_ENV=production`. |
 | `DATABASE_ACQUIRE_TIMEOUT_SECONDS` | `5` | Seconds a request can wait for a free database connection before it fails. |

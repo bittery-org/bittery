@@ -1,6 +1,6 @@
 # All cryptography lives in one Rust core, compiled per platform
 
-Every primitive — PBKDF2/HKDF derivation, `AES-GCM-AAD-V1`, SRP-6a, Secret Key generation, and what
+Every primitive — Argon2id/HKDF derivation, `AES-GCM-AAD-V1`, SRP-6a, Secret Key generation, and what
 wraps a Vault key for a person ([ADR 0019](0019-vault-keys-for-people-use-x25519-and-ml-kem.md)) — is implemented once in `packages/crypto/core/crates/bittery-crypto-core`.
 Web runs the Runtime in a WASM worker. Desktop, Android and iOS run it natively.
 The Extension uses Desktop’s Runtime through the local browser connection

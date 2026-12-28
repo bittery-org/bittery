@@ -86,7 +86,6 @@ dependencies = [
  "base64",
  "cbc",
  "ciborium",
- "ghash",
  "hex",
  "hkdf",
  "hmac",

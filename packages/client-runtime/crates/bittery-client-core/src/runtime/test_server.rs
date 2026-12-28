@@ -15,9 +15,11 @@ use crate::{
 };
 use async_trait::async_trait;
 use bittery_crypto_core::{
+    attachment_blob::{AttachmentBlobEncryptor, AttachmentBlobScope},
     decrypt_with_aad, encrypt_vault_key_for_member, encrypt_vault_key_with_muk, encrypt_with_aad,
-    rewrap_attachment_key, srp6a::Ephemeral, AadContext, EncryptedData, SrpServer,
-    VaultKeyWrapContext,
+    rewrap_attachment_key,
+    srp6a::Ephemeral,
+    AadContext, EncryptedData, SrpServer, VaultKeyWrapContext,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -175,7 +177,7 @@ pub(super) struct ServerState {
     /// What this User is called, and when they showed that they have their Emergency Kit.
     pub(super) name: String,
     pub(super) kit_checked_at: Option<&'static str>,
-    login_attempts: BTreeMap<String, Ephemeral>,
+    login_attempts: BTreeMap<String, (Ephemeral, String)>,
     /// The service that knows leaked passwords: whole hashes, and how often each was found.
     pub(super) leaks: Vec<(String, u64)>,
     pub(super) asked_about_leaks: Vec<Received>,
@@ -553,13 +555,13 @@ impl ServerState {
 
     /// Whoever proves the password gets what the Server returns for it.
     fn prove(&mut self, attempt_id: &str, body: &Value) -> Option<String> {
-        let ephemeral = self.login_attempts.remove(attempt_id)?;
+        let (ephemeral, server_name) = self.login_attempts.remove(attempt_id)?;
         let srp = SrpServer::default();
         let session = srp.derive_session(
             &ephemeral.secret,
             body["clientPublicKey"].as_str()?,
             &self.credentials.srp_salt,
-            "",
+            &server_name,
             &self.credentials.srp_verifier,
             body["clientProof"].as_str()?,
         );
@@ -580,11 +582,14 @@ impl ServerState {
                 "serverPublicKey": ephemeral.public,
                 "kdfParams": {
                     "algorithm": kdf.algorithm,
+                    "memoryKib": kdf.memory_kib,
                     "iterations": self.kdf_iterations.unwrap_or(kdf.iterations),
+                    "parallelism": kdf.parallelism,
                     "schemaVersion": kdf.schema_version
                 }
             });
-            self.login_attempts.insert(id, ephemeral);
+            let server_name = text(&request.json(), "serverName");
+            self.login_attempts.insert(id, (ephemeral, server_name));
             return Some(completed(201, &answer));
         };
         let attempt_id = attempt_id.trim_end_matches("/finish");
@@ -1476,11 +1481,11 @@ pub(super) fn seal_item(item: &mut AuthorityItemRecord, content: &ItemDraft, key
 
 /// What is stored for the file of `add_file`.
 pub(super) fn stored_file(vault_id: &str) -> Vec<u8> {
-    use base64::Engine as _;
-    let content = base64::engine::general_purpose::STANDARD.encode("text");
-    let scope = seal_scope(vault_id, "file", "attachment_blob", 1);
-    let sealed = encrypt_with_aad(&content, &[13; 32], &scope).unwrap();
-    serde_json::to_vec(&sealed).unwrap()
+    let scope = AttachmentBlobScope::new(vault_id.into(), "file".into(), USER.into());
+    let mut encryptor = AttachmentBlobEncryptor::new(&[13; 32], &scope).unwrap();
+    let mut sealed = encryptor.push(b"text");
+    sealed.extend(encryptor.finish());
+    sealed
 }
 
 pub(super) fn json_network_failure() -> Value {

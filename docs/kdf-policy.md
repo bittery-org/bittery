@@ -1,27 +1,27 @@
 # KDF deployment policy
 
-Bittery supports one persisted password-derivation profile before launch:
-PBKDF2-SHA256 with schema version 1 and 600,000 iterations.
+Bittery has one password-derivation profile: Argon2id (version 0x13) with 48 MiB of memory, six passes and one lane, schema version 2.
+It stands in `packages/crypto/kdf-policy.json`, which the crypto core reads for the clients and the Server.
+[ADR 0021](adr/0021-argon2id-and-a-sign-in-for-one-server.md) says why.
 
-Clients accept canonical server profiles from 600,000 through 1,200,000
-iterations so a controlled future increase can be processed without accepting
-unbounded work factors. Verifier-producing server operations still require the
-exact current 600,000-iteration profile.
+Clients accept a Server profile with 48 to 96 MiB and 6 to 12 passes, so that a later increase works without accepting any amount
+of work. The Server takes a new verifier only with exactly the current profile.
 
-Known and unknown login responses deliberately expose the same current profile.
-Introducing another stored profile requires deterministic decoy profiles or a
-different enumeration-resistant negotiation design before deployment.
+Every answer that starts a sign-in names the same profile, whether there is an Account or not. A second stored profile needs
+deterministic decoy profiles or another design that tells nobody which address has an Account.
 
 ## How the keys are derived
 
 1. The master password is brought into Unicode NFKC and written as UTF-8. The Secret Key is taken as it is.
 2. The input is the length of the password as four bytes, big-endian, the password, the length of the Secret Key in the same
    way, and the Secret Key.
-3. The email address without the space around it, in lower case and in NFKC, is the salt of PBKDF2-SHA256, which gives 32 bytes.
-4. HKDF-SHA256 with those 32 bytes and the same salt gives the auth key (`bittery-auth-key`) and the master unlock key
+3. The email address is brought into NFKC, into lower case and into NFKC again, without the space around it. The salt of Argon2id is the SHA-256 of
+   `bittery-kdf-salt-v2`, a zero byte and this address. Argon2id gives the master key of 32 bytes.
+4. HKDF-SHA256 with the master key and the address as the salt gives the auth key (`bittery-auth-key`) and the master unlock key
    (`bittery-unlock-key`).
+5. The private key `x` of SRP is HKDF-SHA256 out of the auth key, with the salt that the Server keeps (`bittery-srp-private-key-v1`).
 
-`derive_master_key` in the crypto core does this for every client, and nothing else brings a password into another form. The check for
+`derive_master_key` in the crypto core does the first three steps for every client, and nothing else brings a password into another form. The check for
 data leaks asks for a password exactly as it was typed, because a leak contains those bytes.
 
 ## One spelling for the master password

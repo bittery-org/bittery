@@ -356,7 +356,7 @@ async fn a_lock_counts_for_an_account_whose_turn_has_not_come() {
 async fn a_weaker_key_derivation_than_before_is_refused() {
     let device = device().await;
     device.lock().await;
-    device.server.state().kdf_iterations = Some(1_000);
+    device.server.state().kdf_iterations = Some(1);
     for request in [quick_unlock(PASSWORD), full_sign_in(PASSWORD)] {
         let refused = code(device.request(request).await);
         assert_eq!(refused, RuntimeErrorCode::AuthenticationUnavailable);
@@ -371,7 +371,7 @@ async fn a_stronger_key_derivation_than_before_is_kept() {
     let device = device().await;
     device.lock().await;
     device.server.change(|state| {
-        state.kdf_iterations = Some(700_000);
+        state.kdf_iterations = Some(7);
         state.change_password(PASSWORD);
     });
     device.enter_password(PASSWORD).await.unwrap();
@@ -389,7 +389,7 @@ async fn a_stronger_key_derivation_than_before_is_kept() {
 async fn a_new_recovery_key_fits_a_stronger_key_derivation() {
     let device = device().await;
     device.server.change(|state| {
-        state.kdf_iterations = Some(700_000);
+        state.kdf_iterations = Some(7);
         state.change_password(PASSWORD);
     });
     let prepare = RuntimeRequest::PrepareAccountKey {

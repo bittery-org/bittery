@@ -39,8 +39,8 @@ import {
  * Share links end to end: the owner-side dialogs, and what the recipient gets
  * when they open the URL in a browser that has never seen this account.
  *
- * One signup for the whole file, on a throwaway context - PBKDF2 at 600k
- * iterations plus SRP is too expensive to repeat per
+ * One signup for the whole file, on a throwaway context - Argon2id
+ * plus SRP is too expensive to repeat per
  * test.
  *
  * No test here needs a second *account*: a share link is explicitly for someone

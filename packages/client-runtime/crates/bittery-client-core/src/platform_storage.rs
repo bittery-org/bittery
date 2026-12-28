@@ -1358,16 +1358,18 @@ impl PlatformStorage {
         Ok(())
     }
 
+    /// One that this version cannot use counts as missing, because a new sign-in makes up for both.
     pub(crate) async fn load_account_metadata(
         &self,
         account_id: &AccountId,
         incarnation: &Incarnation,
     ) -> Result<Option<AccountMetadataDocument>, RuntimeError> {
-        self.load_document(
-            PlatformStorageValue::AccountMetadata(account_id.clone(), incarnation.clone()),
-            |value: &AccountMetadataDocument| value.validate_for(account_id, incarnation),
-        )
-        .await
+        let target = PlatformStorageValue::AccountMetadata(account_id.clone(), incarnation.clone());
+        let stored = self.get(target).await?;
+        let document = stored.and_then(|stored| serde_json::from_str(&stored).ok());
+        Ok(document
+            .map(|Object(document): Object<AccountMetadataDocument>| document)
+            .filter(|document| document.validate_for(account_id, incarnation).is_ok()))
     }
 
     pub(crate) async fn load_known_keys(
@@ -2003,11 +2005,7 @@ mod tests {
     }
 
     fn kdf_profile() -> bittery_crypto_core::KdfProfile {
-        bittery_crypto_core::KdfProfile {
-            schema_version: 1,
-            algorithm: "pbkdf2-sha256".into(),
-            iterations: 600_000,
-        }
+        bittery_crypto_core::current_kdf_profile()
     }
 
     fn metadata(account_id: &str, generation: &str) -> AccountMetadataDocument {
@@ -2133,7 +2131,13 @@ mod tests {
         let mut positional_kdf = metadata.clone();
         positional_kdf["pinnedKdfProfile"] = positional(
             &metadata["pinnedKdfProfile"],
-            &["schemaVersion", "algorithm", "iterations"],
+            &[
+                "schemaVersion",
+                "algorithm",
+                "memoryKib",
+                "iterations",
+                "parallelism",
+            ],
         );
         assert!(serde_json::from_value::<AccountMetadataDocument>(positional_kdf).is_err());
 
@@ -2163,7 +2167,7 @@ mod tests {
         ))
         .is_err());
         assert!(serde_json::from_str::<AccountMetadataDocument>(
-            r#"{"version":1,"accountId":"account","incarnation":"generation","userId":"user","email":"user@example.com","name":"User","normalizedServerUrl":"https://example.test","teamName":null,"teamAvatarUrl":null,"secretKeyHint":"A3-TEST","addedAtMs":10,"lastActiveAtMs":20,"insecureTransportConfirmed":false,"pinnedKdfProfile":{"schemaVersion":1,"algorithm":"pbkdf2-sha256","algorithm":"pbkdf2-sha512","iterations":600000}}"#,
+            r#"{"version":1,"accountId":"account","incarnation":"generation","userId":"user","email":"user@example.com","name":"User","normalizedServerUrl":"https://example.test","teamName":null,"teamAvatarUrl":null,"secretKeyHint":"A3-TEST","addedAtMs":10,"lastActiveAtMs":20,"insecureTransportConfirmed":false,"pinnedKdfProfile":{"schemaVersion":2,"algorithm":"argon2id","algorithm":"argon2i","memoryKib":49152,"iterations":6,"parallelism":1}}"#,
         )
         .is_err());
     }
@@ -2945,7 +2949,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn load_rejects_other_versions_and_cross_account_documents() {
+    async fn metadata_of_another_version_or_account_counts_as_missing() {
         for invalid in [
             {
                 let mut value = serde_json::to_value(metadata("account", "generation"))
@@ -2968,11 +2972,10 @@ mod tests {
                 });
             let storage = PlatformStorage::new(executor);
 
-            let error = storage
+            let loaded = storage
                 .load_account_metadata(&account("account"), &incarnation("generation"))
-                .await
-                .expect_err("invalid document must fail closed");
-            assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
+                .await;
+            assert_eq!(loaded, Ok(None));
         }
     }
 

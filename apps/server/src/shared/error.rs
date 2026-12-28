@@ -80,6 +80,13 @@ impl AppError {
         )
     }
 
+    pub(crate) fn another_server() -> Self {
+        Self::new(
+            ErrorCode::ServerNameUnknown,
+            "This server is not known under the address that the client uses.".to_owned(),
+        )
+    }
+
     pub(crate) fn recent_sign_in_required() -> Self {
         Self::new(
             ErrorCode::RecentSignInRequired,

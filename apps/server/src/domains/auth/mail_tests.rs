@@ -227,7 +227,7 @@ async fn every_mail_goes_out_after_the_answer() {
         let body = json!({
             "newEmail": "new@example.com", "code": change_code, "srpSalt": "aa",
             "srpVerifier": "bb", "encryptedPrivateKey": "private", "encryptedVaultKeys": [],
-            "kdfParams": { "schemaVersion": 1, "algorithm": "pbkdf2-sha256", "iterations": 600000 }
+            "kdfParams": crate::test_support::current_kdf_params()
         });
         let changed = post(&app, Some("alice"), "users/me/email-changes", body, "en").await;
         assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);

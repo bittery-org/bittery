@@ -366,6 +366,14 @@ impl ApiTestApp {
 }
 
 pub(crate) const TEST_DOOR_KEY: &str = "test-test-test-test-test";
+/// How a client calls the Server of the tests.
+pub(crate) const TEST_SERVER_NAME: &str = "origin:https://bittery.test";
+
+/// As a client sends them with a new verifier.
+pub(crate) fn current_kdf_params() -> serde_json::Value {
+    serde_json::to_value(bittery_crypto_core::current_kdf_profile())
+        .expect("the profile serializes")
+}
 
 /// The whole Server for somebody who knows its address. `door_tests.rs` has those who do not.
 pub(crate) fn create_test_router(state: AppState) -> Router {
@@ -824,18 +832,8 @@ pub(crate) fn own_vault_key(vault_id: &str, user_id: &str, key_version: i32) -> 
 }
 
 pub(crate) async fn seed_user(pool: &PgPool, user_id: &str, name: &str, email: &str) {
-    seed_user_with_kdf(pool, user_id, name, email, 600_000).await;
-}
-
-pub(crate) async fn seed_user_with_kdf(
-    pool: &PgPool,
-    user_id: &str,
-    name: &str,
-    email: &str,
-    kdf_iterations: i32,
-) {
     query(
-		"INSERT INTO \"user\" (id, name, email, email_verified, secret_key_hint, encrypted_master_key, recovery_key_hint, srp_salt, srp_verifier, public_key, encrypted_private_key, kdf_algorithm, kdf_iterations, kdf_schema_version) VALUES ($1, $2, $3, true, NULL, NULL, NULL, $4, $5, $6, $7, 'pbkdf2-sha256', $8, 1)",
+		"INSERT INTO \"user\" (id, name, email, email_verified, secret_key_hint, encrypted_master_key, recovery_key_hint, srp_salt, srp_verifier, public_key, encrypted_private_key) VALUES ($1, $2, $3, true, NULL, NULL, NULL, $4, $5, $6, $7)",
 	)
 	.bind(user_id)
 	.bind(name)
@@ -844,7 +842,6 @@ pub(crate) async fn seed_user_with_kdf(
 	.bind("verifier")
 	.bind("public-key")
 	.bind("encrypted-private-key")
-	.bind(kdf_iterations)
 	.execute(pool)
 	.await
 	.expect("user should seed");

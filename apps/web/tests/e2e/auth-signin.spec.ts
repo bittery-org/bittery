@@ -25,8 +25,8 @@ import {
  * Sign-in, quick unlock, sign-out and the states the login screen shows in
  * between.
  *
- * One signup for the whole file, on a throwaway context: PBKDF2 at 600k
- * iterations plus SRP is too expensive to repeat per
+ * One signup for the whole file, on a throwaway context: Argon2id
+ * plus SRP is too expensive to repeat per
  * test, and nothing here needs a second account.
  */
 

@@ -28,8 +28,8 @@ use async_trait::async_trait;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use bittery_crypto_core::{
     attachment_blob::{
-        AttachmentBlobDecryptor, AttachmentBlobEncryptor, AttachmentBlobScope,
-        AttachmentEnvelopeScanner, MAX_ATTACHMENT_ENVELOPE_INPUT_CHUNK,
+        sealed_attachment_length, AttachmentBlobDecryptor, AttachmentBlobEncryptor,
+        AttachmentBlobScope,
     },
     decrypt_with_aad, encrypt_with_aad, generate_encryption_key, AadContext, EncryptedData,
 };
@@ -123,6 +123,8 @@ impl TransferFailed {
 }
 
 const UNREACHABLE: RuntimeErrorCode = RuntimeErrorCode::RetryableTransport;
+/// How much of a file is in memory at a time.
+const FILE_CHUNK_BYTES: usize = 256 * 1024;
 
 pub(super) struct Upload {
     pub(super) import_shared: Option<bool>,
@@ -141,7 +143,8 @@ impl Runtime {
         storage.ok_or_else(|| RuntimeError::invariant("this host has no storage for files"))
     }
 
-    /// Reads the content twice: it is checked as a whole before the first byte of it is opened.
+    /// Each piece is checked before anything of it goes on. Only the end tells that none is missing, so until
+    /// then the host keeps the file to itself.
     pub(super) async fn download_attachment(
         &self,
         account_id: AccountId,
@@ -176,40 +179,25 @@ impl Runtime {
         let file_size = u64::try_from(source.file_size)
             .map_err(|_| size_rejected("Attachment size authority is invalid"))?;
         let most = sealed_size(file_size)?;
-        let mut checked = Arriving::open(&flow, &*storage, &url, most).await?;
-        let mut scanner = AttachmentEnvelopeScanner::new();
-        while let Some(content) = checked.next().await? {
-            for chunk in content.chunks(MAX_ATTACHMENT_ENVELOPE_INPUT_CHUNK) {
-                let pushed = scanner.push(chunk);
-                pushed.map_err(|_| retryable("Attachment ciphertext is invalid"))?;
-            }
-        }
-        drop(checked);
-        let scan = scanner.finish();
-        let scan = scan.map_err(|_| retryable("Attachment ciphertext is invalid"))?;
         let scope = AttachmentBlobScope::new(
             source.blob_vault_id.clone(),
             source.id.clone(),
             source.uploaded_by.clone(),
         );
-        let mut decryptor = AttachmentBlobDecryptor::new(scan, *key, scope)
-            .map_err(|_| RuntimeError::invariant("Attachment decryptor could not be created"))?;
+        let mut decryptor = AttachmentBlobDecryptor::new(&key, scope);
         let mut opened = OpenedFile {
             target: &mut **target,
             bytes: 0,
             expected: file_size,
         };
         let not_authentic = |_| retryable("Attachment ciphertext authentication failed");
-        // On a slow line the first address is over by now.
-        let url = download_address(&flow, &source).await?;
         let mut sealed = Arriving::open(&flow, &*storage, &url, most).await?;
         while let Some(content) = sealed.next().await? {
-            for chunk in content.chunks(MAX_ATTACHMENT_ENVELOPE_INPUT_CHUNK) {
-                let plaintext = decryptor.push(chunk).map_err(not_authentic)?;
-                opened.write(Zeroizing::new(plaintext)).await?;
-            }
+            let file = decryptor.push(&content).map_err(not_authentic)?;
+            opened.write(file).await?;
         }
-        decryptor.finish().map_err(not_authentic)?;
+        let end = decryptor.finish().map_err(not_authentic)?;
+        opened.write(end).await?;
         if opened.bytes != opened.expected {
             return Err(retryable(
                 "Attachment plaintext length is not authoritative",
@@ -317,29 +305,28 @@ impl Runtime {
             grant.attachment_id.clone(),
             user_id.clone(),
         );
-        let mut encryptor =
-            AttachmentBlobEncryptor::new(*target.attachment_key, scope).map_err(|_| {
-                RuntimeError::invariant("Attachment blob encryptor could not be created")
-            })?;
+        let encryptor = AttachmentBlobEncryptor::new(&target.attachment_key, &scope);
+        let mut encryptor = encryptor.map_err(|_| {
+            RuntimeError::invariant("Attachment blob encryptor could not be created")
+        })?;
         let failed = |error: TransferFailed| error.explain("Attachment binary upload failed");
         let address = flow.http.file_address(grant.upload_url.clone());
         let sending = storage
             .upload(&address, flow.http.pin_for_file(&address))
             .await;
         let mut sending = sending.map_err(failed)?;
-        let mut read_bytes = 0_u64;
+        let (mut read_bytes, mut sent_bytes) = (0_u64, 0_u64);
         loop {
-            let chunk = source.read(MAX_ATTACHMENT_ENVELOPE_INPUT_CHUNK).await?;
+            let chunk = source.read(FILE_CHUNK_BYTES).await?;
             read_bytes = read_bytes.saturating_add(chunk.len() as u64);
-            if chunk.len() > MAX_ATTACHMENT_ENVELOPE_INPUT_CHUNK || read_bytes > upload.file_size {
+            if chunk.len() > FILE_CHUNK_BYTES || read_bytes > upload.file_size {
                 return Err(size_rejected("Attachment source exceeds its declared size"));
             }
             if chunk.is_empty() {
                 break;
             }
-            let encrypted = encryptor
-                .push(&chunk)
-                .map_err(|_| RuntimeError::invariant("Attachment blob encryption failed"))?;
+            let encrypted = encryptor.push(&chunk);
+            sent_bytes += encrypted.len() as u64;
             if !encrypted.is_empty() {
                 sending.write(&encrypted).await.map_err(failed)?;
             }
@@ -349,15 +336,13 @@ impl Runtime {
                 "Attachment source length does not match its declaration",
             ));
         }
-        let finish = encryptor
-            .finish()
-            .map_err(|_| RuntimeError::invariant("Attachment blob encryption failed"))?;
-        if finish.byte_length != sealed_bytes || finish.plaintext_length != upload.file_size {
+        let end = encryptor.finish();
+        if sent_bytes + end.len() as u64 != sealed_bytes {
             return Err(RuntimeError::invariant(
                 "Attachment encrypted size is inconsistent",
             ));
         }
-        sending.write(&finish.final_chunk).await.map_err(failed)?;
+        sending.write(&end).await.map_err(failed)?;
         let finished = within(
             self.http_transport.timer(),
             upload_ms(sealed_bytes),
@@ -779,14 +764,9 @@ impl Upload {
     }
 }
 
-/// How long the envelope of a file of this size is: Base64 of the sealed Base64 of its content, with the tag of
-/// 16 bytes in between, and 70 characters around it.
 fn sealed_size(file_size: u64) -> Result<u64, RuntimeError> {
-    let base64 = |length: u64| length.div_ceil(3).checked_mul(4);
-    base64(file_size)
-        .and_then(|content| base64(content.checked_add(16)?))
-        .and_then(|content| content.checked_add(70))
-        .ok_or_else(|| size_rejected("Attachment is too large"))
+    let size = sealed_attachment_length(file_size);
+    size.ok_or_else(|| size_rejected("Attachment is too large"))
 }
 
 pub(super) fn item_and_vault(
@@ -1201,27 +1181,6 @@ fn sink_missing() -> RuntimeError {
         RuntimeErrorCode::SinkFailure,
         "a download needs somewhere to go",
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_sealed_file_is_as_long_as_its_size_says() {
-        for bytes in [0, 1, 2, 3, 4, 100, 30_001] {
-            let scope = AttachmentBlobScope::new("vault".into(), "file".into(), "user".into());
-            let mut encryptor = AttachmentBlobEncryptor::new([7; 32], scope).unwrap();
-            let mut sealed = encryptor.push(&vec![b'x'; bytes]).unwrap();
-            sealed.extend(encryptor.finish().unwrap().final_chunk);
-            assert_eq!(sealed.len() as u64, sealed_size(bytes as u64).unwrap());
-        }
-        assert!(sealed_size(i32::MAX as u64).is_ok());
-        for bytes in [u64::MAX, u64::MAX / 4 * 3, u64::MAX / 8 * 5] {
-            let refused = sealed_size(bytes).unwrap_err();
-            assert_eq!(refused.code, RuntimeErrorCode::SizeRejected);
-        }
-    }
 }
 
 /// A bounded file kept only during an import or a move between Accounts.

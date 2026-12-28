@@ -269,6 +269,7 @@ impl Runtime {
         let credentials = AccountCredentials::create(&email, &master_password, &secret_key)?;
         let keys = NewAccountKeys::create(&user_id, &vault_id, &credentials.master_unlock_key)?;
         let mut request = SignupRequest {
+            server_name: http.server_name(),
             user_id: user_id.clone(),
             vault_id: vault_id.clone(),
             email: email.clone(),
@@ -632,7 +633,9 @@ pub(super) fn kdf_params(profile: &KdfProfile) -> Result<KdfParamsRequest, Runti
     };
     Ok(KdfParamsRequest {
         algorithm: profile.algorithm.clone(),
+        memory_kib: number(profile.memory_kib)?,
         iterations: number(profile.iterations)?,
+        parallelism: number(profile.parallelism)?,
         schema_version: number(profile.schema_version)?,
     })
 }

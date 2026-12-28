@@ -450,7 +450,7 @@ async fn an_unconfirmed_address_joins_with_the_link_of_the_invitation() {
                 "newEmail": "new@example.com",
                 "srpSalt": "aa", "srpVerifier": "bb", "encryptedPrivateKey": "private",
                 "encryptedVaultKeys": [],
-                "kdfParams": { "schemaVersion": 1, "algorithm": "pbkdf2-sha256", "iterations": 600000 }
+                "kdfParams": crate::test_support::current_kdf_params()
             })),
         )
         .await;

@@ -12,9 +12,8 @@ use bittery_crypto_core::{
 use zeroize::Zeroizing;
 
 use crate::{
-    authentication::{srp_client, srp_private_key},
-    server_contract::EncryptedVaultKeyRequest,
-    RuntimeError, RuntimeErrorCode,
+    authentication::srp_client, server_contract::EncryptedVaultKeyRequest, RuntimeError,
+    RuntimeErrorCode,
 };
 
 pub(crate) type MasterUnlockKey = Zeroizing<[u8; 32]>;
@@ -49,7 +48,8 @@ impl AccountCredentials {
             .map_err(|_| RuntimeError::invariant("Account keys could not be derived"))?;
         let srp = srp_client();
         let srp_salt = srp.generate_salt();
-        let srp_verifier = srp_private_key(&srp, &srp_salt, &keys.auth_key)
+        let srp_verifier = srp
+            .private_key_of(&srp_salt, &keys.auth_key)
             .and_then(|private_key| srp.derive_verifier(&private_key))
             .map_err(|_| RuntimeError::invariant("SRP verifier could not be derived"))?;
         Ok(Self {

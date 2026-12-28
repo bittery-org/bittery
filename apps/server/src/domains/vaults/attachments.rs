@@ -4,6 +4,7 @@ pub(crate) use upload_reservation::{
     grant as create_vault_attachment_upload, register as create_vault_attachment,
 };
 
+use bittery_crypto_core::attachment_blob::sealed_attachment_length;
 use sqlx::{query, query_as, query_scalar, PgPool};
 use time::OffsetDateTime;
 
@@ -292,15 +293,10 @@ pub(crate) async fn delete_vault_attachment(
     Ok(())
 }
 
-pub(super) fn base64_encoded_length(byte_length: i64) -> i64 {
-    ((byte_length + 2) / 3) * 4
-}
-
 pub(super) fn encrypted_attachment_storage_size(file_size: i32) -> i64 {
-    let base64_plaintext_length = base64_encoded_length(i64::from(file_size));
-    let ciphertext_length = base64_encoded_length(base64_plaintext_length + 16);
-    let iv_length = base64_encoded_length(12);
-    40 + ciphertext_length + iv_length + "AES-GCM-AAD-V1".len() as i64
+    let size = sealed_attachment_length(u64::from(file_size.unsigned_abs()));
+    size.and_then(|size| i64::try_from(size).ok())
+        .expect("a file of 32 bits has a size of 64 bits")
 }
 
 /// How long an upload may take, by its encrypted size. The clients allow a slow line one second for

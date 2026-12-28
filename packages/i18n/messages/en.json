@@ -2020,6 +2020,7 @@
 	"mobile_camera_refused_text": "Allow it in the settings of your device. Or open the kit as a PDF, or type the key.",
 	"mobile_biometric_not_set_up": "Set up {way} in the settings of your device first.",
 	"error_server_closed": "The server needs its whole address. Open it once, or sign in with it again.",
+	"error_server_name_unknown": "This server is set up for another address, so nobody can sign in here. Whoever runs it needs to add the address you use to its settings.",
 	"closed_meta_title": "Open Bittery",
 	"closed_title": "You need the whole address here",
 	"closed_text_missing": "This browser has not been here before, or the link lost the part after the #.",

@@ -3201,6 +3201,7 @@
         "REMOVED_FROM_TEAM",
         "ACCOUNT_DELETED",
         "SERVER_CLOSED",
+        "SERVER_NAME_UNKNOWN",
         "SHARE_LINKS_DISABLED",
         "CONFLICT",
         "RATE_LIMITED",
@@ -6784,6 +6785,11 @@
           "description": "No request went out. Ask for the Server code again.",
           "type": "string",
           "const": "SERVER_KEY_MISMATCH"
+        },
+        {
+          "description": "The Server does not go by the address that this client uses, so it takes no sign-in here. Whoever runs it\nhas to name that address.",
+          "type": "string",
+          "const": "SERVER_NAME_UNKNOWN"
         },
         {
           "description": "The Server holds a newer key of the Vault. It changed nothing.",

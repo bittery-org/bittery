@@ -29,6 +29,7 @@ pub(super) fn is_silence(error: &RuntimeError) -> bool {
             RuntimeErrorCode::ConnectionRequired
                 | RuntimeErrorCode::RetryableTransport
                 | RuntimeErrorCode::ServerClosed
+                | RuntimeErrorCode::ServerNameUnknown
         )
 }
 

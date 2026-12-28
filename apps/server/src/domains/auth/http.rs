@@ -4,6 +4,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
+use bittery_crypto_core::KdfProfile;
 use time::format_description::well_known::Rfc3339;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
@@ -14,8 +15,8 @@ use crate::{
     db::pages::Page,
     domains::{
         auth::{
-            self, EmailCheckResponse, KdfParamsInput, LoginAttemptResponse, LoginUserResponse,
-            MeResponse, RecoveryDataResponse, RegistrationStatusResponse, VerifyRecoveryResponse,
+            self, EmailCheckResponse, LoginAttemptResponse, LoginUserResponse, MeResponse,
+            RecoveryDataResponse, RegistrationStatusResponse, VerifyRecoveryResponse,
         },
         sessions::service::{RefreshSessionResponse, RenameDeviceInput, SessionResponse},
     },
@@ -37,9 +38,13 @@ request_dto!(EmailCheckRequest { email: String });
 request_dto!(KdfParamsRequest {
     schema_version: u32,
     algorithm: String,
+    memory_kib: u32,
     iterations: u32,
+    parallelism: u32,
 });
 request_dto!(SignupRequest {
+    /// See `startLogin`.
+    server_name: String,
     user_id: String,
     vault_id: String,
     email: String,
@@ -62,6 +67,9 @@ request_dto!(SignupRequest {
 });
 request_dto!(StartLoginRequest {
     email: String,
+    /// The Server that the client means: `key:` and the SHA-256 of its paired TLS key in hexadecimal, or `origin:`
+    /// and the origin that the client connects to. The proof names it as the identity `I` of RFC 5054.
+    server_name: String,
     client_public_key: String,
 });
 request_dto!(FinishLoginRequest {
@@ -183,12 +191,14 @@ response_dto!(EmailChangeCodeResponse {
     code_required: bool,
 });
 
-impl From<KdfParamsRequest> for KdfParamsInput {
+impl From<KdfParamsRequest> for KdfProfile {
     fn from(value: KdfParamsRequest) -> Self {
         Self {
             schema_version: value.schema_version,
             algorithm: value.algorithm,
+            memory_kib: value.memory_kib,
             iterations: value.iterations,
+            parallelism: value.parallelism,
         }
     }
 }
@@ -234,6 +244,7 @@ async fn signup(
         &state,
         &request.metadata,
         auth::SignupInput {
+            server_name: input.server_name,
             invitation_token: input.invitation_token,
             user_id: input.user_id,
             vault_id: input.vault_id,
@@ -269,6 +280,7 @@ async fn start_login(
         &state,
         &request.metadata,
         auth::StartLoginInput {
+            server_name: input.server_name,
             email: input.email,
             client_public_key: input.client_public_key,
         },

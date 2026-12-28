@@ -279,7 +279,7 @@ async fn the_keys_of_a_person_have_a_size() {
         }
         let path = "/api/v1/auth/login-attempts";
         for (size, status) in [(1024, StatusCode::CREATED), (1026, StatusCode::BAD_REQUEST)] {
-            let body = json!({ "email": "nobody@example.com", "clientPublicKey": "a".repeat(size) });
+            let body = json!({ "email": "nobody@example.com", "clientPublicKey": "a".repeat(size), "serverName": crate::test_support::TEST_SERVER_NAME });
             let headers = headers_of(&app, "bob", &[]).await;
             let answer = app.api_json(Method::POST, path, Some(body), headers).await;
             assert_eq!(answer.status, status, "{size}: {}", answer.body);

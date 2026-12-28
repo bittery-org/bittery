@@ -35,3 +35,5 @@ those rather than restating them.
 - [0018 — The address opens the Server](0018-the-address-opens-the-server.md)
 - [0019 — Vault keys for people are wrapped with X25519 and ML-KEM together](0019-vault-keys-for-people-use-x25519-and-ml-kem.md)
 - [0020 — One container brings its own Postgres](0020-one-container-brings-its-own-postgres.md)
+- [0021 — Argon2id turns the password into keys, and a sign-in is for one Server](0021-argon2id-and-a-sign-in-for-one-server.md)
+- [0022 — Attachments are sealed in pieces](0022-attachments-are-sealed-in-pieces.md)

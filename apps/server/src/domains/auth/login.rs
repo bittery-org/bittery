@@ -1,11 +1,10 @@
 use super::{
-    enforce_window_limit, hash_normalized_email, request_ip_key, sign_in_log::record_failure,
-    validate_hex_string, AuthVaultKeyResponse, FinishLoginInput, FinishLoginResponse,
-    KdfParamsResponse, LoginAttemptResponse, LoginUserResponse, StartLoginInput,
-    CURRENT_KDF_ALGORITHM, CURRENT_KDF_ITERATIONS, CURRENT_KDF_SCHEMA_VERSION,
+    enforce_window_limit, hash_normalized_email, request_ip_key, require_own_name,
+    sign_in_log::record_failure, validate_hex_string, AuthVaultKeyResponse, FinishLoginInput,
+    FinishLoginResponse, LoginAttemptResponse, LoginUserResponse, StartLoginInput,
 };
 use crate::shared::format_timestamp;
-use bittery_crypto_core::{normalize_email, srp6a::SrpServer};
+use bittery_crypto_core::{current_kdf_profile, normalize_email, srp6a::SrpServer};
 use regex::Regex;
 use sha2::{Digest, Sha256};
 use sqlx::{query, query_as, FromRow, PgPool};
@@ -67,6 +66,7 @@ pub(crate) async fn start_login(
     input: StartLoginInput,
 ) -> Result<LoginAttemptResponse, AppError> {
     validate_hex_string(&input.client_public_key, "Invalid client public key")?;
+    require_own_name(app_state, &input.server_name)?;
     let pool = &app_state.db_pool;
     let normalized_email = normalize_email(&input.email);
     let normalized_email_hash = hash_normalized_email(&normalized_email);
@@ -90,7 +90,7 @@ pub(crate) async fn start_login(
         .map_err(|error| database_error(error, "Failed to prune login attempts"))?;
 
     let user = query_as::<_, DbLoginUserRow>(
-		"SELECT id, email, name, secret_key_hint, srp_salt, srp_verifier, public_key, encrypted_private_key, kdf_algorithm, kdf_iterations, kdf_schema_version FROM \"user\" WHERE LOWER(email) = $1 LIMIT 1",
+		"SELECT id, email, name, secret_key_hint, srp_salt, srp_verifier, public_key, encrypted_private_key FROM \"user\" WHERE email = $1",
 	)
 	.bind(&normalized_email)
 	.fetch_optional(pool)
@@ -114,40 +114,24 @@ pub(crate) async fn start_login(
     let attempt_id = build_login_attempt_id(&normalized_email_hash);
 
     query(
-		"INSERT INTO login_attempt (id, user_id, normalized_email_hash, client_public_key, server_ephemeral_secret, expires_at) VALUES ($1, $2, $3, $4, $5, $6)",
+		"INSERT INTO login_attempt (id, user_id, normalized_email_hash, client_public_key, server_ephemeral_secret, server_name, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7)",
 	)
 	.bind(&attempt_id)
 	.bind(user.as_ref().map(|existing| existing.id.as_str()))
 	.bind(&normalized_email_hash)
 	.bind(&input.client_public_key)
 	.bind(&ephemeral.secret)
+	.bind(&input.server_name)
 	.bind(now + Duration::seconds(LOGIN_ATTEMPT_TTL_SECONDS))
 	.execute(pool)
 	.await
 	.map_err(|error| database_error(error, "Failed to create login attempt"))?;
 
-    // The database constraint and verifier-write validation guarantee that a
-    // real account uses the same profile as this decoy. Do not introduce a
-    // second stored profile without redesigning enumeration-resistant decoys.
-    let kdf_params = match user.as_ref() {
-        Some(existing) => KdfParamsResponse {
-            schema_version: u32::try_from(existing.kdf_schema_version)
-                .map_err(|_| AppError::internal("Stored KDF profile violates server policy"))?,
-            algorithm: existing.kdf_algorithm.clone(),
-            iterations: u32::try_from(existing.kdf_iterations)
-                .map_err(|_| AppError::internal("Stored KDF profile violates server policy"))?,
-        },
-        None => KdfParamsResponse {
-            schema_version: CURRENT_KDF_SCHEMA_VERSION,
-            algorithm: CURRENT_KDF_ALGORITHM.to_string(),
-            iterations: CURRENT_KDF_ITERATIONS,
-        },
-    };
     Ok(LoginAttemptResponse {
         attempt_id,
         salt,
         server_public_key: ephemeral.public.clone(),
-        kdf_params,
+        kdf_params: current_kdf_profile().into(),
     })
 }
 
@@ -214,7 +198,7 @@ async fn check_login_proof(
     validate_hex_string(&input.client_public_key, "Invalid client public key")?;
     validate_hex_string(&input.client_proof, "Invalid client proof")?;
     let attempt = query_as::<_, DbLoginAttemptRow>(
-		"DELETE FROM login_attempt WHERE id = $1 RETURNING id, user_id, normalized_email_hash, client_public_key, server_ephemeral_secret, expires_at",
+		"DELETE FROM login_attempt WHERE id = $1 RETURNING id, user_id, normalized_email_hash, client_public_key, server_ephemeral_secret, server_name, expires_at",
 	)
 	.bind(&input.attempt_id)
 	.fetch_optional(pool)
@@ -230,7 +214,7 @@ async fn check_login_proof(
     }
 
     let user = query_as::<_, DbLoginUserRow>(
-		"SELECT u.id, u.email, u.name, u.secret_key_hint, u.srp_salt, u.srp_verifier, u.public_key, u.encrypted_private_key, u.kdf_algorithm, u.kdf_iterations, u.kdf_schema_version, t.name AS team_name, t.image_key AS team_image_key FROM \"user\" u LEFT JOIN team t ON u.team_id = t.id WHERE u.id = $1 LIMIT 1",
+		"SELECT u.id, u.email, u.name, u.secret_key_hint, u.srp_salt, u.srp_verifier, u.public_key, u.encrypted_private_key, t.name AS team_name, t.image_key AS team_image_key FROM \"user\" u LEFT JOIN team t ON u.team_id = t.id WHERE u.id = $1 LIMIT 1",
 	)
 	.bind(&attempt.user_id)
 	.fetch_optional(pool)
@@ -250,7 +234,7 @@ async fn check_login_proof(
         &attempt.server_ephemeral_secret,
         &input.client_public_key,
         &salt,
-        "",
+        &attempt.server_name,
         verifier,
         &input.client_proof,
     );
@@ -428,6 +412,7 @@ struct DbLoginAttemptRow {
     normalized_email_hash: String,
     client_public_key: String,
     server_ephemeral_secret: String,
+    server_name: String,
     expires_at: OffsetDateTime,
 }
 
@@ -441,9 +426,6 @@ struct DbLoginUserRow {
     srp_verifier: String,
     public_key: String,
     encrypted_private_key: String,
-    kdf_algorithm: String,
-    kdf_iterations: i32,
-    kdf_schema_version: i32,
     // The team badge the client stores in account metadata. Only the post-proof load joins
     // `team` for it: `start_login` answers an unauthenticated challenge and must keep the
     // decoy path's SELECT exactly as narrow as it already is.

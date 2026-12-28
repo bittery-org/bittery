@@ -2020,6 +2020,7 @@
 	"mobile_camera_refused_text": "Erlaub es in den Einstellungen deines Geräts. Oder öffne das Kit als PDF, oder tipp den Schlüssel ab.",
 	"mobile_biometric_not_set_up": "Richte {way} zuerst in den Einstellungen deines Geräts ein.",
 	"error_server_closed": "Der Server braucht seine ganze Adresse. Öffne sie einmal, oder melde dich damit neu an.",
+	"error_server_name_unknown": "Dieser Server ist für eine andere Adresse eingerichtet, darum kann sich hier niemand anmelden. Wer ihn betreibt, muss deine Adresse in seinen Einstellungen ergänzen.",
 	"closed_meta_title": "Bittery öffnen",
 	"closed_title": "Hier geht es nur mit der ganzen Adresse weiter",
 	"closed_text_missing": "Dieser Browser war noch nie hier, oder dem Link fehlt der Teil hinter dem #.",

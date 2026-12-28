@@ -39,6 +39,8 @@ this list. What each value is for is in `SECURITY.md`.
 | --- | --- | --- |
 | `bittery-auth-key` | master key, salt: email | what SRP proves |
 | `bittery-unlock-key` | master key, salt: email | the master unlock key |
+| `bittery-srp-private-key-v1` | auth key, salt: that of the verifier | the private key `x` of SRP |
+| `bittery-attachment-content-v1` | Attachment key, salt: random for each upload | what seals the content of a file, see ADR 0022 |
 | `bittery-recovery-key-proof-v1` | Recovery Key, no salt | what a recovery proves to the Server |
 
 ## Generated files

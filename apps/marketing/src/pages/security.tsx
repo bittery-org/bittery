@@ -637,8 +637,8 @@ export function Security({ lang }: { lang: Lang }) {
 						<dt>{t("Key derivation", "Schlüssel aus dem Passwort")}</dt>
 						<dd>
 							{t(
-								"PBKDF2-SHA256 with 600,000 iterations using the master password and Secret Key, followed by HKDF-SHA256",
-								"PBKDF2-SHA256 mit 600.000 Runden aus Master-Passwort und Secret Key, danach HKDF-SHA256",
+								"Argon2id with 48 MiB of memory and 6 iterations using the master password and Secret Key, followed by HKDF-SHA256",
+								"Argon2id mit 48 MiB Speicher und 6 Durchläufen aus Master-Passwort und Secret Key, danach HKDF-SHA256",
 							)}
 						</dd>
 					</div>

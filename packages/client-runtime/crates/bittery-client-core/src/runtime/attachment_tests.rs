@@ -195,7 +195,7 @@ async fn a_damaged_download_is_never_handed_over() {
 #[tokio::test]
 async fn whoever_gives_a_download_up_keeps_nothing_of_it() {
     let (device, _) = device().await;
-    let gate = Arc::new(tokio::sync::Semaphore::new(3));
+    let gate = Arc::new(tokio::sync::Semaphore::new(1));
     let storage = Objects {
         gate: Some(gate),
         ..Objects::default()

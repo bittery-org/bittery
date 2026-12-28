@@ -3851,6 +3851,9 @@ pub enum RuntimeErrorCode {
     ServerClosed,
     /// No request went out. Ask for the Server code again.
     ServerKeyMismatch,
+    /// The Server does not go by the address that this client uses, so it takes no sign-in here. Whoever runs it
+    /// has to name that address.
+    ServerNameUnknown,
     ReadOnly,
     /// The Server holds a newer key of the Vault. It changed nothing.
     VaultKeySuperseded,
@@ -3911,6 +3914,7 @@ impl RuntimeError {
             RuntimeErrorCode::RateLimited
                 | RuntimeErrorCode::ServerClosed
                 | RuntimeErrorCode::ServerKeyMismatch
+                | RuntimeErrorCode::ServerNameUnknown
         )
     }
 }

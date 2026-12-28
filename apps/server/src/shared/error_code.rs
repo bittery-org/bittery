@@ -30,6 +30,8 @@ pub enum ErrorCode {
     AccountDeleted,
     /// 403 — the request lacks the secret part of the Server's address, so nothing else was looked at.
     ServerClosed,
+    /// 403 — the client means another Server, or this one under an address that it was not told.
+    ServerNameUnknown,
     /// 403 — an administrator turned off share links.
     ShareLinksDisabled,
     /// 409 — the request conflicts with the current state of the resource.
@@ -125,6 +127,7 @@ impl ErrorCode {
             | Self::AccountDeleted => (StatusCode::UNAUTHORIZED, "Authentication required"),
             Self::Forbidden => (StatusCode::FORBIDDEN, "Forbidden"),
             Self::ServerClosed => (StatusCode::FORBIDDEN, "Server closed"),
+            Self::ServerNameUnknown => (StatusCode::FORBIDDEN, "Another server"),
             Self::ShareLinksDisabled => (StatusCode::FORBIDDEN, "Share links are disabled"),
             Self::RecentSignInRequired => (StatusCode::FORBIDDEN, "Recent sign-in required"),
             Self::AccountLocked => (StatusCode::FORBIDDEN, "Account locked"),

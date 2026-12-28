@@ -20,11 +20,7 @@ fn invalid_credentials_payload() -> Value {
         "srpVerifier": "invalid",
         "encryptedPrivateKey": "encrypted",
         "encryptedVaultKeys": [],
-        "kdfParams": {
-            "schemaVersion": 1,
-            "algorithm": "pbkdf2-sha256",
-            "iterations": 600000
-        }
+        "kdfParams": crate::test_support::current_kdf_params()
     })
 }
 
@@ -101,11 +97,7 @@ async fn sensitive_account_operations_have_independent_per_user_limits() {
                         "srpVerifier": "invalid",
                         "encryptedPrivateKey": "encrypted",
                         "encryptedVaultKeys": [],
-                        "kdfParams": {
-                            "schemaVersion": 1,
-                            "algorithm": "pbkdf2-sha256",
-                            "iterations": 600000
-                        }
+                        "kdfParams": crate::test_support::current_kdf_params()
                     })),
                     SCOPE_UPDATE_EMAIL_USER,
                 ),

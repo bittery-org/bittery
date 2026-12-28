@@ -506,6 +506,8 @@ enum class ErrorCode {
 	AccountDeleted,
 	@SerialName("SERVER_CLOSED")
 	ServerClosed,
+	@SerialName("SERVER_NAME_UNKNOWN")
+	ServerNameUnknown,
 	@SerialName("SHARE_LINKS_DISABLED")
 	ShareLinksDisabled,
 	@SerialName("CONFLICT")
@@ -1651,6 +1653,8 @@ enum class RuntimeErrorCode {
 	ServerClosed,
 	@SerialName("SERVER_KEY_MISMATCH")
 	ServerKeyMismatch,
+	@SerialName("SERVER_NAME_UNKNOWN")
+	ServerNameUnknown,
 	@SerialName("VAULT_KEY_SUPERSEDED")
 	VaultKeySuperseded,
 	@SerialName("VAULT_MEMBERS_CHANGED")

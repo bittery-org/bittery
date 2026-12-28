@@ -3,6 +3,7 @@
 //! Generates a 1Password-style Secret Key in format: A3-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX
 
 use rand::Rng;
+use zeroize::Zeroizing;
 
 use crate::system_rng;
 
@@ -25,7 +26,7 @@ impl KeyForm {
     pub(crate) fn generate(&self) -> String {
         let mut key = self.version.to_string();
         for &length in self.segments {
-            let mut bytes = vec![0u8; length];
+            let mut bytes = Zeroizing::new(vec![0u8; length]);
             system_rng().fill_bytes(&mut bytes);
             key.push('-');
             key.extend(

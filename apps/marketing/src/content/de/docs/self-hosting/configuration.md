@@ -36,7 +36,7 @@ Außerhalb des eigenen Rechners kommt HTTP nur ausnahmsweise in einem privaten N
 | Variable | Standard | Bedeutung |
 |---|---|---|
 | `BITTERY_ALLOW_INSECURE_HTTP` | `false` | Der Server teilt Apps mit, ob er unverschlüsseltes HTTP außerhalb des eigenen Rechners zulässt. |
-| `CORS_ORIGIN` | `https://${DOMAIN}` bei Compose | Erlaubte Ursprünge für API-Anfragen. Trenne mehrere Adressen ohne Pfad durch Kommas. |
+| `CORS_ORIGIN` | `https://${DOMAIN}` bei Compose | Erlaubte Ursprünge für API-Anfragen und weitere Adressen dieses Servers. Anmelden kann man sich nur unter `WEB_APP_URL` und den Adressen, die hier stehen. Trenne mehrere Adressen ohne Pfad durch Kommas. |
 | `REQUEST_TIMEOUT_SECONDS` | `30` | Sekunden je gewöhnlicher HTTP-Anfrage. Der dauerhafte Datenstrom für die Synchronisierung ist ausgenommen. |
 | `DATABASE_MAX_CONNECTIONS` | `5` bei Compose | Höchstzahl der PostgreSQL-Verbindungen je Server. Bei `NODE_ENV=production` ist der Wert Pflicht. |
 | `DATABASE_ACQUIRE_TIMEOUT_SECONDS` | `5` | So viele Sekunden wartet eine Anfrage auf eine freie Datenbankverbindung, bevor sie scheitert. |

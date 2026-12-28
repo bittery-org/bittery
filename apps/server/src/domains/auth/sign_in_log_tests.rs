@@ -10,12 +10,12 @@ use time::OffsetDateTime;
 use crate::{
     domains::auth::tests::{
         build_auth_crypto_fixture, build_login_ephemeral_fixture, derive_login_proof,
-        headers_with_ip, insert_kdf_login_user, latest_recovery_code, with_rate_limit_test_app,
-        AuthCryptoFixture, TEST_SRP_ITERATIONS,
+        headers_with_ip, insert_login_user, latest_recovery_code, with_rate_limit_test_app,
+        AuthCryptoFixture,
     },
     test_support::{
         accept_log_entries, assign_user_to_team, authenticated_json_headers, seed_team, seed_user,
-        ApiTestApp, ApiTestResponse,
+        ApiTestApp, ApiTestResponse, TEST_SERVER_NAME,
     },
 };
 
@@ -31,7 +31,7 @@ const MANY: &[(&str, &str)] = &[
 async fn seed(pool: &PgPool) -> AuthCryptoFixture {
     let bob = build_auth_crypto_fixture("bob", "right-password");
     seed_user(pool, "alice", "Alice", "alice@example.com").await;
-    insert_kdf_login_user(pool, "bob", BOB, &bob, 600_000).await;
+    insert_login_user(pool, "bob", BOB, &bob).await;
     seed_team(pool, "team", "Team", "alice", "organization").await;
     assign_user_to_team(pool, "alice", "team", "owner").await;
     assign_user_to_team(pool, "bob", "team", "member").await;
@@ -60,18 +60,12 @@ async fn sign_in(
     keys: Option<&AuthCryptoFixture>,
 ) -> ApiTestResponse {
     let ephemeral = build_login_ephemeral_fixture();
-    let start = json!({ "email": email, "clientPublicKey": ephemeral.public_key });
+    let start = json!({ "email": email, "clientPublicKey": ephemeral.public_key, "serverName": TEST_SERVER_NAME });
     let start = post(app, "login-attempts", start, from).await;
     assert_eq!(start.status, StatusCode::CREATED, "{}", start.body);
     let proof = keys.map_or("ab".repeat(32), |keys| {
         let server_key = start.body["serverPublicKey"].as_str().unwrap();
-        derive_login_proof(
-            &ephemeral,
-            &keys.srp_salt,
-            server_key,
-            &keys.auth_password,
-            TEST_SRP_ITERATIONS,
-        )
+        derive_login_proof(&ephemeral, &keys.srp_salt, server_key, &keys.auth_password)
     });
     let attempt = start.body["attemptId"].as_str().unwrap();
     let finish = json!({ "clientPublicKey": ephemeral.public_key, "clientProof": proof });

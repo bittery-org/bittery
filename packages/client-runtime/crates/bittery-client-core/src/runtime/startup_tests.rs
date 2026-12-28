@@ -170,11 +170,7 @@ fn metadata(account_id: &str, generation: &str, user_id: &str) -> AccountMetadat
         1,
         2,
         false,
-        bittery_crypto_core::KdfProfile {
-            schema_version: 1,
-            algorithm: "pbkdf2-sha256".into(),
-            iterations: 600_000,
-        },
+        bittery_crypto_core::current_kdf_profile(),
     )
     .unwrap()
 }

@@ -89,7 +89,7 @@ enum Fate {
 struct SetupState {
     primary_gone: bool,
     users: HashMap<String, StoredUser>,
-    attempts: HashMap<String, (String, bittery_crypto_core::srp6a::Ephemeral)>,
+    attempts: HashMap<String, (String, String, bittery_crypto_core::srp6a::Ephemeral)>,
     recovery_token: Option<String>,
     /// Another device replaces this key right before the next password reset arrives.
     next_key: Option<(String, String, u64)>,
@@ -332,7 +332,7 @@ impl SetupServer {
             .strip_prefix("auth/login-attempts/")
             .and_then(|rest| rest.strip_suffix("/finish"))
         {
-            let (email, ephemeral) = state.attempts.remove(id).unwrap();
+            let (email, server_name, ephemeral) = state.attempts.remove(id).unwrap();
             let Some(user) = state.users.get(&email) else {
                 return (401, json!({}));
             };
@@ -340,7 +340,7 @@ impl SetupServer {
                 &ephemeral.secret,
                 &text("clientPublicKey"),
                 &user.srp_salt,
-                "",
+                &server_name,
                 &user.srp_verifier,
                 &text("clientProof"),
             ) else {
@@ -422,7 +422,9 @@ impl SetupServer {
                 let ephemeral = srp.generate_ephemeral(&verifier).unwrap();
                 let id = format!("attempt-{}", state.requests.len());
                 let public = ephemeral.public.clone();
-                state.attempts.insert(id.clone(), (email, ephemeral));
+                state
+                    .attempts
+                    .insert(id.clone(), (email, text("serverName"), ephemeral));
                 let kdf = current_kdf_profile();
                 (
                     201,
@@ -430,6 +432,7 @@ impl SetupServer {
                         "attemptId": id, "salt": salt, "serverPublicKey": public,
                         "kdfParams": {
                             "algorithm": kdf.algorithm, "iterations": kdf.iterations,
+                            "memoryKib": kdf.memory_kib, "parallelism": kdf.parallelism,
                             "schemaVersion": kdf.schema_version
                         }
                     }),
