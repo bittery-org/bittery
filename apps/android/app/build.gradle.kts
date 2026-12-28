@@ -13,7 +13,7 @@ val repository = rootDir.resolve("../..")
 val phoneAbis = providers.gradleProperty("abis").getOrElse("arm64-v8a,x86_64").split(",")
 
 /** `scripts/sync-version.mjs` writes it. */
-val bitteryVersion = "0.6.0"
+val bitteryVersion = "0.7.0"
 
 /** The key of a release stays outside of the repository. Without it the release is not signed. */
 val releaseKey = providers.environmentVariable("BITTERY_ANDROID_KEYSTORE").orNull
