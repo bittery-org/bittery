@@ -1,12 +1,10 @@
-use std::{
-    error::Error, fs::File, future::Future, net::SocketAddr, path::PathBuf, sync::Arc,
-    time::Duration,
-};
+use std::{error::Error, fs::File, future::Future, path::PathBuf, sync::Arc, time::Duration};
 
+use super::connections::{self, Limits};
 use super::private_access::{PrivateAccess, PrivateServer};
 use super::share_listener::{DesktopShareLinks, ShareService};
-use crate::data_folder::https::{Https, Identity};
-use axum::{serve::ListenerExt, Router};
+use crate::data_folder::https::{Certificate, Identity};
+use axum::Router;
 use tokio::{net::TcpListener, sync::oneshot, time::timeout};
 use tracing::warn;
 
@@ -72,7 +70,8 @@ pub struct ServerRuntime {
     app: Router,
     shares: Option<ShareService>,
     bind_address: String,
-    https: Option<Identity>,
+    https: Option<Certificate>,
+    limits: Limits,
     private: Option<PrivateServer>,
     shutdown_grace: Duration,
     job_runner: Option<JobRunner>,
@@ -134,7 +133,9 @@ impl ServerRuntime {
         } else {
             Config::from_env_and_folder(&own.folder, &secrets)?
         };
-        let https = Identity::start(&own.folder, &mut config.server)?;
+        let https = Identity::start(&own.folder, &mut config.server)?
+            .map(Certificate::new)
+            .transpose()?;
         let address = door::whole_address(&config.server);
         let is_only_here = config.server.web_app_url == ADDRESS_ON_THIS_COMPUTER;
         // A secret of the environment is known already, and a host may keep this log for long.
@@ -180,6 +181,9 @@ impl ServerRuntime {
         {
             warn!("SMTP_TLS=none: mails, their codes and the SMTP password travel without encryption. Use it only for a mail server in the same private network");
         }
+        if db::may_be_read_on_the_way(&config.database.url) {
+            warn!("DATABASE_URL: the connection to the database is not protected against somebody on the way. Add sslmode=verify-full, and sslrootcert if the database has a certificate of its own");
+        }
         let bind_address = config.server.bind_address();
         let pool = db::connect_with_config(&config.database)
             .await
@@ -213,6 +217,7 @@ impl ServerRuntime {
             shares,
             bind_address,
             https: None,
+            limits: Limits::of(config.server.trust_proxy_mode),
             shutdown_grace: SHUTDOWN_GRACE,
             job_runner: Some(job_runner),
             private,
@@ -278,37 +283,18 @@ impl ServerRuntime {
             let shutdown = async move {
                 let _ = http_shutdown_rx.await;
             };
-            let service = app.into_make_service_with_connect_info::<SocketAddr>();
-            let https = self.https.take();
-            let server = async move {
-                match https {
-                    Some(identity) => {
-                        let socket =
-                            Https::new(listener, identity).map_err(std::io::Error::other)?;
-                        let socket = socket.tap_io(|stream| {
-                            let _ = stream.get_ref().0.set_nodelay(true);
-                        });
-                        axum::serve(socket, service)
-                            .with_graceful_shutdown(shutdown)
-                            .await
-                    }
-                    None => {
-                        axum::serve(listener, service)
-                            .with_graceful_shutdown(shutdown)
-                            .await
-                    }
-                }
-            };
+            let server =
+                connections::serve(listener, self.https.take(), app, self.limits, shutdown);
             tokio::pin!(server);
 
-            let (ended, still_serves) = tokio::select! {
-                result = &mut server => (result.map(|()| Ended::AsAsked).map_err(Into::into), false),
-                () = shutdown_signal => (Ok(Ended::AsAsked), true),
-                ended = own_ended(self.own.as_mut()) => (ended, true),
+            let ended = tokio::select! {
+                () = &mut server => unreachable!("it ends only once it is asked to"),
+                () = shutdown_signal => Ok(Ended::AsAsked),
+                ended = own_ended(self.own.as_mut()) => ended,
             };
             self.begin_shutdown();
             let _ = http_shutdown_tx.send(());
-            if still_serves && timeout(self.shutdown_grace, &mut server).await.is_err() {
+            if timeout(self.shutdown_grace, &mut server).await.is_err() {
                 warn!(
                     grace_seconds = self.shutdown_grace.as_secs_f64(),
                     "HTTP connections exceeded the graceful shutdown period and were terminated"
@@ -392,7 +378,7 @@ mod tests {
         time::Duration,
     };
 
-    use super::ServerRuntime;
+    use super::{Limits, ServerRuntime};
     use crate::JobRunner;
 
     #[tokio::test]
@@ -412,6 +398,7 @@ mod tests {
             app: Router::new().route("/", get(|| async { "OK" })),
             bind_address: listener.local_addr().unwrap().to_string(),
             https: None,
+            limits: Limits::DIRECT,
             shutdown_grace: Duration::from_secs(1),
             job_runner: Some(job_runner),
             private: None,
@@ -460,6 +447,7 @@ mod tests {
             ),
             bind_address: address.to_string(),
             https: None,
+            limits: Limits::DIRECT,
             shutdown_grace: Duration::from_millis(20),
             job_runner: Some(job_runner),
             private: None,
@@ -494,5 +482,56 @@ mod tests {
             .expect("server should shut down cleanly");
         job.await.expect("the job should end");
         assert!(job_stopped.load(Ordering::SeqCst));
+    }
+
+    /// Whoever says nothing, or half of something, loses the connection. A stream that is open stays.
+    #[tokio::test]
+    async fn half_a_request_does_not_keep_its_connection() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let runtime = ServerRuntime {
+            app: Router::new().route("/", get(|| async { "OK" })).route(
+                "/events",
+                get(|| async {
+                    Sse::new(async_stream::stream! {
+                        yield Ok::<_, std::convert::Infallible>(Event::default().data("open"));
+                        std::future::pending::<()>().await;
+                    })
+                }),
+            ),
+            bind_address: address.to_string(),
+            https: None,
+            limits: Limits {
+                silence: Duration::from_millis(200),
+                ..Limits::DIRECT
+            },
+            shutdown_grace: Duration::from_millis(20),
+            job_runner: None,
+            private: None,
+            shares: None,
+            own: None,
+        };
+        let server = tokio::spawn(runtime.serve(listener, std::future::pending()));
+        let open = async |said: &[u8]| {
+            let mut connection = TcpStream::connect(address).await.unwrap();
+            connection.write_all(said).await.unwrap();
+            connection
+        };
+        let mut stream = open(b"GET /events HTTP/1.1\r\nHost: localhost\r\n\r\n").await;
+        let mut answer = [0; 1024];
+        assert!(stream.read(&mut answer).await.unwrap() > 0);
+        let mut halves = Vec::new();
+        for said in [&b""[..], b"GET / HTTP/1.1\r\nHost: loc"] {
+            halves.push(open(said).await);
+        }
+
+        for half in &mut halves {
+            let end = tokio::time::timeout(Duration::from_secs(5), half.read(&mut answer)).await;
+            assert_eq!(end.expect("it should be closed").unwrap_or(0), 0);
+        }
+        let still =
+            tokio::time::timeout(Duration::from_millis(500), stream.read(&mut answer)).await;
+        assert!(still.is_err(), "the stream should stay open");
+        server.abort();
     }
 }

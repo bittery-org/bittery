@@ -1,3 +1,4 @@
+mod connections;
 pub(crate) mod private_access;
 pub(crate) mod router;
 pub(crate) mod share_listener;
