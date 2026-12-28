@@ -3306,7 +3306,8 @@ async fn recovery_verification_code_is_stored_hashed_and_still_verifies() {
         .expect("recovery verification row should load");
 
         assert_ne!(stored, code, "the raw code must not be persisted");
-        assert_eq!(stored, hash_token(&code));
+        // There are only a million codes, so a digest that anybody can calculate hides none.
+        assert_ne!(stored, hash_token(&code));
 
         let replayed = app
             .api_json(Method::POST, "/api/v1/auth/recovery-verifications/verify", Some(json!({ "email": fixture.email, "code": stored })), unauthenticated_json_headers())
@@ -3317,6 +3318,32 @@ async fn recovery_verification_code_is_stored_hashed_and_still_verifies() {
             .api_json(Method::POST, "/api/v1/auth/recovery-verifications/verify", Some(json!({ "email": fixture.email, "code": code })), unauthenticated_json_headers())
             .await;
         assert_eq!(verified.body["success"], json!(true));
+    })
+    .await;
+}
+
+/// What is stored for a code belongs to one address and one purpose.
+#[tokio::test]
+async fn the_stored_code_of_one_person_is_worth_nothing_for_another() {
+    with_api_test_app("recovery_code_bound", |app| async move {
+        let kim = build_seeded_auth_account_fixture(&app.pool, "kim").await;
+        let robin = build_seeded_auth_account_fixture(&app.pool, "robin").await;
+        for person in [&kim, &robin] {
+            let body = json!({ "email": person.email });
+            let path = "/api/v1/auth/recovery-verifications";
+            let headers = unauthenticated_json_headers();
+            app.api_json(Method::POST, path, Some(body), headers).await;
+        }
+        let code = latest_recovery_code(&app.pool, &kim.email).await;
+        query("UPDATE verification_code SET code_hash = (SELECT code_hash FROM verification_code WHERE email = $1) WHERE email = $2")
+            .bind(&kim.email)
+            .bind(&robin.email)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+
+        assert_eq!(enter(&app, &robin.email, &code).await.body["success"], json!(false));
+        assert_eq!(enter(&app, &kim.email, &code).await.body["success"], json!(true));
     })
     .await;
 }

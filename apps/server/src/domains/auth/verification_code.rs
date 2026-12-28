@@ -6,7 +6,7 @@ use time::{Duration, OffsetDateTime};
 
 use crate::{
     config::{Config, RateLimitConfig},
-    db::events::{generate_resource_id, hash_token},
+    db::events::generate_resource_id,
     db::models::DbVerificationCodeRow,
     domains::auth::{email::deliver_code, recovery_key_proof_hash},
     error::AppError,
@@ -14,6 +14,7 @@ use crate::{
         self, recovery_verify_lock_duration, recovery_verify_max_attempts, RateLimiter,
     },
     shared::{
+        keyed_digest,
         language::Language,
         transaction::{acquire_advisory_lock, database_error},
     },
@@ -82,6 +83,20 @@ impl<'a> VerificationCodeService<'a> {
 
     pub(crate) fn is_valid_code(code: &str) -> bool {
         code.len() == 6 && code.bytes().all(|byte| byte.is_ascii_digit())
+    }
+
+    /// What is stored of a code. There are so few codes that anybody finds one from a plain digest, so this one needs the
+    /// secret of the Server. It belongs to one purpose, link or User, and address.
+    pub(crate) fn digest(
+        &self,
+        purpose: VerificationPurpose<'_>,
+        email: &str,
+        code: &str,
+    ) -> String {
+        let of = purpose.share_link_id().or(purpose.user_id());
+        let parts = [purpose.slug(), of.unwrap_or_default(), email, code];
+        let secret = &self.config.auth.jwt_secret;
+        hex::encode(keyed_digest(secret, "bittery-verification-code-v1", &parts))
     }
 
     /// Issuing and delivering are one step so that a caller cannot mint a code and
@@ -189,8 +204,8 @@ impl<'a> VerificationCodeService<'a> {
             invalidate_pending_codes(&mut **transaction, purpose, email).await?;
         }
         let code = generate_code();
-        let verification_id =
-            store_code(&mut **transaction, purpose, email, &hash_token(&code)).await?;
+        let digest = self.digest(purpose, email, &code);
+        let verification_id = store_code(&mut **transaction, purpose, email, &digest).await?;
         Ok((verification_id, code))
     }
 
@@ -253,7 +268,7 @@ impl<'a> VerificationCodeService<'a> {
         let Some(tried) = tried else {
             return Ok(VerificationCodeOutcome::Invalid);
         };
-        let hash = hash_token(code);
+        let hash = self.digest(purpose, email, code);
         let matching = newest_active_code(self.pool, purpose, email, Some(&hash));
         let Some(matching) = matching.await? else {
             query("UPDATE verification_code SET used_at = $1 WHERE id = $2 AND attempts >= max_attempts AND used_at IS NULL")

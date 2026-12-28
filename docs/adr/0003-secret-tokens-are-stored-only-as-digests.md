@@ -1,5 +1,10 @@
-# Every out-of-band secret is stored only as a SHA-256 digest
+# Every out-of-band secret is stored only as a digest
 
+Amended on 2026-12-28 for verification codes: a code has six digits, so its SHA-256 hides nothing. What is stored of one
+is HMAC-SHA256 with the secret of the Server (`JWT_SECRET`) over a label, the purpose, the share link or the User it is
+for, the email address and the code. So a copy of the database is not enough to find it, and the digest of one person is
+worth nothing in the row of another. The secret `b` of a running sign-in is not stored at all: the Server calculates it in
+the same way from the ID of the attempt. Everything else below has enough random bits for SHA-256.
 Amended on 2026-12-24 for share links: the client makes the token itself and sends only its digest, so the Server never
 has it, not even in the answer to the request that creates the link.
 
