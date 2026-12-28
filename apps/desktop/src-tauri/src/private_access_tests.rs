@@ -237,6 +237,10 @@ async fn private_routes_offline_work_and_revoke() {
             status(device).display_identity.unwrap().uses_desktop_server,
             Some(true)
         );
+        let enable_links = RuntimeRequest::SetShareLinksOpen {
+            account_id: status(device).account_id,
+            open: true,
+        };
         let invitation = RuntimeRequest::CreateTeamInvitation {
             account_id: status(device).account_id,
             team_id: "not-needed".into(),
@@ -244,12 +248,14 @@ async fn private_routes_offline_work_and_revoke() {
             role: bittery_client_core::server_contract::TeamRole::Member,
             vaults: vec![],
         };
-        let rejected = device
-            .core()
-            .request(invitation, RequestCancellation::new())
-            .await
-            .unwrap_err();
-        assert_eq!(rejected.code, RuntimeErrorCode::AccessDenied);
+        for unavailable in [enable_links, invitation] {
+            let rejected = device
+                .core()
+                .request(unavailable, RequestCancellation::new())
+                .await
+                .unwrap_err();
+            assert_eq!(rejected.code, RuntimeErrorCode::AccessDenied);
+        }
     }
     ask(&desktop, route(&remote, origin(&vpn))).await;
     ask(&mobile, route(&id, &vpn)).await;
@@ -322,6 +328,37 @@ async fn private_routes_offline_work_and_revoke() {
         b"\x89PNG\r\n\x1a\nfixture"
     );
 
+    // Sign out still has one chance to end the Session while only the
+    // alternate address is reachable. The owner's Devices list is authoritative.
+    let devices = async || {
+        let RuntimeResponse::DeviceSessions { sessions } = ask(
+            &owner,
+            RuntimeRequest::ReadDeviceSessions {
+                account_id: local.clone(),
+            },
+        )
+        .await
+        else {
+            panic!()
+        };
+        sessions.len()
+    };
+    assert_eq!(devices().await, 3);
+    ask(
+        &desktop,
+        RuntimeRequest::SignOut {
+            account_id: remote.clone(),
+        },
+    )
+    .await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while devices().await != 2 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("Sign out should end the remote Session through the remaining address");
+
     // Withdrawing a healthy alternative must drop the stream that is keeping this
     // phone online. The picture in its Replica already belongs to the stable origin.
     ask(
@@ -347,7 +384,7 @@ async fn private_routes_offline_work_and_revoke() {
     // Local writes survive a restart and an address change, including an edit at both ends.
     let vpn_socket = origin(&vpn).trim_start_matches("https://");
     let mut silent = TcpStream::connect(vpn_socket).await.unwrap();
-    access.disable().await.unwrap();
+    home.controller().await.unwrap().off().await.unwrap();
     use tokio::io::AsyncReadExt;
     let read = tokio::time::timeout(Duration::from_secs(2), silent.read_u8())
         .await

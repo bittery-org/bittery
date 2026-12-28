@@ -288,6 +288,7 @@ impl Runtime {
             kdf_params: kdf_params(&credentials.kdf_profile)?,
         };
         let verified = alive.run(&cancellation, async {
+            let desktop = http.paired_desktop(cancellation.clone()).await?;
             let answer = http.sign_up(&request, cancellation.clone()).await?;
             let submitted = SubmittedCredentials {
                 user_id: &user_id,
@@ -296,12 +297,15 @@ impl Runtime {
                 secret_key: &secret_key,
                 kdf_profile: &credentials.kdf_profile,
             };
-            settle_submission(&http, answer, submitted, cancellation.clone()).await
+            Ok((
+                settle_submission(&http, answer, submitted, cancellation.clone()).await?,
+                desktop,
+            ))
         });
         let verified = verified.await;
         request.invitation_token.zeroize();
-        let verified = verified?;
-        let evidence = AuthenticationInstallationEvidence::new(
+        let (verified, desktop) = verified?;
+        let mut evidence = AuthenticationInstallationEvidence::new(
             secret_key.to_string(),
             insecure_transport_confirmed,
         )
@@ -310,6 +314,7 @@ impl Runtime {
             encrypted_vault_key: std::mem::take(&mut request.encrypted_vault_key),
             vault_key_version: 1,
         }]);
+        evidence.uses_desktop_server = desktop;
         Ok(RuntimeResponse::SignupCompleted {
             account_id: self.open_account(alive, verified, evidence).await,
         })
@@ -373,6 +378,9 @@ impl Runtime {
             return Err(setup_missing());
         };
         let http = self.setup_http(&recovery.server_url, recovery.insecure_transport_confirmed)?;
+        let desktop = alive
+            .run(&cancellation, http.paired_desktop(cancellation.clone()))
+            .await?;
         let email = &recovery.email;
         let open = || async {
             self.open_recovery(&alive, &recovery, &keys.current, &cancellation)
@@ -432,11 +440,12 @@ impl Runtime {
         if matches!(&verified, Err(error) if error.proves_nothing_was_done()) {
             self.keep_recovery(&alive, recovery.clone());
         }
-        let evidence = AuthenticationInstallationEvidence::new(
+        let mut evidence = AuthenticationInstallationEvidence::new(
             keys.new_secret_key.to_string(),
             recovery.insecure_transport_confirmed,
         )
         .with_own_keys(std::mem::take(&mut request.encrypted_vault_keys));
+        evidence.uses_desktop_server = desktop;
         Ok(RuntimeResponse::AccountRecovered {
             account_id: self.open_account(alive, verified?, evidence).await,
         })

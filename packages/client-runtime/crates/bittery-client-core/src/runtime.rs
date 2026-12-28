@@ -933,21 +933,31 @@ impl Runtime {
             Ok(session) => session,
             Err(error) => return Answer::from(Err(error)),
         };
-        if matches!(
-            request,
-            RuntimeRequest::CreateShare { .. }
-                | RuntimeRequest::CreateTeamInvitation { .. }
-                | RuntimeRequest::ResendTeamInvitation { .. }
-        ) && self
+        let desktop = self
             .access()
             .account(account_id)
             .identity
             .as_ref()
-            .is_some_and(|identity| identity.uses_desktop_server == Some(true))
-        {
+            .is_some_and(|identity| identity.uses_desktop_server == Some(true));
+        let unavailable = match request {
+            RuntimeRequest::CreateShare { .. }
+            | RuntimeRequest::SetShareLinksOpen { open: true, .. }
+                if desktop =>
+            {
+                Some("Desktop has no public link origin")
+            }
+            RuntimeRequest::CreateTeamInvitation { .. }
+            | RuntimeRequest::ResendTeamInvitation { .. }
+                if desktop =>
+            {
+                Some("Desktop cannot send Invitations")
+            }
+            _ => None,
+        };
+        if let Some(reason) = unavailable {
             return Answer::from(Err(RuntimeError::new(
                 RuntimeErrorCode::AccessDenied,
-                "Desktop has no public link origin",
+                reason,
             )));
         }
         let mut belongs_to = vec![session.alive.clone()];
@@ -974,25 +984,7 @@ impl Runtime {
                 RuntimeRequest::UsePhonePasskey { .. } | RuntimeRequest::FillInApp { .. }
             );
         belongs_to.extend(uses_content.then(|| session.transfers()));
-        // A signed grant and its transfer use one route snapshot. Withdrawing
-        // that route also drops a pending file read or upload before dispatch.
-        let routes = matches!(
-            request,
-            RuntimeRequest::UploadAttachment { .. } | RuntimeRequest::DownloadAttachment { .. }
-        )
-        .then(|| self.access().account(account_id).routes.clone());
-        let work = Box::pin(async {
-            let action = self.work_with(&session, request, file, cancellation);
-            if let Some(routes) = routes {
-                tokio::select! {
-                    biased;
-                    ()=routes.ended()=>Err(RuntimeError::new(RuntimeErrorCode::Cancelled,"route withdrawn")),
-                    result=action=>result,
-                }
-            } else {
-                action.await
-            }
-        });
+        let work = Box::pin(self.work_with(&session, request, file, cancellation));
         let outcome = match &belongs_to[..] {
             [alive, transfers] => {
                 alive

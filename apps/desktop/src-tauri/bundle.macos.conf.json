@@ -1,6 +1,9 @@
 {
 	"bundle": {
-		"macOS": { "minimumSystemVersion": "15.0" },
+		"macOS": {
+			"minimumSystemVersion": "15.0",
+			"entitlements": "private-access.entitlements.plist"
+		},
 		"resources": {
 			"target/bundle-resources/postgresql": "postgresql",
 			"target/bundle-resources/bittery-native-host": "bittery-native-host",

@@ -30,7 +30,7 @@ pub(super) fn metadata() -> Value {
     metadata_with(&[])
 }
 
-fn metadata_with(capabilities: &[&str]) -> Value {
+pub(super) fn metadata_with(capabilities: &[&str]) -> Value {
     json!({
         "serverRelease": "1.0.0",
         "api": {"preferredMajor": 1, "supportedMajors": [1]},

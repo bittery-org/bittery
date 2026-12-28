@@ -136,6 +136,33 @@ impl AuthHttpClient<'_> {
         Ok(answer.code_required)
     }
 
+    /// Also used while locked to find an already paired Desktop again.
+    /// No Door, Session, or Device identifier is needed for public metadata.
+    pub(crate) async fn paired_desktop(
+        &self,
+        cancellation: RequestCancellation,
+    ) -> Result<bool, RuntimeError> {
+        if self.tls_pin().is_none() {
+            return Ok(false);
+        }
+        let metadata = self
+            .execute_json::<ApiMetadata>(
+                HttpMethod::Get,
+                self.endpoint(&["api", "meta"])?,
+                Vec::new(),
+                Vec::new(),
+                200,
+                SMALL_AUTH_RESPONSE_BYTES,
+                cancellation,
+            )
+            .await?
+            .ok_or_else(unexpected_authentication_status)?;
+        Ok(metadata
+            .capabilities
+            .iter()
+            .any(|name| name == "desktop-server"))
+    }
+
     /// Only a Bittery answers in this shape.
     pub(crate) async fn server_metadata(
         &self,

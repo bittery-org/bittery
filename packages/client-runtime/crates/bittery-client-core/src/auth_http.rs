@@ -291,6 +291,21 @@ impl<'transport> AuthHttpClient<'transport> {
         );
     }
 
+    /// Folder grants sign the method, path, size and expiry. A container
+    /// advertises its primary origin even when a paired route just answered.
+    pub(crate) fn file_address(&self, address: String) -> String {
+        let Some(path) = address.strip_prefix(&self.normalized_server_url()) else {
+            return address;
+        };
+        if self.tls_pin().is_none() || !path.starts_with("/files/") {
+            return address;
+        }
+        let Some(route) = self.routes.candidates(&self.base_url).into_iter().next() else {
+            return address;
+        };
+        format!("{}{path}", route.origin().ascii_serialization())
+    }
+
     /// The one container serves files itself. A separate S3 origin uses its own certificate.
     pub(crate) fn pin_for_file(&self, address: &str) -> Option<crate::TlsPin> {
         let url = Url::parse(address).ok()?;

@@ -15,7 +15,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useToast } from "../frame/messages";
 import { isLocalServer } from "../local-server";
-import { usePlatform } from "../platform";
+import { useDesktopServer, usePlatform } from "../platform";
 import { AddressToCopy } from "./address-to-copy";
 
 /** For administrators: whether strangers stay outside, the address, and the one way in without it. */
@@ -28,6 +28,7 @@ function ServerAccess() {
 	const { m } = useI18n();
 	const toast = useToast();
 	const { knock, serverUrl } = usePlatform();
+	const linksUnavailable = useDesktopServer();
 	const check = useQuery({
 		queryKey: ["door", "knock", serverUrl],
 		queryFn: () => knock?.() ?? "unclear",
@@ -133,7 +134,7 @@ function ServerAccess() {
 					)}
 				</li>
 			)}
-			{read.status === "ready" && (
+			{!linksUnavailable && read.status === "ready" && (
 				<Row
 					id="share-links"
 					look="tall"

@@ -722,6 +722,42 @@ impl TestRuntime {
         device
     }
 
+    pub(super) async fn two_paired_accounts(
+        server: &Arc<TestServer>,
+        other: &Arc<TestServer>,
+    ) -> Self {
+        server.set_neighbour(other);
+        let accounts = [(account(), HOME_SERVER), (other_account(), NEIGHBOUR)];
+        let rows = PlainReplica::new(InMemoryReplica::default());
+        let disk = installed_disk(rows, &accounts, &server.steps).await;
+        let mut config = auth_config();
+        config.platform = crate::ClientPlatform::Mobile;
+        for (id, source) in [(account(), server), (other_account(), other)] {
+            let storage = PlatformStorage::for_platform(disk.clone(), config.platform);
+            let mut metadata = storage
+                .load_account_metadata(&id, &crate::Incarnation::from(INCARNATION))
+                .await
+                .unwrap()
+                .unwrap();
+            metadata.door.as_mut().unwrap().pin = Some([0xab; 32]);
+            metadata.routes = vec!["https://vpn.test".into()];
+            storage.store_account_metadata(&metadata).await.unwrap();
+            sign_in_to(storage, id, source).await;
+        }
+        let device = Self::start_as(
+            config,
+            server.clone(),
+            disk,
+            MemoryPlatform::new(),
+            Arc::default(),
+        )
+        .opened()
+        .await;
+        device.unlock_as(&other_account()).await;
+        device.unlock().await;
+        device
+    }
+
     /// Opens a Runtime like a start of the app does. The Account is not unlocked yet.
     async fn open(
         server: Arc<TestServer>,

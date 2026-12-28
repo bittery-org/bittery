@@ -533,6 +533,14 @@ impl SerializedHttpExecutor for SetupServer {
         let lost = || Ok(json!({ "type": "networkFailure" }).to_string());
         let request: Value = serde_json::from_str(&request_json).unwrap();
         let url = request["url"].as_str().unwrap();
+        if url.ends_with("/api/meta") {
+            assert_eq!(request["tlsPin"], json!([0xab; 32].to_vec()));
+            return Ok(super::test_server::completed(
+                200,
+                &super::find_server_tests::metadata_with(&["desktop-server"]),
+            )
+            .to_string());
+        }
         let path = url.split_once("/api/v1/").unwrap().1.to_owned();
         let deletion = request["method"] == "DELETE" && path == "users/me";
         let bytes: Vec<u8> = serde_json::from_value(request["body"].clone()).unwrap();
@@ -1564,4 +1572,53 @@ async fn a_recovery_goes_on_after_a_look_into_another_app() {
             account_id: Some(_)
         }
     ));
+}
+
+#[tokio::test]
+async fn a_recovered_account_remembers_the_paired_desktop_after_restart() {
+    let server = SetupServer::new();
+    let (_, kit, _) = Device::signed_up(&server).await;
+    server.state.lock().unwrap().sends_no_mail = true;
+    let replica = new_replica();
+    let disk = MemoryPlatform::new();
+    let device = Device::tab(&server, &replica, &disk).await;
+    let link = format!("{WHOLE_ADDRESS}?pin={}", "ab".repeat(32));
+    device
+        .request(RuntimeRequest::SendRecoveryCode {
+            server_url: link.clone(),
+            email: EMAIL.into(),
+            insecure_transport_confirmed: false,
+        })
+        .await
+        .unwrap();
+    let RuntimeResponse::RecoveryPrepared { kit } =
+        device.try_recovery_key(&kit.recovery_key).await.unwrap()
+    else {
+        panic!("kit")
+    };
+    assert!(kit.server_url.as_str() == link);
+    let RuntimeResponse::AccountRecovered {
+        account_id: Some(_),
+    } = device.recover().await.unwrap()
+    else {
+        panic!("recovered")
+    };
+    assert_eq!(
+        runtime_status(&device.runtime).accounts[0]
+            .display_identity
+            .as_ref()
+            .unwrap()
+            .uses_desktop_server,
+        Some(true)
+    );
+    device.runtime.close().await;
+    let again = Device::tab(&server, &replica, &disk).await;
+    assert_eq!(
+        runtime_status(&again.runtime).accounts[0]
+            .display_identity
+            .as_ref()
+            .unwrap()
+            .uses_desktop_server,
+        Some(true)
+    );
 }

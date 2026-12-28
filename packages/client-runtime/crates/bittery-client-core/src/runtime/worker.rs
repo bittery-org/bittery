@@ -350,6 +350,16 @@ impl Runtime {
         account_id: &AccountId,
         cancellation: &RequestCancellation,
     ) -> Result<(), RuntimeError> {
+        if self
+            .access()
+            .accounts
+            .get(account_id)
+            .is_some_and(|account| {
+                account.waiting_reason == Some(AccountWaitingReason::ServerKeyMismatch)
+            })
+        {
+            return Err(key_mismatch());
+        }
         if !self.work.is_running.load(Ordering::SeqCst) {
             // Older tests run no background work and still expect what a sign-in brings.
             #[cfg(test)]
@@ -421,7 +431,12 @@ impl Runtime {
                             .as_ref()
                             .is_some_and(|identity| identity.uses_desktop_server == Some(true))
                 });
-            if repair && self.is_unlocked(&account_id) {
+            if repair && !self.work.is_paused(&account_id) && !self.is_leaving(&account_id) {
+                // A caller can have queued a refresh just before the warning.
+                // Neither unlock nor foreground work waits for rediscovery.
+                for asked in self.work.take_asked(&account_id) {
+                    let _ = asked.send(Err(key_mismatch()));
+                }
                 let retry = async {
                     let state = self.require_snapshot(&account_id)?;
                     let stored = self
@@ -430,7 +445,13 @@ impl Runtime {
                         .await?
                         .ok_or_else(session_required)?;
                     let http = self.account_http(&stored)?;
-                    http.server_metadata(RequestCancellation::new()).await
+                    if !http.paired_desktop(RequestCancellation::new()).await?
+                        || self.require_snapshot(&account_id)?.incarnation != state.incarnation
+                        || http.routes.withdrawn.is_cancelled()
+                    {
+                        return Err(key_mismatch());
+                    }
+                    Ok(())
                 };
                 if retry.await.is_ok() {
                     let mut access = self.access();
@@ -441,7 +462,10 @@ impl Runtime {
                     drop(access);
                     self.publish_change();
                 } else {
-                    tokio::select! { _=self.rest(30_000)=>{}, _=wake.as_mut()=>{} }
+                    tokio::select! {
+                        _ = self.rest(30_000) => {}
+                        _ = wake.as_mut() => {}
+                    }
                     continue;
                 }
             }
@@ -844,6 +868,13 @@ impl Runtime {
         let reason = account.waiting_reason?;
         (!is_done && leaves_nothing_here(reason)).then_some(reason)
     }
+}
+
+fn key_mismatch() -> RuntimeError {
+    RuntimeError::new(
+        RuntimeErrorCode::ServerKeyMismatch,
+        "the paired Server key is unavailable",
+    )
 }
 
 pub(super) fn session_required() -> RuntimeError {

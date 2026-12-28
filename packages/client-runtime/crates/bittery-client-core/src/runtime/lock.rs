@@ -12,6 +12,7 @@ pub(super) struct SessionToEnd {
     server_url: String,
     insecure_transport_confirmed: bool,
     token: crate::SecretString,
+    routes: crate::DirectRoutes,
 }
 
 impl Runtime {
@@ -204,7 +205,13 @@ impl Runtime {
         let session = storage.load_current_session(account_id, incarnation).await;
         let metadata = storage.load_account_metadata(account_id, incarnation).await;
         let server = match metadata {
-            Ok(Some(it)) => Some((it.whole_address(), it.insecure_transport_confirmed)),
+            Ok(Some(it)) => self.account_http(&it).ok().map(|http| {
+                (
+                    it.whole_address(),
+                    it.insecure_transport_confirmed,
+                    http.routes,
+                )
+            }),
             // Another tab has removed the Account.
             _ => {
                 let access = self.access();
@@ -215,17 +222,18 @@ impl Runtime {
                         &identity.server_url,
                         account.door.as_ref(),
                     );
-                    Some((address, false))
+                    Some((address, false, account.routes.clone()))
                 })
             }
         };
-        if let (Ok(Some(session)), Some((server_url, insecure_transport_confirmed))) =
+        if let (Ok(Some(session)), Some((server_url, insecure_transport_confirmed, routes))) =
             (session, server)
         {
             self.work.end_at_server(SessionToEnd {
                 server_url,
                 insecure_transport_confirmed,
                 token: session.token.clone(),
+                routes,
             });
         }
     }
@@ -251,7 +259,8 @@ impl Runtime {
 
     async fn end_at_server(&self, session: SessionToEnd) {
         let http = self.http_at(&session.server_url, session.insecure_transport_confirmed);
-        if let Ok(http) = http {
+        if let Ok(mut http) = http {
+            http.routes = session.routes;
             let _ = http
                 .end_session(&session.token, RequestCancellation::new())
                 .await;

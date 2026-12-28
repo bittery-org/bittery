@@ -264,7 +264,14 @@ impl AccountAccess {
     }
 
     pub(super) fn describe(&mut self, metadata: &AccountMetadataDocument) {
-        if self.routes.saved != metadata.routes || self.door != metadata.door {
+        if self.routes.saved != metadata.routes
+            || self.door != metadata.door
+            || self
+                .identity
+                .as_ref()
+                .and_then(|identity| identity.uses_desktop_server)
+                != metadata.uses_desktop_server
+        {
             self.routes
                 .replace(&metadata.routes, metadata.uses_desktop_server == Some(true));
         }

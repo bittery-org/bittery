@@ -35,12 +35,19 @@ struct Request {
 pub struct PrivateAccess(mpsc::Sender<Request>);
 
 impl PrivateAccess {
-    pub async fn listen(
+    /// Queue the socket synchronously, in the same short critical section as
+    /// checking the selection. Never wait for the OS or TLS with that lock held.
+    pub fn listen(
         &self,
         socket: TcpListener,
         allowed: impl Fn(SocketAddr) -> bool + Send + Sync + 'static,
-    ) -> Result<Vec<String>, Failure> {
-        self.change(Change::Listen(socket, Arc::new(allowed))).await
+    ) -> impl std::future::Future<Output = Result<Vec<String>, Failure>> + Send + 'static {
+        let (answer, response) = oneshot::channel();
+        let _ = self.0.try_send(Request {
+            change: Change::Listen(socket, Arc::new(allowed)),
+            answer,
+        });
+        async move { response.await? }
     }
 
     pub async fn addresses(&self) -> Result<Vec<String>, Failure> {
@@ -78,6 +85,7 @@ impl PrivateServer {
     }
 
     pub(super) async fn run(mut self) {
+        let mut checking = FuturesUnordered::new();
         let mut listeners = FuturesUnordered::new();
         let mut addresses = Vec::new();
         loop {
@@ -87,20 +95,38 @@ impl PrivateServer {
                     let result = match request.change {
                         Change::Read => Ok(addresses.clone()),
                         Change::Off => {
+                            checking.clear();
                             listeners.clear();
                             addresses.clear();
                             Ok(Vec::new())
                         }
                         Change::Listen(socket, allowed) => {
-                            Entrance::open(self.state.clone(), socket, allowed).map(|(address, listener)| {
-                                let ending = address.clone();
-                                listeners.push(listener.run().map(move |()| ending));
-                                addresses.push(address);
-                                addresses.clone()
-                            })
+                            checking.push(async move {
+                                let permit = match socket.local_addr() {
+                                    Ok(local) if !local.ip().is_unspecified() => permitted(&allowed, local).await,
+                                    _ => false,
+                                };
+                                (request.answer, socket, allowed, permit)
+                            });
+                            continue;
                         }
                     };
                     let _ = request.answer.send(result);
+                }
+                Some((answer, socket, allowed, permit)) = checking.next(), if !checking.is_empty() => {
+                    if answer.is_closed() { continue; }
+                    if !permit {
+                        let _ = answer.send(Err("unavailable interface".into()));
+                        continue;
+                    }
+                    let opened = Entrance::open(self.state.clone(), socket, allowed);
+                    let result = opened.map(|(address, listener)| {
+                        let ending = address.clone();
+                        listeners.push(listener.run().map(move |()| ending));
+                        addresses.push(address);
+                        addresses.clone()
+                    });
+                    let _ = answer.send(result);
                 }
                 Some(ended) = listeners.next(), if !listeners.is_empty() => {
                     // Another selected network can still be available.
@@ -109,6 +135,20 @@ impl PrivateServer {
             }
         }
     }
+}
+
+// Blocking OS queries own no socket or Server state. Dropping their future
+// closes the socket immediately, even when a platform call cannot be cancelled.
+async fn permitted(allowed: &Allowed, peer: SocketAddr) -> bool {
+    let allowed = allowed.clone();
+    matches!(
+        timeout(
+            Duration::from_secs(3),
+            tokio::task::spawn_blocking(move || allowed(peer))
+        )
+        .await,
+        Ok(Ok(true))
+    )
 }
 
 struct Entrance {
@@ -125,9 +165,6 @@ impl Entrance {
         allowed: Allowed,
     ) -> Result<(String, Self), Failure> {
         let local = socket.local_addr()?;
-        if local.ip().is_unspecified() || !allowed(local) {
-            return Err("unavailable interface".into());
-        }
         let config = Arc::make_mut(&mut state.config);
         let folder = config
             .storage
@@ -177,7 +214,7 @@ impl Entrance {
         loop {
             tokio::select! {
                 biased;
-                _ = check.tick() => if !(self.allowed)(local) { return; },
+                _ = check.tick() => if !permitted(&self.allowed, local).await { return; },
                 Some(()) = connections.next(), if !connections.is_empty() => {}
                 accepted = self.socket.accept(), if connections.len() < 128 => {
                     let Ok((socket, peer)) = accepted else {
@@ -185,7 +222,7 @@ impl Entrance {
                         tokio::time::sleep(Duration::from_millis(100)).await;
                         continue;
                     };
-                    if !(self.allowed)(peer) { continue; }
+                    if !permitted(&self.allowed, peer).await { continue; }
                     let now = OffsetDateTime::now_utc();
                     if now >= renew || tls.is_none() {
                         let Ok(issued) = self.identity.issue(now) else { return };
@@ -201,7 +238,9 @@ impl Entrance {
                             let app = app.clone();
                             let allowed = allowed.clone();
                             async move {
-                                if !allowed(peer) { return Err(std::io::ErrorKind::PermissionDenied.into()); }
+                                if !permitted(&allowed, peer).await {
+                                    return Err(std::io::ErrorKind::PermissionDenied.into());
+                                }
                                 request.extensions_mut().insert(ConnectInfo(peer));
                                 Ok::<_, std::io::Error>(app.oneshot(request).await.unwrap())
                             }
@@ -234,7 +273,7 @@ mod tests {
         TlsConnector,
     };
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn switch_off_drops_a_live_https_connection_before_returning() {
         let folder = TestFolder::ready();
         let _lock = folder.take().unwrap();
@@ -307,7 +346,34 @@ mod tests {
             assert!(answer.len() < 4096);
         }
         assert!(answer.starts_with(b"HTTP/1.1 200"));
-        access.disable().await.unwrap();
+        // An OS query for another adapter can stall. Switching off must close
+        // this live connection and revoke the pending entrance before it returns.
+        let second = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let pending = second.local_addr().unwrap();
+        let (entered, started) = oneshot::channel();
+        let entered = std::sync::Mutex::new(Some(entered));
+        let (resume, paused) = std::sync::mpsc::channel::<()>();
+        let paused = std::sync::Mutex::new(paused);
+        let another = access.clone();
+        let enabling = tokio::spawn(async move {
+            another
+                .listen(second, move |_| {
+                    if let Some(entered) = entered.lock().unwrap().take() {
+                        let _ = entered.send(());
+                        let _ = paused.lock().unwrap().recv_timeout(Duration::from_secs(8));
+                    }
+                    true
+                })
+                .await
+        });
+        started.await.unwrap();
+        let disabled = timeout(Duration::from_secs(1), access.disable()).await;
+        let _ = resume.send(());
+        disabled
+            .expect("Off waited for an unrelated adapter")
+            .unwrap();
+        assert!(enabling.await.unwrap().is_err());
+        assert!(TcpStream::connect(pending).await.is_err());
         assert!(TcpStream::connect(address).await.is_err());
         assert!(timeout(Duration::from_secs(2), tls.read_u8())
             .await

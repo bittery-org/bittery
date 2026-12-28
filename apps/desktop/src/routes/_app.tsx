@@ -45,10 +45,13 @@ function AppLayout() {
 					serverUrl,
 					askServer(serverUrl, { ...allowed, asStranger: true }),
 				),
-			onNewAddress: (keyChanged) =>
-				void (keyChanged
-					? navigate({ to: "/settings", search: { setting: "privateAccess" } })
-					: navigate({ to: "/login", search: { isAdding: true } })),
+			onRepairAddress: () =>
+				void navigate({
+					to: "/settings",
+					search: { setting: "privateAccess" },
+				}),
+			onNewAddress: () =>
+				void navigate({ to: "/login", search: { isAdding: true } }),
 			openFile: async (bytes, name) =>
 				void (await saveFile(new Blob([bytes]), name, { isOwn: false })),
 			onAddAccount: () =>

@@ -211,6 +211,8 @@ pub(super) struct ServerState {
     /// The secret part of its address.
     pub(super) door: String,
     pub(super) tls_key: Option<crate::TlsPin>,
+    pub(super) desktop: bool,
+    pub(super) bare_probes: usize,
     /// The transport is a browser with the cookie, so the secret is in no header.
     pub(super) has_cookie: bool,
     /// Accepted work gets no answer, everything else does.
@@ -1312,6 +1314,17 @@ impl ServerState {
             return network_failure();
         }
         if request.path == "/api/meta" {
+            if self.desktop {
+                if request.header("authorization").is_none()
+                    && request.header("bittery-door").is_none()
+                {
+                    self.bare_probes += 1;
+                }
+                return completed(
+                    200,
+                    &super::find_server_tests::metadata_with(&["desktop-server"]),
+                );
+            }
             return completed(200, &super::find_server_tests::metadata());
         }
         if !self.has_cookie && request.header("bittery-door") != Some(&self.door) {
@@ -1539,6 +1552,8 @@ impl TestServer {
                 offline: false,
                 door: DOOR.into(),
                 tls_key: None,
+                desktop: false,
+                bare_probes: 0,
                 has_cookie: false,
                 writes_fail: false,
                 lose_replies: 0,

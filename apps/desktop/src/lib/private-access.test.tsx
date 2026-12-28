@@ -15,6 +15,7 @@ import type { StartPrivateAccessArgs } from "../generated/tauri-commands";
 const local = "http://127.0.0.1:0";
 const origin = "https://192.168.1.20:48220";
 let serverUrl = local;
+let networkName = "Wi-Fi";
 let on = false;
 let suspended = false;
 let routes: string[] | null = [];
@@ -37,7 +38,9 @@ mock.module("./native", () => ({
 	requestPrivateNetworks: async () => {},
 	privateAccessStatus: async (scan: boolean) => ({
 		enabled: on || suspended,
-		networks: scan ? [{ origin, name: "Wi-Fi", id: "this connection" }] : [],
+		networks: scan
+			? [{ origin, name: networkName, id: "this connection" }]
+			: [],
 		addresses: on ? [`${origin}/open#fixture`] : [],
 	}),
 	startPrivateAccess: start,
@@ -74,6 +77,7 @@ function show() {
 afterEach(() => {
 	cleanup();
 	serverUrl = local;
+	networkName = "Wi-Fi";
 	routes = [];
 	on = false;
 	suspended = false;
@@ -133,4 +137,44 @@ test("network identity lookup waits for permission and a suspended choice can be
 	await waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
 	fireEvent.click(button);
 	expect(await screen.findByRole("radio")).toBeTruthy();
+});
+
+test("Off stays available while a second network is waiting for approval", async () => {
+	on = true;
+	let resume!: () => void;
+	start.mockImplementationOnce(
+		() =>
+			new Promise<void>((done) => {
+				resume = done;
+			}),
+	);
+	show();
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Find private networks" }),
+	);
+	fireEvent.click(await screen.findByRole("radio"));
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Also allow this network" }),
+	);
+	await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+	fireEvent.click(screen.getByRole("switch"));
+	resume();
+	await waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+	expect(screen.queryByTestId("qr")).toBeNull();
+});
+
+test("a successful status refresh cannot erase a failed enable", async () => {
+	start.mockImplementationOnce(async () => {
+		networkName = "Refreshed Wi-Fi";
+		throw new Error("unavailable");
+	});
+	show();
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Find private networks" }),
+	);
+	fireEvent.click(await screen.findByRole("radio"));
+	fireEvent.click(screen.getByRole("switch"));
+	await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+	await screen.findByText(/Refreshed Wi-Fi/);
+	expect(screen.getByRole("alert")).toBeTruthy();
 });

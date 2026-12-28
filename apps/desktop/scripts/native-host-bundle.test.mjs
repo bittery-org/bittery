@@ -108,3 +108,30 @@ test("local desktop builds select configs for both target argument forms", () =>
 	);
 	assert.equal(resolveBuildPlatform([], "darwin"), "macos");
 });
+
+test("the signed Mac app can request the Wi-Fi identifier and scan a pairing code", async () => {
+	const root = join(desktopDir, "src-tauri");
+	const config = JSON.parse(
+		await readFile(join(root, "bundle.macos.conf.json"), "utf8"),
+	);
+	assert.equal(
+		config.bundle.macOS.entitlements,
+		"private-access.entitlements.plist",
+	);
+	const grants = await readFile(
+		join(root, config.bundle.macOS.entitlements),
+		"utf8",
+	);
+	assert.deepEqual(
+		[...grants.matchAll(/<key>([^<]+)<\/key>\s*<true\s*\/>/g)]
+			.map(([, name]) => name)
+			.sort(),
+		[
+			"com.apple.security.device.camera",
+			"com.apple.security.personal-information.location",
+		],
+	);
+	const info = await readFile(join(root, "Info.plist"), "utf8");
+	assert.match(info, /<key>NSLocationUsageDescription<\/key>/);
+	assert.match(info, /<key>NSCameraUsageDescription<\/key>/);
+});

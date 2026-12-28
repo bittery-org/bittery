@@ -152,71 +152,78 @@ impl NativeHttpClient {
     }
 }
 
-/// A peer at a reused IP might present a different key while the laptop is asleep.
-/// If another route was silent, stay offline and let the next Sync try again.
+/// A silent route cannot clear a warning from another address. Stop at
+/// the first verified answer or any failure that could follow a send.
 async fn try_routes(
     client: &reqwest::Client,
     request: &Request,
     routes: Vec<reqwest::Url>,
-    discovery: impl std::future::Future<Output = Option<reqwest::Url>>,
+    discovery: impl std::future::Future<Output = Vec<reqwest::Url>>,
 ) -> Result<Option<Response>, RuntimeError> {
-    let mut silent = false;
-    let mut attempts = routes.iter().cloned();
+    let mut mismatch = false;
+    let mut attempts = routes.clone().into_iter();
     let mut discovery = Some(discovery);
     loop {
-        let route = if let Some(next) = attempts.next() {
-            next
-        } else if let Some(find) = discovery.take() {
-            let Some(found) = find.await else {
-                break;
-            };
-            if routes.contains(&found) {
-                break;
-            }
-            found
-        } else {
-            break;
+        let Some(route) = attempts.next() else {
+            let Some(find) = discovery.take() else { break };
+            let mut found = find.await;
+            found.retain(|route| !routes.contains(route));
+            attempts = found.into_iter();
+            continue;
         };
         let mut attempt = request.try_clone().ok_or_else(invocation_error)?;
         *attempt.url_mut() = route;
         match client.execute(attempt).await {
             Ok(response) => return Ok(Some(response)),
-            Err(error) if crate::tls::is_key_mismatch(&error) => {}
-            Err(error) if error.is_connect() => silent = true,
+            Err(error) if crate::tls::is_key_mismatch(&error) => mismatch = true,
+            Err(error) if error.is_connect() => {}
             // Even a lost reply may have committed. Core owns the next attempt.
-            Err(_) => return Ok(None),
+            Err(_) => break,
         }
     }
-    if silent {
-        Ok(None)
-    } else {
+    if mismatch {
         Err(key_mismatch())
+    } else {
+        Ok(None)
     }
 }
 
-/// Only query the OS resolver for the local name of an already paired Desktop.
-/// Take just a private IP, preserving port and path. The ordinary pinned TLS
-/// verifier will check the IP SAN and key before any request can be sent.
+/// The OS resolver on Android recognizes the literal suffix ".local".
 async fn rediscover(
     routes: &bittery_client_core::DirectRoutes,
     url: &reqwest::Url,
     key: TlsPin,
-) -> Option<reqwest::Url> {
+) -> Vec<reqwest::Url> {
     if !routes.discover(url) {
-        return None;
+        return Vec::new();
     }
-    let host = format!("{}.", bittery_client_core::DirectRoutes::local_name(key));
-    let resolve = tokio::net::lookup_host((host.as_str(), 48220));
-    let found = tokio::time::timeout(Duration::from_secs(3), resolve)
-        .await
-        .ok()?
-        .ok()?;
-    let ip = found
-        .map(|s| s.ip())
-        .find(|ip| matches!(ip,std::net::IpAddr::V4(addr) if addr.is_private()))?;
-    let mut result = url.clone();
-    result.set_ip_host(ip).ok()?;
-    Some(result)
+    let host = bittery_client_core::DirectRoutes::local_name(key);
+    let resolve = tokio::net::lookup_host((host, 48220));
+    match tokio::time::timeout(Duration::from_secs(3), resolve).await {
+        Ok(Ok(found)) => discovery_answers(url, found),
+        _ => Vec::new(),
+    }
+}
+
+/// Preserve the original port and path. Each answer still has to pass
+/// the normal IP SAN and key checks before any HTTP can be sent.
+fn discovery_answers(
+    url: &reqwest::Url,
+    found: impl Iterator<Item = std::net::SocketAddr>,
+) -> Vec<reqwest::Url> {
+    let mut answers = Vec::new();
+    for peer in found {
+        if matches!(peer.ip(), std::net::IpAddr::V4(addr) if addr.is_private()) {
+            let mut answer = url.clone();
+            if answer.set_ip_host(peer.ip()).is_ok() && !answers.contains(&answer) {
+                answers.push(answer);
+                if answers.len() == 8 {
+                    break;
+                }
+            }
+        }
+    }
+    answers
 }
 
 /// Never reuse a system-trusted connection for a pinned request or across a key change.
@@ -355,6 +362,28 @@ mod tests {
         }
     }
 
+    #[test]
+    fn discovery_keeps_distinct_private_answers_and_the_requested_path() {
+        assert!(bittery_client_core::DirectRoutes::local_name([1; 32]).ends_with(".local"));
+        let url = reqwest::Url::parse("https://192.168.1.1:48220/api/meta").unwrap();
+        let answers = discovery_answers(
+            &url,
+            [
+                "192.168.1.1:80",
+                "127.0.0.1:123",
+                "192.168.1.1:124",
+                "203.0.113.1:80",
+                "10.0.1.2:111",
+            ]
+            .into_iter()
+            .map(|s| s.parse().unwrap()),
+        );
+        assert_eq!(
+            answers.iter().map(|u| u.as_str()).collect::<Vec<_>>(),
+            [url.as_str(), "https://10.0.1.2:48220/api/meta"]
+        );
+    }
+
     #[tokio::test]
     async fn routes_never_send_http_to_a_different_host_or_key_or_replay_a_lost_reply() {
         let key = KeyPair::generate().unwrap();
@@ -392,15 +421,19 @@ mod tests {
             // authority than an explicit candidate. Neither wrong peer sees HTTP.
             let (response, old, found) = tokio::join!(
                 try_routes(&client, &request, vec![wrong_key.url()], async {
-                    Some(wrong_name.url())
+                    vec![wrong_name.url()]
                 }),
                 wrong_key.received(false),
                 wrong_name.received(false)
             );
-            assert!(response.unwrap().is_none() && old.is_empty() && found.is_empty());
+            assert_eq!(
+                response.unwrap_err().code,
+                RuntimeErrorCode::ServerKeyMismatch
+            );
+            assert!(old.is_empty() && found.is_empty());
             let (response, old, found) = tokio::join!(
                 try_routes(&client, &request, vec![wrong_key.url()], async {
-                    Some(home.url())
+                    vec![wrong_key.url(), home.url()]
                 }),
                 wrong_key.received(false),
                 home.received(true)
@@ -408,7 +441,7 @@ mod tests {
             assert!(response.unwrap().is_some() && old.is_empty() && !found.is_empty());
             let attempts = vec![wrong_key.url(), wrong_name.url(), home.url()];
             let (result, key_bytes, name_bytes, home_bytes) = tokio::join!(
-                try_routes(&client, &request, attempts, async { None }),
+                try_routes(&client, &request, attempts, async { Vec::new() }),
                 wrong_key.received(false),
                 wrong_name.received(false),
                 home.received(true)

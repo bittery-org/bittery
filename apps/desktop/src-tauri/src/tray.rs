@@ -2,7 +2,7 @@
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    AppHandle,
+    AppHandle, Manager,
 };
 
 const TRAY: &str = "local-server";
@@ -46,14 +46,24 @@ pub(crate) fn install(app: &AppHandle) {
 }
 
 fn build(app: &AppHandle) -> tauri::Result<()> {
-    let (show, quit) = if sys_locale::get_locale().is_some_and(|locale| locale.starts_with("de")) {
-        (env!("desktop_tray_show_de"), env!("desktop_tray_quit_de"))
-    } else {
-        (env!("desktop_tray_show_en"), env!("desktop_tray_quit_en"))
-    };
+    let (show, stop, quit) =
+        if sys_locale::get_locale().is_some_and(|locale| locale.starts_with("de")) {
+            (
+                env!("desktop_tray_show_de"),
+                env!("private_access_stop_de"),
+                env!("desktop_tray_quit_de"),
+            )
+        } else {
+            (
+                env!("desktop_tray_show_en"),
+                env!("private_access_stop_en"),
+                env!("desktop_tray_quit_en"),
+            )
+        };
     let show = MenuItem::with_id(app, "tray-show", show, true, None::<&str>)?;
+    let stop = MenuItem::with_id(app, "tray-stop-private-access", stop, true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "tray-quit", quit, true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &quit])?;
+    let menu = Menu::with_items(app, &[&show, &stop, &quit])?;
     let icon = app.default_window_icon().expect("the app has an icon");
     TrayIconBuilder::with_id(TRAY)
         .icon(icon.clone())
@@ -61,6 +71,16 @@ fn build(app: &AppHandle) -> tauri::Result<()> {
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "tray-show" => crate::show_window(app),
+            "tray-stop-private-access" => {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Some(server) = app.try_state::<crate::local_server::LocalServer>() {
+                        if let Ok(controller) = server.controller().await {
+                            let _ = controller.off().await;
+                        }
+                    }
+                });
+            }
             "tray-quit" => app.exit(0),
             _ => {}
         })

@@ -32,18 +32,23 @@ fn access_point(bytes: [u8; 6]) -> Option<[u8; 6]> {
     (bytes != [0; 6] && bytes[0] & 1 == 0 && bytes != [2, 0, 0, 0, 0, 0]).then_some(bytes)
 }
 
-pub(super) fn choices() -> Vec<Network> {
+pub(super) async fn scan() -> Vec<Network> {
+    tokio::task::spawn_blocking(choices)
+        .await
+        .unwrap_or_default()
+}
+
+fn choices() -> Vec<Network> {
     usable(interfaces())
 }
 
-fn usable(mut networks: Vec<Network>) -> Vec<Network> {
-    let mut duplicates = std::collections::HashSet::new();
+fn duplicates(owners: impl Iterator<Item = Ipv4Addr>) -> std::collections::HashSet<Ipv4Addr> {
     let mut seen = std::collections::HashSet::new();
-    for network in &networks {
-        if !seen.insert(network.ip) {
-            duplicates.insert(network.ip);
-        }
-    }
+    owners.filter(|ip| !seen.insert(*ip)).collect()
+}
+
+fn usable(mut networks: Vec<Network>) -> Vec<Network> {
+    let duplicates = duplicates(networks.iter().map(|n| n.ip));
     networks.retain(|n| {
         !duplicates.contains(&n.ip)
             && private(n.ip)
@@ -136,7 +141,8 @@ impl Network {
         let last = std::sync::Arc::new(Mutex::new(Some(SystemTime::now())));
         move |peer| {
             last.lock().is_ok_and(|mut checked| {
-                self.current(&mut checked, SystemTime::now(), &choices()) && self.accepts(peer.ip())
+                let current = choices();
+                self.current(&mut checked, SystemTime::now(), &current) && self.accepts(peer.ip())
             })
         }
     }
@@ -265,7 +271,17 @@ fn interfaces() -> Vec<Network> {
         }
         let rows =
             std::slice::from_raw_parts((*table).Table.as_ptr(), (*table).NumEntries as usize);
+        // The socket binds to the address. Even a disconnected adapter, an
+        // unidentified access point or an unsupported adapter can also own it.
+        let address = |row: &MIB_UNICASTIPADDRESS_ROW| {
+            Ipv4Addr::from(row.Address.Ipv4.sin_addr.S_un.S_addr.to_ne_bytes())
+        };
+        let shared = duplicates(rows.iter().map(address));
         for row in rows {
+            let ip = address(row);
+            if shared.contains(&ip) {
+                continue;
+            }
             let mut link = MIB_IF_ROW2 {
                 InterfaceLuid: row.InterfaceLuid,
                 ..Default::default()
@@ -310,7 +326,7 @@ fn interfaces() -> Vec<Network> {
                 access_point,
                 name: String::from_utf16_lossy(&link.Alias[..end]),
                 index: row.InterfaceIndex,
-                ip: Ipv4Addr::from(row.Address.Ipv4.sin_addr.S_un.S_addr.to_ne_bytes()),
+                ip,
                 prefix: row.OnLinkPrefixLength,
                 connection,
             });
@@ -351,21 +367,24 @@ fn wifi_bssid(name: &str) -> Option<[u8; 6]> {
     use objc2_foundation::NSString;
     #[link(name = "CoreWLAN", kind = "framework")]
     extern "C" {}
-    let name = NSString::from_str(name);
-    // SAFETY: CoreWLAN's sharedWiFiClient returns a CWWiFiClient. Its interface
-    // and that interface's BSSID are both nullable when permission is missing.
-    let bssid: Option<Retained<NSString>> = unsafe {
-        let client: Retained<AnyObject> = msg_send![class!(CWWiFiClient), sharedWiFiClient];
-        let interface: Option<Retained<AnyObject>> = msg_send![&*client,interfaceWithName:&*name];
-        msg_send![&*interface?, bssid]
-    };
-    let bytes = bssid?
-        .to_string()
-        .split(':')
-        .map(|s| u8::from_str_radix(s, 16))
-        .collect::<Result<Vec<_>, _>>()
-        .ok()?;
-    access_point(bytes.try_into().ok()?)
+    objc2::rc::autoreleasepool(|_| {
+        let name = NSString::from_str(name);
+        // SAFETY: CoreWLAN's sharedWiFiClient returns a CWWiFiClient. Its interface
+        // and that interface's BSSID are both nullable when permission is missing.
+        let bssid: Option<Retained<NSString>> = unsafe {
+            let client: Retained<AnyObject> = msg_send![class!(CWWiFiClient), sharedWiFiClient];
+            let interface: Option<Retained<AnyObject>> =
+                msg_send![&*client,interfaceWithName:&*name];
+            msg_send![&*interface?, bssid]
+        };
+        let bytes = bssid?
+            .to_string()
+            .split(':')
+            .map(|s| u8::from_str_radix(s, 16))
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?;
+        access_point(bytes.try_into().ok()?)
+    })
 }
 
 #[cfg(windows)]
@@ -424,8 +443,21 @@ pub(super) fn request_permission() {
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn off_invalidates_a_choice_still_waiting_to_register() {
+    #[test]
+    fn even_an_ineligible_adapter_can_own_the_selected_address() {
+        let home = Ipv4Addr::new(192, 168, 0, 9);
+        let tunnel = Ipv4Addr::new(10, 0, 0, 8);
+        let rows = [(home, true), (tunnel, true), (home, false)];
+        let shared = duplicates(rows.iter().map(|(ip, _)| *ip));
+        let offered: Vec<_> = rows
+            .into_iter()
+            .filter(|(ip, eligible)| *eligible && !shared.contains(ip))
+            .collect();
+        assert_eq!(offered, [(tunnel, true)]);
+    }
+
+    #[test]
+    fn off_invalidates_a_choice_still_waiting_to_register() {
         use super::super::{revision, Grants};
         let home = Network {
             name: "fixture".into(),
@@ -443,7 +475,7 @@ mod tests {
         assert!(grants.selected(vec![home.clone()], &selection).is_ok());
         let pending = home.clone();
         let enable = move |grants: &Grants| grants.selected(vec![pending], &selection);
-        grants.clear().await;
+        drop(grants.clear());
         assert!(enable(&grants).is_err());
         let new_selection = home.id(grants.revision);
         assert!(grants.selected(vec![home], &new_selection).is_ok());

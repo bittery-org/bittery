@@ -193,9 +193,13 @@ struct MainView: View {
 	/// Nothing is sent before somebody has done this.
 	private var waiting: WaitingNotice? {
 		switch account.waitingReason {
-		case .serverKeyMismatch: WaitingNotice(text: .errorServerKeyMismatch, action: .privateRoutes) { places.open(.settings) }
-		case .serverClosed: WaitingNotice(text: .doorNewAddress, action: .doorNewAddressAction) { root.enterAddress() }
-		case .reauthenticationRequired: WaitingNotice(text: .sessionEndedNotice, action: .sessionEndedAction) { isSigningIn = true }
+		case .serverKeyMismatch:
+			WaitingNotice(
+				text: .errorServerKeyMismatch, action: .privateRoutes,
+				onEnter: { places.open(.settings) }, onReplace: { root.enterAddress() }
+			)
+		case .serverClosed: WaitingNotice(text: .doorNewAddress, action: .doorNewAddressAction, onEnter: { root.enterAddress() })
+		case .reauthenticationRequired: WaitingNotice(text: .sessionEndedNotice, action: .sessionEndedAction, onEnter: { isSigningIn = true })
 		case .deviceSignedOut, .removedFromTeam, .accountDeleted, nil: nil
 		}
 	}

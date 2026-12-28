@@ -18,19 +18,17 @@ Erlaube die Browser-Erweiterung in der Desktop-App auf dem Computer, auf dem du 
 
 Solange Desktop läuft, setzt Bittery den Zugriff nach dem Ruhezustand oder einem Adresswechsel nur am freigegebenen WLAN-Zugangspunkt fort. Verbundene Geräte suchen den Laptop über lokales Multicast-DNS. Andere Geräte in der Nähe können die Suche sehen. Schaltest du den Zugriff aus, endet auch die automatische Verbindung. Nach dem Beenden von Desktop musst du das Netzwerk erneut auswählen.
 
-Ein anderer Zugangspunkt unterbricht den Zugriff, auch in einem Mesh mit demselben WLAN-Namen. Prüfe **Zugriff für andere Geräte**. Kann Bittery den Zugangspunkt nicht erkennen, bleibt der Zugriff aus. Manche WLAN-Treiber liefern diese Information nicht. Unter Windows ist auch ein Netzwerk nicht verfügbar, das Pakete für einen anderen Adapter akzeptiert.
+Gib jeden vertrauten WLAN-Zugangspunkt einzeln frei. Ein Mesh oder die Frequenzbänder eines Routers mit 2,4 und 5 GHz können verschiedene Zugangspunkte verwenden. Ein Wechsel zu einem unbekannten Zugangspunkt unterbricht den Zugriff. Prüfe **Zugriff für andere Geräte** und wähle ihn nur aus, wenn du ihm vertraust. Kabelnetzwerke und WLAN-Adapter ohne erkennbaren Zugangspunkt werden nicht unterstützt. Unter Windows ist auch ein Netzwerk nicht verfügbar, das Pakete für einen anderen Adapter akzeptiert.
 
 Blockieren Firewall, Router oder System die lokale Suche, öffne auf jedem verbundenen Gerät **Einstellungen → Serveradressen**. Scanne den aktuellen Code aus Desktop oder füge die neue Adresse ein. Wähle **Prüfen und hinzufügen**. Behalte das bestehende Konto mit seinen ungesendeten Änderungen. Das Zertifikat gilt nur für die angezeigte IP-Adresse. Du kannst vier zusätzliche Adressen speichern. Entferne bei Bedarf eine davon.
 
-Prüfe **Zugriff für andere Geräte** nach einem Neustart, nach dem Ruhezustand oder nach einem Netzwerkwechsel. Ist der Zugriff aus, wähle das Netzwerk erneut. Hat sich die Adresse geändert, öffne auf jedem verbundenen Gerät **Einstellungen → Serveradressen**. Scanne den neuen Code oder füge die neue Adresse ein und wähle **Prüfen und hinzufügen**. Behalte das bestehende Konto, damit ungesendete Änderungen erhalten bleiben. Zusätzliche Adressen kannst du jederzeit entfernen.
-
-Stimmt der gespeicherte Serverschlüssel nicht überein, brich ab. Prüfe, ob Laptop und Netzwerk stimmen. Ein anderer Schlüssel muss separat geprüft werden und erfordert eine neue Anmeldung. Wechsle bei einer Warnung nie zu HTTP.
+Stimmt der gespeicherte Serverschlüssel nicht überein, brich ab. Prüfe Laptop und Netzwerk. Vielleicht hat ein anderes Gerät die alte Adresse bekommen. Wurde der Schlüssel ersetzt, bestätige den Wechsel direkt mit dem Admin. Wähle **Neuen Schlüssel prüfen**, scanne den neuen Code aus vertrauenswürdiger Quelle und melde dich erneut an. Wechsle bei einer Warnung nie zu HTTP.
 
 ## Unterwegs mit deinem eigenen VPN
 
 Du kannst zum Beispiel ein eigenes WireGuard-VPN auf deinem Router zu Hause betreiben. Gib jedem Gerät eine eigene VPN-Konfiguration und eine Adresse in einem privaten Teilnetz. Erlaube im Tunnel nur deinen Geräten, einander zu erreichen. Halte den VPN-Zugang von Bittery getrennt.
 
-Der Laptop muss das VPN als eigenen Tunnel anzeigen. Manche Adapter melden keine überprüfbare Verbindung und lassen sich deshalb nicht auswählen. Nach einer Unterbrechung oder dem Ruhezustand musst du den Tunnel erneut auswählen. Privater Zugriff allein ermöglicht keine Einladungs- oder Freigabelinks. Leite den privaten Port nie weiter.
+Der Laptop muss selbst mit dem VPN verbunden sein und einen eigenen Tunnel anzeigen. Eine Weiterleitung vom Router aus einem anderen Teilnetz an die WLAN-Adresse des Laptops reicht nicht. Manche Adapter melden keine überprüfbare Verbindung und lassen sich deshalb nicht auswählen. Nach einer Unterbrechung oder dem Ruhezustand musst du den Tunnel erneut auswählen. Privater Zugriff allein ermöglicht keine Einladungs- oder Freigabelinks. Leite den privaten Port nie weiter.
 
 Verbinde den Laptop mit dem VPN. Erlaube in der Desktop-App zusätzlich die VPN-Verbindung. Verbinde dein Handy mit demselben VPN und füge unter **Serveradressen** die VPN-Adresse des Laptops hinzu, zum Beispiel `https://10.12.0.2:48220`. Teste die Verbindung, während beide Geräte im VPN sind. Bittery prüft auf jedem Weg denselben Serverschlüssel und probiert die Adressen automatisch. HTTPS muss durch den Tunnel bis zum Laptop reichen.
 
@@ -38,6 +36,6 @@ Verbinde den Laptop mit dem VPN. Erlaube in der Desktop-App zusätzlich die VPN-
 
 Ein Gerät, auf dem deine Tresore schon liegen, kannst du weiter entsperren. Bittery zeigt den Stand der letzten vollständigen Synchronisierung. Änderungen warten auf dem Gerät, bis der Server wieder erreichbar ist. Haben beide Geräte denselben Eintrag geändert, wählst du die gewünschte Version. Melde dich auf einem Gerät mit ungesendeten Änderungen möglichst nicht ab.
 
-Unter **Einstellungen → Geräte** siehst du, wo dein Konto angemeldet ist. Melde dort ein verlorenes Gerät ab. Solange es offline ist, behält es seine Kopie. Schaltest du den Netzwerkzugriff aus, enden alle privaten Verbindungen sofort. Lokale Änderungen bleiben erhalten. Sperrst du die Tresore auf dem Laptop, bleibt der Zugriff aktiv. Beendest du die Desktop-App, stoppt der Server.
+Unter **Einstellungen → Geräte** siehst du, wo dein Konto angemeldet ist. Melde dort ein verlorenes Gerät ab. Solange es offline ist, behält es seine Kopie. Schaltest du den Netzwerkzugriff aus, enden alle privaten Verbindungen sofort. Lokale Änderungen bleiben erhalten. Sperrst du die Tresore auf dem Laptop, bleibt der Zugriff aktiv. Um den Zugriff bei gesperrten Tresoren zu beenden, wähle im Menü des Bittery-Symbols **Zugriff in allen Netzwerken beenden** oder beende die Desktop-App. Beim Beenden stoppt der Server.
 
 Soll dein Server rund um die Uhr erreichbar sein, plane einen Umzug in [einen Container](/de/docs/self-hosting/one-container) auf einem Rechner, der immer läuft. Sichere den Server und seinen TLS-Schlüssel. Ein leerer Container startet einen eigenen Server.

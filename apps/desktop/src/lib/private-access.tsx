@@ -15,7 +15,7 @@ import { useI18n } from "@bittery/i18n/react";
 import { announce, Button, Input, Switch } from "@bittery/ui";
 import { IconNetwork } from "@bittery/ui/icons";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PrivateAccessStatus } from "../generated/tauri-commands";
 import {
 	privateAccessStatus,
@@ -49,8 +49,10 @@ function Networks() {
 	const [status, setStatus] = useState<PrivateAccessStatus>();
 	const [scan, setScan] = useState(false);
 	const [selection, select] = useState("");
-	const [busy, setBusy] = useState(false);
+	const [busy, setBusy] = useState<"starting" | "stopping" | null>(null);
+	const turn = useRef(0);
 	const [failed, fail] = useState(false);
+	const [unreadable, setUnreadable] = useState(false);
 	useEffect(() => {
 		if (busy) return;
 		let current = true;
@@ -60,12 +62,12 @@ function Networks() {
 				const next = await privateAccessStatus(scan);
 				if (current) {
 					setStatus(next);
-					fail(false);
+					setUnreadable(false);
 				}
 			} catch {
 				if (current) {
 					setStatus(undefined);
-					fail(true);
+					setUnreadable(true);
 				}
 			}
 			if (current) timer = setTimeout(read, 2000);
@@ -88,19 +90,26 @@ function Networks() {
 		}
 	}
 	async function change(on: boolean) {
-		if (busy || (on && !selected)) return;
-		setBusy(true);
+		if (busy === "stopping" || (on && (busy || !selected))) return;
+		const operation = ++turn.current;
+		setBusy(on ? "starting" : "stopping");
 		fail(false);
 		try {
 			if (on) await startPrivateAccess({ networkId: selection });
 			else await stopPrivateAccess();
+			// Don't wait for a new adapter scan to acknowledge Off. A pending
+			// enable from before Off must never put its code back on the screen.
+			const next = on
+				? await privateAccessStatus(false)
+				: { enabled: false, addresses: [], networks: [] };
+			if (operation !== turn.current) return;
 			select("");
-			setStatus(await privateAccessStatus(scan));
+			setStatus(next);
 			announce(on ? m.private_access_on() : m.private_access_off());
 		} catch {
-			fail(true);
+			if (operation === turn.current) fail(true);
 		} finally {
-			setBusy(false);
+			if (operation === turn.current) setBusy(null);
 		}
 	}
 	return (
@@ -110,7 +119,7 @@ function Networks() {
 			{!scan && (
 				<>
 					<SettingText>{m.private_access_location()}</SettingText>
-					<Button disabled={busy} onClick={() => void findNetworks()}>
+					<Button disabled={!!busy} onClick={() => void findNetworks()}>
 						{m.private_access_find()}
 					</Button>
 				</>
@@ -119,7 +128,7 @@ function Networks() {
 				<SettingText role="status">{m.private_access_waiting()}</SettingText>
 			)}
 			{choices.length > 0 && (
-				<fieldset className="grid gap-2" disabled={busy}>
+				<fieldset className="grid gap-2" disabled={!!busy}>
 					<legend className="mb-1 font-medium">
 						{m.private_access_choose()}
 					</legend>
@@ -130,7 +139,10 @@ function Networks() {
 								name="network"
 								value={network.id}
 								checked={selection === network.id}
-								onChange={() => select(network.id)}
+								onChange={() => {
+									fail(false);
+									select(network.id);
+								}}
 							/>
 							{network.wifi
 								? m.private_access_wifi()
@@ -147,21 +159,21 @@ function Networks() {
 				<span className="font-medium">{m.private_access()}</span>
 				<Switch
 					aria-label={m.private_access()}
-					checked={enabled}
-					disabled={busy || (!enabled && !selected)}
+					checked={enabled || busy === "starting"}
+					disabled={busy === "stopping" || (!enabled && !selected && !busy)}
 					onCheckedChange={(next) => void change(next)}
 				/>
 			</div>
 			{enabled && selected && (
-				<Button disabled={busy} onClick={() => void change(true)}>
+				<Button disabled={!!busy} onClick={() => void change(true)}>
 					{m.private_access_also()}
 				</Button>
 			)}
-			{failed && (
+			{(failed || unreadable) && (
 				<div role="alert" className="grid gap-2 text-danger-ink">
 					{m.private_access_failed()}
 					{!status && (
-						<Button disabled={busy} onClick={() => void change(false)}>
+						<Button disabled={!!busy} onClick={() => void change(false)}>
 							{m.private_access_stop()}
 						</Button>
 					)}

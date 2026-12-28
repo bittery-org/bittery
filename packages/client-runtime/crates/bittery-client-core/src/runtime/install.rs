@@ -61,15 +61,7 @@ impl Runtime {
                 secret_key: &secret_key,
                 pinned_kdf_profile: pinned.as_ref(),
             };
-            // The address and port alone cannot distinguish a paired container from
-            // Desktop. Only the authenticated Server can report this capability.
-            let desktop = http.tls_pin().is_some()
-                && http
-                    .server_metadata(cancellation.clone())
-                    .await?
-                    .capabilities
-                    .iter()
-                    .any(|name| name == "desktop-server");
+            let desktop = http.paired_desktop(cancellation.clone()).await?;
             Ok((
                 authenticate(&http, input, cancellation.clone()).await?,
                 desktop,

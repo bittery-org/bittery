@@ -21,12 +21,51 @@ pub(super) async fn answer(network: &Network, address: &str) {
             .and_then(|it| it.tls_pin())
         {
             let name = DirectRoutes::local_name(key);
-            let _ = serve(network, &name).await;
+            // An exclusive system responder or a transient socket failure can
+            // interrupt mDNS. Retry only while the original grant is still valid.
+            retry(
+                || serve(network, &name),
+                || async {
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                    super::network::scan().await.contains(network)
+                },
+            )
+            .await;
         }
     }
     // A firewall or a system DNS responder with exclusive use of 5353 can
     // prevent local discovery. The explicit pairing link remains usable.
     std::future::pending::<()>().await;
+}
+
+async fn retry<
+    S: std::future::Future<Output = io::Result<()>>,
+    G: std::future::Future<Output = bool>,
+>(
+    mut serve: impl FnMut() -> S,
+    mut still_active: impl FnMut() -> G,
+) {
+    while serve().await.is_err() && still_active().await {}
+}
+
+#[tokio::test]
+async fn transient_failure_retries_only_on_the_approved_network() {
+    for approved in [true, false] {
+        let mut attempts = 0;
+        retry(
+            || {
+                attempts += 1;
+                std::future::ready(if attempts == 1 {
+                    Err(io::ErrorKind::AddrInUse.into())
+                } else {
+                    Ok(())
+                })
+            },
+            || std::future::ready(approved),
+        )
+        .await;
+        assert_eq!(attempts, if approved { 2 } else { 1 });
+    }
 }
 
 async fn serve(network: &Network, name: &str) -> io::Result<()> {
@@ -46,14 +85,22 @@ async fn serve(network: &Network, name: &str) -> io::Result<()> {
     socket.bind(&SocketAddr::from((Ipv4Addr::UNSPECIFIED, PORT)).into())?;
     socket.join_multicast_v4(&GROUP, &network.ip)?;
     let socket = UdpSocket::from_std(socket.into())?;
-    let allowed = network.clone().guard();
+    let check_peer = network.clone().guard();
+    let allowed = |peer| {
+        let check_peer = check_peer.clone();
+        async move {
+            tokio::task::spawn_blocking(move || check_peer(peer))
+                .await
+                .unwrap_or(false)
+        }
+    };
     let mut check = tokio::time::interval(Duration::from_secs(1));
     let mut bytes = [0; 1500];
     loop {
         let (size, peer) = tokio::select! {
             biased;
             _=check.tick()=>{
-                if !allowed(SocketAddr::from((network.ip,PORT))) {return Ok(());}
+                if !allowed(SocketAddr::from((network.ip,PORT))).await {return Ok(());}
                 continue;
             },
             next=socket.recv_from(&mut bytes)=>next?,
@@ -61,7 +108,7 @@ async fn serve(network: &Network, name: &str) -> io::Result<()> {
         let Some((reply, unicast)) = response(&bytes[..size], name, network.ip, peer.port()) else {
             continue;
         };
-        if !allowed(peer) {
+        if !allowed(peer).await {
             continue;
         }
         let to = if unicast {

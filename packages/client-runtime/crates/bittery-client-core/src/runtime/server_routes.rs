@@ -188,6 +188,19 @@ impl DirectRoutes {
             && matches!(url.host(),Some(url::Host::Ipv4(ip)) if ip.is_private())
     }
 
+    // A grant and all its bytes belong to the issuing Account, including
+    // when an Item is moved between two Accounts on different Servers.
+    pub(super) async fn during_transfer<T>(
+        &self,
+        work: impl std::future::Future<Output = Result<T, RuntimeError>>,
+    ) -> Result<T, RuntimeError> {
+        tokio::select! {
+            biased;
+            () = self.ended() => Err(RuntimeError::new(RuntimeErrorCode::Cancelled,"route withdrawn")),
+            result = work => result,
+        }
+    }
+
     pub async fn ended(&self) {
         self.withdrawn.cancelled().await
     }

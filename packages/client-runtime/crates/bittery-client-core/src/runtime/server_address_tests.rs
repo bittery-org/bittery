@@ -536,6 +536,7 @@ async fn a_reassigned_address_does_not_lock_a_phone_out_of_its_pending_work() {
     server.add_vault(VAULT, Holds::AsOwner);
     server.add_item(VAULT, "bank", &login("Bank"));
     let phone = TestRuntime::on_a_phone(&server).await;
+    server.state().desktop = true;
     server.state().tls_key = Some([0xab; 32]);
     phone
         .request(sign_in_with(&format!("{DOOR}?pin={}", "ab".repeat(32))))
@@ -552,7 +553,13 @@ async fn a_reassigned_address_does_not_lock_a_phone_out_of_its_pending_work() {
         .enter_password("not the local password")
         .await
         .is_err());
-    phone.enter_password(PASSWORD).await.unwrap();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        phone.enter_password(PASSWORD),
+    )
+    .await
+    .expect("local unlock waited for repair")
+    .unwrap();
     phone.settle().await;
     assert_eq!(phone.status().unsent_changes, 1);
     assert_eq!(
@@ -601,6 +608,14 @@ async fn accounts_on_the_same_pinned_server_keep_separate_routes_and_file_trust(
         let url = url::Url::parse(&format!("{HOME_SERVER}/api/test")).unwrap();
         let routes = client.routes.candidates(&url);
         assert_eq!(routes[1].origin().ascii_serialization(), metadata.routes[0]);
+        client.routes.answered(&url, &routes[1]);
+        let signed = "/files/document?ends=123&signature=fixture";
+        assert_eq!(
+            client.file_address(format!("{HOME_SERVER}{signed}")),
+            format!("{}{signed}", metadata.routes[0])
+        );
+        let separate = format!("https://objects.test{signed}");
+        assert_eq!(client.file_address(separate.clone()), separate);
         for method in ["upload", "download"] {
             let grant = format!(
                 "{}/{method}?signature=fixture",
@@ -653,4 +668,47 @@ async fn a_discovered_ip_pins_signed_files_and_stores_only_stable_team_and_vault
         http.pin_for_file(&format!("{new}files/one")),
         Some([0xab; 32])
     );
+}
+
+#[tokio::test]
+async fn a_locked_phone_can_resume_after_the_genuine_desktop_returns() {
+    let server = TestServer::new();
+    server.add_vault(VAULT, Holds::AsOwner);
+    server.add_item(VAULT, "bank", &login("Bank"));
+    let phone = TestRuntime::on_a_phone(&server).await;
+    server.state().desktop = true;
+    server.state().tls_key = Some([0xab; 32]);
+    phone
+        .request(sign_in_with(&format!("{DOOR}?pin={}", "ab".repeat(32))))
+        .await
+        .unwrap();
+    phone.settle().await;
+    assert_eq!(
+        phone.status().display_identity.unwrap().uses_desktop_server,
+        Some(true)
+    );
+    server.state().tls_key = Some([0xcd; 32]);
+    phone.accept(phone.edit("bank", "Waiting")).await;
+    phone.advance(60_000).await;
+    phone.lock().await;
+    assert_eq!(
+        phone.status().waiting_reason,
+        Some(AccountWaitingReason::ServerKeyMismatch)
+    );
+    assert_eq!(phone.status().unsent_changes, 1);
+    let probes = server.state().bare_probes;
+    server.state().tls_key = Some([0xab; 32]);
+    phone
+        .request(RuntimeRequest::NetworkReturned)
+        .await
+        .unwrap();
+    phone.settle().await;
+    assert!(
+        server.state().bare_probes > probes,
+        "expected an anonymous pinned check"
+    );
+    assert_eq!(phone.status().waiting_reason, None);
+    assert_eq!(phone.status().unsent_changes, 0);
+    assert_eq!(phone.status().access, AccountAccessState::Locked);
+    assert_eq!(server.state().effects.len(), 1);
 }

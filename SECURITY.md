@@ -431,7 +431,7 @@ single continuous connection. An address or interface change, failed check or ga
 ends that grant. A tunnel with a /32 address may receive private peers outside its own subnet.
 
 On macOS and Linux the listening socket is bound to the selected interface. On Windows Desktop
-requires a unique local address, a network GUID and IPv4 strong-host reception on all interfaces.
+checks every adapter for duplicate addresses and requires a network GUID and IPv4 strong-host reception on all interfaces.
 Bittery checks before TLS, on HTTP requests and once a second while idle. Switching off invalidates
 pending choices and cancels reconnection before it closes private sockets, including handshakes
 and Sync streams. A write may have committed. Sync reconciles it using its original Operation ID.
@@ -451,9 +451,11 @@ system DNS listener may make discovery unavailable. The owner can still scan a f
 
 The pairing code contains the door secret and TLS pin. A manually added address must first pass
 a credential-free HTTPS check. Each Account owns its routes. A route change cancels pending
-attempts and the event stream. Store Server pictures under the original origin and check the same
+attempts, event streams and file transfers, including moves between Accounts. Store Server pictures under the original origin and check the same
 pin when transferring Server files. Do not retry on another route after HTTP may have been sent.
-A reassigned address does not prevent local master-password verification. A different key still
+A reassigned address does not prevent local master-password verification. A locked Device may
+check public metadata with the existing pin, without identifying itself or sending the door secret
+or Session. A silent route cannot clear a key warning. Only a verified route can. A different key still
 requires the separate pairing procedure above. Revocation affects the Session as soon as the
 device reaches the Server. See [private network setup](apps/marketing/src/content/en/docs/self-hosting/desktop.md).
 

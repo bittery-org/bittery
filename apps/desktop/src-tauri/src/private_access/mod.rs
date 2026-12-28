@@ -15,7 +15,7 @@ use network::Network;
 use std::{
     sync::{
         atomic::{AtomicU64, Ordering},
-        Arc,
+        Arc, Weak,
     },
     time::Duration,
 };
@@ -57,12 +57,13 @@ impl Grants {
             .iter()
             .any(|(n, task)| !task.is_finished() && n.recognizes(choice))
     }
-    async fn clear(&mut self) {
+    fn clear(&mut self) -> Vec<(Network, JoinHandle<()>)> {
         self.revision = revision();
-        for (_, task) in self.monitors.drain(..) {
+        let monitors = std::mem::take(&mut self.monitors);
+        for (_, task) in &monitors {
             task.abort();
-            let _ = task.await;
         }
+        monitors
     }
 }
 
@@ -78,11 +79,11 @@ impl Controller {
     }
 
     async fn status(&self, scan: bool) -> Result<PrivateAccessStatus, ()> {
-        let grants = self.grants.lock().await;
+        let choices = if scan { network::scan().await } else { vec![] };
         let addresses = self.access.addresses().await.map_err(|_| ())?;
+        let grants = self.grants.lock().await;
         let enabled =
             !addresses.is_empty() || grants.monitors.iter().any(|(_, task)| !task.is_finished());
-        let choices = if scan { network::choices() } else { vec![] };
         let networks = choices
             .into_iter()
             .filter(|n| !grants.includes(n))
@@ -100,43 +101,76 @@ impl Controller {
         })
     }
 
-    async fn start(&self, id: &str, runtime: &NativeRuntime) -> Result<(), ()> {
-        // The entire transition, including OS lookup, binding and registration, is
-        // serialized with Off. An older page cannot reuse its selection after Off.
-        let mut grants = self.grants.lock().await;
+    async fn start(self: &Arc<Self>, id: &str, runtime: &NativeRuntime) -> Result<(), ()> {
         if !runtime.core().local_account_is_open() {
             return Err(());
         }
-        let choice = grants.selected(network::choices(), id)?;
-        let addresses = open(&self.access, &choice).await?;
+        let choices = network::scan().await;
+        let (choice, revision, opening) = {
+            let grants = self.grants.lock().await;
+            if !runtime.core().local_account_is_open() {
+                return Err(());
+            }
+            let choice = grants.selected(choices, id)?;
+            let opening = self.submit(&choice)?;
+            (choice, grants.revision, opening)
+        };
+        let addresses = opening.await.map_err(|_| ())?;
+        let mut grants = self.grants.lock().await;
+        if grants.revision != revision {
+            return Err(());
+        }
         if !runtime.core().local_account_is_open() {
-            grants.clear().await;
-            self.access.disable().await.map_err(|_| ())?;
+            drop(grants);
+            self.off().await?;
             return Err(());
         }
         grants.monitors.retain(|(_, handle)| !handle.is_finished());
-        let monitor = tokio::spawn(monitor(self.access.clone(), choice.clone(), addresses));
-        grants.monitors.push((choice, monitor));
+        let task = tokio::spawn(monitor(
+            Arc::downgrade(self),
+            revision,
+            self.access.clone(),
+            choice.clone(),
+            addresses,
+        ));
+        grants.monitors.push((choice, task));
         Ok(())
+    }
+
+    // Only the nonblocking bind and queue insertion are serialized with Off.
+    // The returned future owns no grant lock. Off cancels it in the Server.
+    fn submit(
+        &self,
+        choice: &Network,
+    ) -> Result<impl std::future::Future<Output = Result<Vec<String>, ()>> + Send + 'static, ()>
+    {
+        let opening = self
+            .access
+            .listen(choice.listen().map_err(|_| ())?, choice.clone().guard());
+        Ok(async move { opening.await.map_err(|_| ()) })
     }
 
     pub(crate) async fn off(&self) -> Result<(), ()> {
         let mut grants = self.grants.lock().await;
-        grants.clear().await;
-        self.access.disable().await.map_err(|_| ())
+        let monitors = grants.clear();
+        let disabled = self.access.disable().await.map_err(|_| ());
+        drop(grants);
+        for (_, task) in monitors {
+            let _ = task.await;
+        }
+        disabled
     }
-}
-
-async fn open(access: &PrivateAccess, choice: &Network) -> Result<Vec<String>, ()> {
-    access
-        .listen(choice.listen().map_err(|_| ())?, choice.clone().guard())
-        .await
-        .map_err(|_| ())
 }
 
 // The Server independently invalidates the socket, including any streams, on
 // loss of identity. Only the exact approved Wi-Fi association can reopen one.
-async fn monitor(access: PrivateAccess, mut network: Network, mut addresses: Vec<String>) {
+async fn monitor(
+    owner: Weak<Controller>,
+    revision: u64,
+    access: PrivateAccess,
+    mut network: Network,
+    mut addresses: Vec<String>,
+) {
     loop {
         let origin = format!("{}/", network.origin());
         let Some(address) = addresses.iter().find(|s| s.starts_with(&origin)) else {
@@ -147,8 +181,8 @@ async fn monitor(access: PrivateAccess, mut network: Network, mut addresses: Vec
             tokio::pin!(discovery);
             loop {
                 tokio::select! {
-                    ()=&mut discovery=>return,
-                    ()=tokio::time::sleep(Duration::from_secs(1))=>{}
+                    () = &mut discovery => return,
+                    () = tokio::time::sleep(Duration::from_secs(1)) => {}
                 }
                 let Ok(current) = access.addresses().await else {
                     return;
@@ -163,7 +197,7 @@ async fn monitor(access: PrivateAccess, mut network: Network, mut addresses: Vec
         }
         loop {
             tokio::time::sleep(Duration::from_secs(1)).await;
-            let choices = network::choices();
+            let choices = network::scan().await;
             let mut matching = choices.into_iter().filter(|it| network.recognizes(it));
             let Some(found) = matching.next() else {
                 continue;
@@ -171,7 +205,20 @@ async fn monitor(access: PrivateAccess, mut network: Network, mut addresses: Vec
             if matching.next().is_some() {
                 continue;
             }
-            if let Ok(ready) = open(&access, &found).await {
+            let opening = {
+                let Some(controller) = owner.upgrade() else {
+                    return;
+                };
+                let grants = controller.grants.lock().await;
+                if grants.revision != revision {
+                    return;
+                }
+                let Ok(opening) = controller.submit(&found) else {
+                    continue;
+                };
+                opening
+            };
+            if let Ok(ready) = opening.await {
                 network = found;
                 addresses = ready;
                 break;

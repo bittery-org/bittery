@@ -1,11 +1,15 @@
 fn main() {
-    // The menu is available before the page loads. Include just its two labels.
+    // The menu is available before the page loads. Include just its labels.
     for locale in ["en", "de"] {
         let path = format!("../../../packages/i18n/messages/{locale}.json");
         println!("cargo:rerun-if-changed={path}");
         let messages = std::fs::read(path).expect("read app messages");
         let messages: serde_json::Value = serde_json::from_slice(&messages).expect("app messages");
-        for key in ["desktop_tray_show", "desktop_tray_quit"] {
+        for key in [
+            "desktop_tray_show",
+            "private_access_stop",
+            "desktop_tray_quit",
+        ] {
             let label = messages[key].as_str().expect("tray label");
             println!("cargo:rustc-env={key}_{locale}={label}");
         }

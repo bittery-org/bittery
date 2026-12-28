@@ -149,6 +149,19 @@ impl Runtime {
         file: &mut Option<RequestFile>,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
+        let routes = self.access().account(&account_id).routes.clone();
+        routes
+            .during_transfer(self.download_file(account_id, attachment_id, file, cancellation))
+            .await
+    }
+
+    async fn download_file(
+        &self,
+        account_id: AccountId,
+        attachment_id: String,
+        file: &mut Option<RequestFile>,
+        cancellation: RequestCancellation,
+    ) -> Result<RuntimeResponse, RuntimeError> {
         let Some(RequestFile::Target(target)) = file else {
             return Err(sink_missing());
         };
@@ -210,6 +223,18 @@ impl Runtime {
     }
 
     pub(super) async fn upload_attachment(
+        &self,
+        upload: Upload,
+        file: &mut Option<RequestFile>,
+        cancellation: RequestCancellation,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        let routes = self.access().account(&upload.account_id).routes.clone();
+        routes
+            .during_transfer(self.upload_file(upload, file, cancellation))
+            .await
+    }
+
+    async fn upload_file(
         &self,
         upload: Upload,
         file: &mut Option<RequestFile>,
@@ -297,8 +322,9 @@ impl Runtime {
                 RuntimeError::invariant("Attachment blob encryptor could not be created")
             })?;
         let failed = |error: TransferFailed| error.explain("Attachment binary upload failed");
+        let address = flow.http.file_address(grant.upload_url.clone());
         let sending = storage
-            .upload(&grant.upload_url, flow.http.pin_for_file(&grant.upload_url))
+            .upload(&address, flow.http.pin_for_file(&address))
             .await;
         let mut sending = sending.map_err(failed)?;
         let mut read_bytes = 0_u64;
@@ -578,7 +604,9 @@ async fn download_address(
     });
     let grant = grant.await?;
     let grant = grant.ok_or_else(|| retryable("Attachment download grant failed"))?;
-    Ok(validate_download_grant(grant, source)?.download_url)
+    Ok(flow
+        .http
+        .file_address(validate_download_grant(grant, source)?.download_url))
 }
 
 /// The encrypted content of a download. It is never longer than its file can be.

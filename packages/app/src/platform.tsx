@@ -23,7 +23,9 @@ export interface Platform {
 	/** Asks the Server like a stranger, without the secret part of its address. For the administration. */
 	knock?: () => Promise<Knocked>;
 	/** Leads to where somebody enters the whole address, because the Server has a new one. */
-	onNewAddress?: (keyChanged: boolean) => void;
+	onNewAddress?: () => void;
+	/** Add an address that must still match the original pairing key. */
+	onRepairAddress?: () => void;
 	/** The app is not this one, so a link can open the address there. */
 	opensInDesktopApp?: boolean;
 	/** Shows or saves a file that somebody has just decrypted. */
