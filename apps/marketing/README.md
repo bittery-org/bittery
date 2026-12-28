@@ -1,7 +1,8 @@
 # The website of Bittery
 
-[bittery.com](https://bittery.com) in English and German, with the guides. TanStack Start writes finished HTML for every
-page. React stays on the server: in the browser only `src/client.ts` runs, which adds what moves.
+[bittery.com](https://bittery.com) in English and German, with the guides. TanStack Start and Nitro render the pages,
+the sitemap and both 404 pages at build time. React runs only during the build. In the browser, `src/client.ts` adds
+the interactive parts.
 
 | | |
 |---|---|
@@ -21,6 +22,15 @@ pnpm --filter marketing build       # what is published
 pnpm --filter marketing test        # also finds links that lead nowhere
 pnpm env:check                      # after a change in self-hosting: the variables there are those of the server
 ```
+
+## Publishing
+
+[Railway Websites](https://docs.railway.com/websites) builds from the repository root with `pnpm --filter marketing build`.
+Choose **Static site**, set **Output directory** to `apps/marketing/.output/public`, set **Fallback file** to `none`
+and leave **Start command** empty. Railway compresses the files and reads `public/_redirects` from the build output.
+It serves `404.html` for missing pages and `de/404.html` for missing pages under `/de/`.
+
+## Animations
 
 A film can be held to look at a single moment: open `/?hold` and call `films[0].draw(3)` in the console. It shows the third
 second.
