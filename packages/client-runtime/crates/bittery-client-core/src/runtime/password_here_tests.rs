@@ -168,6 +168,23 @@ async fn what_the_server_refuses_is_not_opened_here() {
     device.enter_password(PASSWORD).await.unwrap();
 }
 
+/// The Server has refused the password, and the connection is gone before it says anything else.
+#[tokio::test]
+async fn a_refusal_stands_when_nobody_answers_the_next_question() {
+    let device = device().await;
+    device.lock().await;
+    device.server.state().change_password("a new password");
+    device.server.state().stalled = Some("users/me".into());
+    let unlock = device.begin(quick_unlock(PASSWORD), None);
+    device.settle().await;
+    device.advance(10_000).await;
+    assert_eq!(device.status().access, AccountAccessState::Locked);
+    device.advance(60_000).await;
+    let refused = unlock.await.unwrap().unwrap_err();
+    assert_eq!(refused.code, RuntimeErrorCode::CredentialsRejected);
+    assert_eq!(device.status().access, AccountAccessState::Locked);
+}
+
 #[tokio::test]
 async fn a_hidden_vault_stays_hidden_without_a_connection() {
     let device = device().await;

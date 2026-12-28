@@ -61,9 +61,8 @@ impl Runtime {
                 true => PATIENCE_MS,
                 false => u64::MAX,
             };
-            let checked = self.check_password(&state, master_password, cancellation);
-            let checked = within(&*self.device_timer, patience_ms, checked).await;
-            checked.unwrap_or_else(|| Err(no_connection()))
+            self.check_password(&state, master_password, patience_ms, cancellation)
+                .await
         };
         let opened = match alive.run(cancellation, checked).await {
             Ok(Checked::Verified(verified)) => self.open_verified(&alive, &scope, *verified).await,
@@ -167,6 +166,7 @@ impl Runtime {
         &self,
         state: &AccountState,
         master_password: &str,
+        patience_ms: u64,
         cancellation: &RequestCancellation,
     ) -> Result<Checked, RuntimeError> {
         let (account_id, incarnation) = (&state.account_id, &state.incarnation);
@@ -183,14 +183,17 @@ impl Runtime {
             secret_key: &quick_unlock.secret_key,
             pinned_kdf_profile: Some(&metadata.pinned_kdf_profile),
         };
-        match authenticate(&http, input, cancellation.clone()).await {
-            Err(error)
-                if error.code == RuntimeErrorCode::CredentialsRejected
-                    && self
-                        .was_deleted(&http, state, &email, cancellation.clone())
-                        .await? =>
-            {
-                Ok(Checked::Deleted)
+        let timer = &*self.device_timer;
+        let signed_in = authenticate(&http, input, cancellation.clone());
+        let signed_in = within(timer, patience_ms, signed_in).await;
+        match signed_in.unwrap_or_else(|| Err(no_connection())) {
+            Err(refused) if refused.code == RuntimeErrorCode::CredentialsRejected => {
+                // The refusal is final. Whether the Account is gone is another question, and silence answers only that one.
+                let was_deleted = self.was_deleted(&http, state, &email, cancellation.clone());
+                match within(timer, patience_ms, was_deleted).await {
+                    Some(Ok(true)) => Ok(Checked::Deleted),
+                    _ => Err(refused),
+                }
             }
             verified => {
                 let mut verified = verified?;
