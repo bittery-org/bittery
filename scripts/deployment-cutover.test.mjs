@@ -1123,7 +1123,7 @@ test("the installer calls it a success only when everything answers", () => {
 	);
 });
 
-test("the printed directory keeps the Compose project through a trailing slash on a symlink", () => {
+test("the installer prints the logical directory for a symlink with a trailing slash", () => {
 	install(
 		(target, options) => {
 			mkdirSync(`${target}-data`);
@@ -1274,6 +1274,7 @@ const separateDatabaseNetwork =
 test("an archived override must not redirect a fresh restore to other storage", () => {
 	for (const override of [
 		separateDatabaseNetwork,
+		"services: { server: { networks: [default, private] } }\nnetworks: { private: {} }",
 		"volumes: { postgres_data: { name: other_postgres_data, external: true } }",
 		"services: { postgres: { volumes: [./other:/var/lib/postgresql] } }",
 		"services: { server: { environment: { DATABASE_URL: 'postgresql://wrong.example/unrelated' } } }",
@@ -1424,8 +1425,19 @@ test("an update checks that rollback is available before stopping services", () 
 	});
 });
 
-for (const [part, override] of [
+for (const [part, override, installed] of [
 	["network", separateDatabaseNetwork],
+	[
+		"network name",
+		separateDatabaseNetwork.replace(
+			"private: {}",
+			"private: { name: original }",
+		),
+		separateDatabaseNetwork.replace(
+			"private: {}",
+			"private: { name: replacement }",
+		),
+	],
 	[
 		"volume",
 		"volumes: { postgres_data: { name: original_db, external: true } }",
@@ -1438,7 +1450,8 @@ for (const [part, override] of [
 				const file = join(target, OVERRIDES[0]);
 				writeFileSync(file, `${override}\n`);
 				assert.equal(bittery("backup").status, 0);
-				rmSync(file);
+				if (installed) writeFileSync(file, `${installed}\n`);
+				else rmSync(file);
 				const before = docker().length;
 				const result = withEnvironment(
 					{ CONFIG_PATH: process.env.PATH },

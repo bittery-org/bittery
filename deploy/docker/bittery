@@ -593,8 +593,10 @@ def destination(config):
                   if not (name == "storage" and m["type"] == "volume"
                           and m["source"] == "storage_data" and m["target"] == "/data")]
         storage = "", ""
-    network = config.get("networks", {}).get("default"), database_networks(services)
-    return config["name"], volumes, network, mounts, external_database(services), storage
+    attached = database_networks(services)
+    names = {"default"}.union(*attached.values())
+    networks = {key: config.get("networks", {}).get(key) for key in names}
+    return config["name"], volumes, attached, networks, mounts, external_database(services), storage
 
 def project_storage(config):
     project = config["name"]
