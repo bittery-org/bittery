@@ -17,6 +17,7 @@ import type { ShareTerms } from "./created-link";
 /** What the other person sees depends on no more than this. */
 interface Sent {
 	item: Item;
+	origin: string;
 	terms: ShareTerms;
 	/** Then the page asks for the address first. */
 	isForOne: boolean;
@@ -50,6 +51,7 @@ export function SharePreview(sent: Sent) {
 
 function Preview({
 	item,
+	origin,
 	terms,
 	isForOne,
 	endsAt,
@@ -64,7 +66,7 @@ function Preview({
 	};
 	return (
 		<SharedLinkPage
-			serverUrl={me?.serverUrl ?? location.origin}
+			serverUrl={origin}
 			stage={isRead ? "revealed" : "gate"}
 			isWide={isRead}
 			back={

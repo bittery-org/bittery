@@ -12,7 +12,8 @@
 		"test:e2e:smoke": "playwright test smoke.spec.ts",
 		"test:e2e:report": "playwright show-report",
 		"test:e2e:merge-reports": "playwright merge-reports --reporter=html",
-		"build": "vite build",
+		"build": "vite build && pnpm build:recipient",
+		"build:recipient": "vite build --config vite.recipient.config.ts",
 		"serve": "vite preview",
 		"dev": "vite dev --port=3001"
 	},

@@ -8,11 +8,12 @@ struct ShareTests {
 	private actor ShareCore: CoreClient {
 		private(set) var drafts: [CreateShareDraft] = []
 		private var failures: [String: RuntimeErrorCode]
+		private let disabled: Bool
 		/// Runs while the Server makes the first link.
 		private let meanwhile: @Sendable () async -> Void
 
-		init(failures: [String: RuntimeErrorCode] = [:], meanwhile: @escaping @Sendable () async -> Void = {}) {
-			(self.failures, self.meanwhile) = (failures, meanwhile)
+		init(failures: [String: RuntimeErrorCode] = [:], disabled: Bool = false, meanwhile: @escaping @Sendable () async -> Void = {}) {
+			(self.failures, self.meanwhile, self.disabled) = (failures, meanwhile, disabled)
 		}
 
 		func request(_ request: RuntimeRequest) async -> RuntimeOutcome {
@@ -21,6 +22,10 @@ struct ShareTests {
 				return .succeeded(.itemShareLinks(accountId: "lena", baseShareUrl: "", itemId: "shop", links: []))
 			}
 			drafts.append(draft)
+			if disabled {
+				let problem = TeamPageProblem(code: .shareLinksDisabled, message: "", requestId: "", retryAfterSeconds: nil, retryable: false, status: 403)
+				return .failed(RuntimeError(code: .accessDenied, message: "", teamPageProblem: problem))
+			}
 			if drafts.count == 1 { await meanwhile() }
 			if let code = failures.removeValue(forKey: draft.allowedEmail ?? "") { return .failed(RuntimeError(code: code, message: "")) }
 			let link = CreatedShareLink(
@@ -43,6 +48,13 @@ struct ShareTests {
 			item: ItemProjection(
 				accountId: "lena", changedBy: .you, createdAt: "", data: data, favorite: false, itemId: "shop", status: .authoritative,
 				updatedAt: "", vaultId: "privat"))
+	}
+
+	@Test func disabledLinksExplainWhyNothingWasCreated() async {
+		let model = model(ShareCore(disabled: true))
+		await model.create()
+		#expect(model.problem?.key == LocalizedStringResource.shareAdminDisabled.key)
+		#expect(model.links.isEmpty)
 	}
 
 	@Test func withoutMailNobodyIsAskedForACode() async {

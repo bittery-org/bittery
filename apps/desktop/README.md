@@ -11,8 +11,9 @@ Closing the window keeps unlocked Accounts that you approved for a browser avail
 or the inactivity timeout expires. It locks other Accounts. **Show Bittery** in the menu bar or tray
 opens a fresh window.
 **Quit Bittery** ends the app, its Server and PostgreSQL. On Linux desktops without a tray, closing the
-last window quits the app. This Server has no network address for a browser
-or another device. Its database, files and secrets live together in `server` under the app's local data
+last window quits the app. By default this Server has no network address for a browser
+or another device. **Links for people outside** can open a separate loopback port for your own
+HTTPS proxy. Only the recipient page and share operations are available on that port. Its database, files and secrets live together in `server` under the app's local data
 directory, separate from the encrypted copy in `runtime`. Keep that folder on a local disk. The Emergency
 Kit holds keys and cannot replace a lost database.
 
@@ -33,12 +34,13 @@ when adding an Account. Going back before you finish that setup stops the tempor
 ## Working on it
 
 ```bash
+pnpm build:crypto-wasm # prepare the browser code for the separate recipient page
 pnpm dev:desktop      # with Vite and hot reload
 pnpm build:desktop    # the packages for this system, in src-tauri/target/release/bundle
 ```
 
 For development, `VITE_SERVER_URL` in a `.env` file fills in the address of an existing Server.
-Both commands above prepare the bundled PostgreSQL 18 programs. The build downloads and verifies the
+Development and release builds both need the WASM first. Rebuild it after changing Core. The Desktop window still uses native Core. Both Desktop commands prepare the bundled PostgreSQL 18 programs. The build downloads and verifies the
 archive once per target and keeps it in `src-tauri/target/archives`. The current targets are Apple silicon
 with macOS 15 or later, Windows x64 and Linux x64. See [Releasing](../../RELEASING.md#postgresql-in-desktop).
 

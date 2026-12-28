@@ -10,7 +10,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getServerUrl } from "@/lib/auth-server";
 import { listenForAnotherAddress, secondPart } from "@/lib/door";
-import { shareLinkApi } from "@/lib/share-link";
+import { webApi } from "@/lib/share-link";
 
 export const Route = createFileRoute("/open")({
 	head: () => ({ meta: [{ title: m.closed_meta_title() }] }),
@@ -29,7 +29,7 @@ async function tryToOpen(
 	invitationToken: string | null,
 ): Promise<boolean> {
 	try {
-		await shareLinkApi().door.open(secret);
+		await webApi().door.open(secret);
 	} catch (error) {
 		if (isServerClosed(error)) return false;
 		throw error;
@@ -53,7 +53,7 @@ function Open() {
 				return;
 			}
 			// Somebody who was here before needs no secret.
-			await shareLinkApi().door.address();
+			await webApi().door.address();
 			goIn(null);
 		} catch (error) {
 			if (!isServerClosed(error)) return setShown("silent");

@@ -147,6 +147,9 @@ final class ShareModel {
 		case .succeeded:
 			made[index].problem = .mobileErrorUnexpected
 			return true
+		case .failed(let error) where error.teamPageProblem?.code == .shareLinksDisabled:
+			made[index].problem = .shareAdminDisabled
+			return true
 		case .failed(let error):
 			// Core has asked three times by then. The Server may have made a link that nobody has now, and only its list knows.
 			let isLost = [.connectionRequired, .outcomeUnknown].contains(error.code)

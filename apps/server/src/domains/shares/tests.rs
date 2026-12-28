@@ -2368,3 +2368,6 @@ async fn refusals_of_a_link_are_one_entry_with_their_number() {
     })
     .await;
 }
+
+#[path = "recipient_tests.rs"]
+mod recipient_tests;

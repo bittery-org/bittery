@@ -2,19 +2,27 @@ import { type ApiClient, createApiClient } from "@bittery/api-contract";
 import { getLocale } from "@bittery/i18n/paraglide/runtime";
 import { resolveInsecureTransportPolicy } from "@bittery/shared/server-transport-policy";
 import type { SharedItemPayload } from "@bittery/shared/types";
-import { nanoid } from "nanoid";
 import { getServerUrl } from "./auth-server";
 
-/**
- * What the page of a share link needs. Whoever opens one has no Account, so nothing here starts the
- * Runtime or stores anything in the browser.
- */
+/** The private app exchanges the secret for a same-origin cookie at /open. */
+export function webApi(): ApiClient {
+	return pageApi("same-origin");
+}
 
+/** A recipient never needs a door cookie, even on the private Web address. */
 export function shareLinkApi(): ApiClient {
-	const id = nanoid();
+	return pageApi("omit");
+}
+
+function pageApi(credentials: RequestCredentials): ApiClient {
+	// On remote HTTP the browser withholds randomUUID and the transport refuses the request.
+	const id = crypto.randomUUID?.() ?? "";
 	const serverUrl = getServerUrl();
 	return createApiClient({
 		serverUrl,
+
+		fetch: (request) =>
+			globalThis.fetch(request, { credentials, redirect: "error" }),
 		// Nobody can confirm plain HTTP to another computer here, so a request fails and the page says so.
 		authorizeInsecureTransport: () =>
 			resolveInsecureTransportPolicy({ serverUrl, accountConfirmed: false }),

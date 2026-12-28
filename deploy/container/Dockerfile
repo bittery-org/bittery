@@ -23,6 +23,7 @@ RUN echo "deb [signed-by=/usr/share/keyrings/postgresql.asc] https://apt.postgre
 	&& ln -s /app/bittery-server /usr/local/bin/bittery \
 	&& install -d -o 10001 -g 10001 -m 700 /data
 
+COPY --from=web /app/recipient /app/web/recipient
 COPY --from=web /usr/share/nginx/html /app/web/files
 COPY --from=web /etc/nginx/headers.json /app/web/headers.json
 COPY deploy/container/start.sh /usr/local/bin/start-bittery

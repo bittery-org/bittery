@@ -74,6 +74,7 @@ RUN rm /etc/nginx/conf.d/default.conf
 COPY --from=js-builder --chown=101:101 /app/apps/web/.generated/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --chown=101:101 apps/web/nginx-headers.conf /etc/nginx/headers.conf
 # The one container takes the web app and these from here.
+COPY --from=js-builder --chown=101:101 /app/apps/web/dist/recipient /app/recipient
 COPY --from=js-builder --chown=101:101 /app/apps/web/.generated/headers.json /etc/nginx/headers.json
 COPY --from=js-builder --chown=101:101 /app/apps/web/dist/client /usr/share/nginx/html
 USER 101:101

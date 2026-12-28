@@ -127,11 +127,26 @@ test("whatever is part of Core builds the apps and the WASM again", () => {
 	);
 });
 
-test("a release builds the WASM once, and the desktop app does without it", () => {
+test("a release builds WASM once and keeps the recipient page outside the Desktop window", () => {
 	const release = read("../.github/workflows/release.yml");
 	assert.equal(release.match(/build:crypto-wasm|build-wasm\.sh/g).length, 1);
 	assert.match(job("release", "build-wasm"), /pnpm run build:crypto-wasm/);
-	assert.doesNotMatch(job("release", "build-desktop"), /wasm/i);
+	const desktop = job("release", "build-desktop");
+	assert.match(desktop, /needs: build-wasm/);
+	assert.match(desktop, /name: wasm\s+path: packages\/crypto\/wasm\/generated/);
+	const { build } = JSON.parse(
+		read("../apps/desktop/src-tauri/tauri.conf.json"),
+	);
+	assert.equal(build.frontendDist, "../dist");
+	assert.match(build.beforeBuildCommand, /pnpm build:recipient/);
+	const { scripts, dependencies } = JSON.parse(
+		read("../apps/desktop/package.json"),
+	);
+	assert.match(
+		scripts["build:recipient"],
+		/--filter web build:recipient --outDir \.\.\/desktop\/src-tauri\/target\/bundle-resources\/recipient/,
+	);
+	assert.ok(!("@bittery/crypto-wasm" in dependencies));
 });
 
 test("nothing is tagged before CI is green, and nothing is published before everything is built", () => {

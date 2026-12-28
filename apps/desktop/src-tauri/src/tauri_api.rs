@@ -224,3 +224,20 @@ fn the_renderer_cannot_send_a_backup_key() {
         serde_json::from_str::<BackupAccountArgs>(r#"{"accountId":"a","key":"secret"}"#).is_err()
     );
 }
+
+#[derive(Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
+pub struct OutsideLinks {
+    pub url: Option<String>,
+    pub listening: bool,
+}
+
+#[derive(Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
+pub struct SetOutsideLinksArgs {
+    pub account_id: String,
+    pub master_password: Option<String>,
+    pub url: Option<String>,
+}

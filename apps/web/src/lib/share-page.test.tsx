@@ -13,9 +13,22 @@ let link = { valid: true, accessMode: "email-restricted", reason: "" };
 const refuse = async () => {
 	throw new ApiError({ status: 400 } as never, null);
 };
+let disabled = false;
 const api = {
 	share: {
-		public: async () => ({ data: link }),
+		public: async () => {
+			if (disabled)
+				throw new ApiError(
+					{
+						code: "SERVER_CLOSED",
+						type: "about:blank",
+						title: "Forbidden",
+						status: 403,
+					},
+					null,
+				);
+			return { data: link };
+		},
 		verifyEmail: refuse,
 		emailAccess: refuse,
 	},
@@ -70,4 +83,18 @@ test("whoever asks for a code of a link that was taken back hears that, and not 
 	);
 	cleanup();
 	await askForCode({}, "Check the address and the code");
+});
+
+test("an administrator turning off links is not a connection failure", async () => {
+	const { render } = await openAccounts();
+	disabled = true;
+	try {
+		render(<Route.component />);
+		await screen.findByText("Share links are turned off");
+		expect(document.body.textContent).toContain("Ask the sender");
+		expect(document.body.textContent).not.toContain("No connection");
+		expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
+	} finally {
+		disabled = false;
+	}
 });
