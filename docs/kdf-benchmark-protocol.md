@@ -29,12 +29,3 @@ Run the same vector through its Runtime binding on a
 named low-end physical device. Use `SystemClock.elapsedRealtimeNanos()` around the complete call and
 keep the device unplugged from thermal throttling or record its thermal state.
 Record device model, Android version, ABI, build revision, median, and maximum.
-
-Desktop packaging, native builds, and physical-device execution are manual
-gates and must be explicitly authorized. Results belong below once those gates
-are run; leaving them blank is preferable to recording desktop proxy evidence.
-
-| Target | Environment | Median (ms) | Maximum (ms) |
-| --- | --- | ---: | ---: |
-| Desktop | Pending authorized packaged run | — | — |
-| Low-end Android | Pending authorized run on a phone | — | — |

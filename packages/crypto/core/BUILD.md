@@ -15,7 +15,7 @@ crypto core in it.
 The WASM script checks for `wasm-bindgen-cli` 0.2.130 and installs that exact version with
 Cargo when it is missing or a different version is active.
 
-## WASM for Web
+## WebAssembly for the web app
 
 From the repository root:
 
@@ -26,8 +26,9 @@ pnpm run build:crypto-wasm
 That runs `packages/crypto/core/build-wasm.sh`. It builds `bittery-client-bindings` from
 `packages/client-runtime` and writes into `packages/crypto/wasm/generated/wasm-bindgen/`: the JavaScript, its
 declarations and the WASM. Git has all of it except the WASM, so a fresh checkout can check its types, and
-`scripts/setup-worktree.sh` builds the WASM when it is absent. The Web app loads it through
-`packages/crypto/wasm/runtime.ts`, which is written by hand. The Extension has none: it asks Desktop (ADR 0004).
+`scripts/setup-worktree.sh` builds the WASM when it is absent. Web loads it through
+`packages/crypto/wasm/runtime.ts`. Desktop bundles the web page for share links, but its own window
+and the browser extension use the native Rust runtime in Desktop.
 
 `same-names.mjs` gives the bindings the same names on every computer, so CI can compare them with the ones in
 Git. `plain-paths.sh` keeps the folders of whoever builds it out of the file.

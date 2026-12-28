@@ -14,7 +14,7 @@ Use the extension to fill in logins and save new passwords without leaving the w
 
 ## Connect this browser
 
-1. Open the desktop app. Sign in there using your [whole Server address](/docs/self-hosting/address) and unlock the Accounts you want to use. On a second computer, install Desktop there and connect to the same Server. Run the Server only on the computer you chose to host it.
+1. Open Desktop and unlock the accounts you want to use in this browser. On first launch, you can [start a server on this computer](/docs/self-hosting/desktop) or choose **I have an address** to connect to your existing server.
 2. Pin Bittery to the browser toolbar. Click its icon and select **Connect to the desktop app**.
 3. Check the browser and the Accounts in the Desktop window. Confirm with biometrics or your master password. Decline any request you didn't start. After declining, open Desktop settings before trying again.
 

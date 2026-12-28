@@ -1,10 +1,14 @@
 ---
-title: Use your laptop as the server
-description: Pair your phone or another computer over home Wi-Fi, add a private route and work while the laptop sleeps.
-order: 8
+title: Run Bittery on your computer
+description: Start a private server in the desktop app and choose whether to connect other devices over Wi-Fi.
+order: 1.5
 ---
 
-When you choose **On this computer**, the server starts inside Desktop. Your first login needs an email address, a master password and the Secret Key Bittery makes for you. No mail is sent. Save your Emergency Kit somewhere safe. At first only Desktop on this computer can reach the server.
+[Download the desktop app](/apps) and choose **On this computer**. Bittery starts the server and database inside the app. You can do this offline, without Docker or a domain. Only the app on this computer has access at first.
+
+[Create your account](/docs/getting-started/create-account) and keep your Emergency Kit somewhere safe. Your email address identifies your account. The built-in server sends no email.
+
+Already running Bittery on another device? Choose **I have an address** and paste the whole link from that device to connect to your existing vaults.
 
 ## Connect another device
 

@@ -26,7 +26,7 @@ cargo build --release
 cargo test
 ```
 
-### Web and extension WASM
+### WebAssembly for the web app
 
 ```bash
 pnpm run build:crypto-wasm

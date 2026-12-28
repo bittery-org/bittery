@@ -14,7 +14,7 @@ Mit der Erweiterung füllst du Anmeldungen aus und speicherst neue Passwörter d
 
 ## Diesen Browser verbinden
 
-1. Öffne die Desktop-App. Melde dich dort mit der [ganzen Adresse des Servers](/de/docs/self-hosting/address) an und entsperre die Konten, die du nutzen möchtest. Auf einem zweiten Computer installierst du die Desktop-App und verbindest sie mit demselben Server. Der Server läuft nur auf dem dafür gewählten Computer.
+1. Öffne die Desktop-App und entsperre die Konten, die du im Browser nutzen möchtest. Beim ersten Start kannst du [auf diesem Computer einen Server starten](/de/docs/self-hosting/desktop) oder dich mit **Ich habe eine Adresse** mit deinem Server verbinden.
 2. Hefte Bittery an die Symbolleiste des Browsers. Klicke auf das Symbol und wähle **Mit der Desktop-App verbinden**.
 3. Prüfe den Browser und die Konten im Fenster der Desktop-App. Bestätige mit Biometrie oder deinem Master-Passwort. Lehne Anfragen ab, die du nicht selbst gestellt hast. Öffne nach einer Ablehnung die Einstellungen der Desktop-App, bevor du es erneut versuchst.
 

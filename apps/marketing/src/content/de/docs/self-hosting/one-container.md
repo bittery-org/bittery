@@ -16,8 +16,6 @@ In einem Container steckt alles: der Server, die Web-App, die Datenbank und dein
 
 ### Desktop und Telefon direkt verbinden
 
-Das Skript für einen Container kommt mit der nächsten Version nach 0.6.0. Version 0.6.0 installiert noch Docker Compose.
-
 Führe diesen Befehl auf einem **neuen Linux-Server** in einem vertrauenswürdigen Terminal aus. Du brauchst Bash, curl, iproute2 und Docker auf diesem Rechner. Gib Port 3000 nur im privaten Netz frei und reserviere die Adresse des Servers im Router. Dein Telefon muss sie über WLAN erreichen können. Die private Adresse eines Cloud-Servers ist oft nur im Netz des Anbieters erreichbar. Verwende für eine öffentliche Domain [Docker Compose mit `--domain`](/de/docs/self-hosting/docker-compose).
 
 ```bash

@@ -40,16 +40,8 @@ The template starts four services and a bucket:
 
 **Server** and **Web** must have the same release. Change both images together and never use `latest`.
 
-Email needs the Pro plan, because Railway allows SMTP only there. Everything else works without it, except recovering an
-account and share links for certain people.
+[Email is optional](https://bittery.com/docs/self-hosting/railway#email). Without it, you can recover
+your account with your Recovery Key, but you cannot restrict share links to a specific email address.
 
-Railway stands between you and your server. Your passwords are encrypted before they get there, but in the browser you use the
-app that comes from there. Whoever does not want that uses the desktop app or a machine of their own.
-
-## Why Deploy Bittery on Railway?
-
-Railway is a singular platform to deploy your infrastructure stack. Railway will host your infrastructure so you don't have to
-deal with configuration, while allowing you to vertically and horizontally scale it.
-
-By deploying Bittery on Railway, you are one step closer to supporting a complete full-stack application with minimal burden.
-Host your servers, databases, AI agents, and more on Railway.
+Railway serves the web app to your browser. The [desktop app](https://bittery.com/apps#desktop)
+connects to the same server and runs locally on your computer.

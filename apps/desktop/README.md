@@ -1,8 +1,8 @@
 # Bittery for the desktop
 
-A window around the pages of `packages/app`, and the shared Rust Runtime (`packages/client-runtime`) behind it.
+Desktop can run a private server on your computer or connect to a server you already have.
 
-On first use, choose **On this computer** and enter your name, email address and master password.
+Choose **On this computer** to start the built-in server. Enter your name, email address and master password.
 Save the Emergency Kit. Your email address is the login on the kit. The local Server sends no email
 and needs no internet connection. If the operating system offers biometric unlock, Desktop asks
 whether to use it.

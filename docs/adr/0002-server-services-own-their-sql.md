@@ -1,20 +1,15 @@
-# Server domain services own their SQL; there is no repository tier
+# Server domains own their SQL
 
-The rule holds, and the folders have moved since: `services/` is `apps/server/src/domains/`, and `repo/` is gone.
-What several domains share is in `db/`, and what belongs to one of them, such as `sync/records.rs` or
-`vaults/access.rs`, stands beside it. The test helper is `test_support::with_api_test_app`.
+Keep each business rule close to the query and transaction that enforce it. A separate
+repository layer used to pass the same arguments through another interface, making it harder
+to see which checks and writes belonged together.
 
-`5eec0c71` deleted `repo/auth.rs`, `repo/team.rs`, `repo/vault.rs` and `repo/waitlist.rs`
-and inlined their queries into `services/auth.rs`, `services/team.rs`, `services/vault.rs`
-and `services/waitlist.rs` (−1031/+701 lines). The stated reason was to put DB access next
-to its call site and drop the indirection hop between a rule and the query that enforces it.
-What survives in `repo/` is what is genuinely shared or cross-cutting — `common`
-(`generate_resource_id`, `hash_token`, `insert_audit_event`, `insert_sync_event`) plus
-`access`, `audit`, `share`, `sync` and `travel_mode` — and that asymmetry is the
-intended end state, not an unfinished migration.
+Queries specific to a domain live in [that domain](../../apps/server/src/domains), for example
+[vault access](../../apps/server/src/domains/vaults/access.rs) and
+[sync records](../../apps/server/src/domains/sync/records.rs). Shared database concerns such as
+[audit events and sync ordering](../../apps/server/src/db/events.rs) live in the database module.
+[HTTP handlers](0011-axum-rest-openapi-replaces-qubit.md) translate requests and responses.
 
-**Consequences.** Domain services have no seam to substitute, so their tests run against a
-live Postgres (`test_support::with_raw_test_db` / `with_rpc_test_app`) and are attached
-in-module via `#[cfg(test)] #[path = "auth_tests.rs"] mod tests;` so they can reach private
-helpers. Reintroducing a repository tier to enable mock-based unit tests would be a
-re-litigation of this decision, not a fix.
+Use PostgreSQL to test transaction behavior. The [server test helpers](../../apps/server/src/test_support.rs)
+provide isolated databases through `with_raw_test_db` and a configured HTTP app through
+`with_api_test_app`. A mock repository would miss the database behavior these tests exercise.

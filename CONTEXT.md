@@ -1,380 +1,160 @@
 # Bittery
 
-Bittery is a zero-knowledge, end-to-end-encrypted password manager that runs on the web, desktop, mobile and as a browser extension against a shared server. This file fixes the vocabulary those surfaces share, so that one concept has one name everywhere — in code, in UI copy and in conversation.
-
-## Language
-
-How the Runtime stores and protects things is in `packages/client-runtime/CONTEXT.md`. This file names things; that one explains the machinery.
-
-### Identity
-
-**Account**:
-One login as it exists on one device, identified by its accountId. Several accounts live side by side on a device, and the same person is a separate account on each of their devices.
-_Avoid_: profile, local user, login
-
-**User**:
-The server-side identity behind an account, identified by its userId. One user, many accounts.
-_Avoid_: person, owner (owner is a role)
-
-**Email**:
-A login address and a display label. It is never an identity — resolving one to an account can fail, and using one where an accountId belongs silently targets the wrong account's data.
-_Avoid_: username, account name
-
-**Active account**:
-The single account whose vaults the UI is currently showing. It is a pointer, not a state: the active account may well be locked.
-_Avoid_: current user, selected account, default account
-
-**Session**:
-A server-issued login for one account on one device, revocable from any other device. On the Web every tab has its own, so that they do not end each other.
-_Avoid_: connection, token
-
-**Device**:
-A machine or browser profile holding accounts. In the UI, the device list is really the session list — revoking a device revokes its session, and for a browser the sessions of all its tabs.
-_Avoid_: client, installation
-
-**Verification code**:
-A short code emailed to prove control of an address, used when a User changes their email, at account recovery, and by a recipient opening an email-restricted share link. A Server that sends no mail changes an email without one, and at account recovery the Recovery Key alone is enough there. Unrelated to TOTP.
-_Avoid_: OTP, 2FA code, confirmation code
-
-### Keys
-
-**Master password**:
-The password the user chooses at signup. It never leaves the device, not even as a hash.
-_Avoid_: account password, passphrase, master key
-
-**Secret Key**:
-A high-entropy random string (`A3-…`) generated at signup and shown once, combined with the master password to derive everything else. It is the second secret that makes a stolen server database useless. It is no second factor at sign-in: Bittery has none yet.
-_Avoid_: account key, device secret
-
-**Secret Key hint**:
-The first segment of a Secret Key, the only part the server holds, kept purely so a user can tell their accounts apart.
-
-**Master unlock key**:
-The key derived from master password plus Secret Key that unwraps this account's vault keys and private key. Its plaintext form exists only in memory and is never persisted. In the Runtime a wrapped copy is on the device only while biometric unlock is on for the account. It stays inside Core: no page and no host ever gets it.
-_Avoid_: MUK in user-facing copy, master key, unlock key
-
-**Vault key**:
-The symmetric key that encrypts every item in one vault, wrapped separately for each person who may open that vault.
-_Avoid_: vault secret, collection key
-
-**Attachment key**:
-A random key that encrypts one Attachment's bytes, filename and content type. It is wrapped under the Vault key so Key rotation can revoke access by rewrapping the key without rewriting the Attachment blob.
-_Avoid_: file key, upload key, attachment secret
-
-**Device key**:
-A key that wraps the copy of the master unlock key which biometric unlock releases. The Runtime makes one for each account when biometric unlock is turned on, and deletes it together with that copy. It is stored only as the key of the system behind the biometric prompt has sealed it. It is tied to no credential and never leaves the device.
-_Avoid_: local key, machine key
-
-**Recovery key**:
-A separately generated key (`R1-…`) holding a second wrapping of the master key, so a forgotten master password can be reset without losing vault data. Optional, and invalidated whenever the password, Secret Key or email changes. It counts once: a recovery gives a new one.
-_Avoid_: recovery code, reset code, backup key
-
-**Backup key**:
-The independent paper key that opens a Server backup or verifies a planned move. It belongs to the Server operator. It cannot reset a master password or decrypt a Vault.
-_Avoid_: Recovery Key, Secret Key, Emergency Kit
-
-**Emergency Kit**:
-The client-generated document holding a user's Secret Key and Recovery Key, shown once and never uploaded.
-_Avoid_: Recovery Kit, backup file
-
-**KDF profile**:
-The password-stretching parameters (algorithm, memory and iteration count) the server declares at login. The client pins them after first use so they can never be silently weakened.
-_Avoid_: KDF params, iteration settings
-
-**Key rotation**:
-Replacing a vault key and re-encrypting the whole vault under the new one, so someone who lost access cannot read anything written afterwards.
-_Avoid_: re-key, key refresh
-
-**Rotation plan**:
-A short-lived, server-recorded intention to perform Key rotation. It fixes the initiating User, affected Vault, expected key version and Member set so the completed rotation can be rejected if its security assumptions have gone stale.
-_Avoid_: rotation request, rotation draft, pending rotation
-
-### Vault contents
-
-**Vault**:
-The container that owns a key and holds items. A vault is either personal or team-owned; membership and role are per vault.
-_Avoid_: collection, folder, group
-
-**Shared vault**:
-A team-owned vault, as the UI names it. Making a personal vault shared hands it to the team and gives it a member list.
-_Avoid_: team vault, group vault
-
-**Item**:
-One encrypted secret in a vault. The unit of sharing, syncing, trashing and search.
-_Avoid_: entry, record, credential, secret
-
-**Item category**:
-Which shape an item has: Login, Secure Note, Credit Card, Identity, or Authenticator. A closed set — an item has exactly one.
-_Avoid_: item type, kind, template
-
-**Custom field**:
-A user-named extra field on an item, encrypted along with the rest of the item's data.
-_Avoid_: extra field, attribute
-
-**Password history**:
-The previous passwords an item carried, kept inside its encrypted payload so a change can be undone. Core
-keeps it by itself: no form sends it, and only an import brings one along.
-_Avoid_: revisions, versions (a version is the item's sync counter)
-
-**Attachment**:
-A file bound to an item. Its bytes, filename and content type are encrypted under its Attachment key, which is wrapped under the Vault key.
-_Avoid_: file, document, upload
-
-**Tag**:
-A free-text label the user puts on an item. Tags live inside the encrypted payload, so the server cannot read or index them.
-_Avoid_: label, folder, category
-
-**Favorite**:
-A mark that lifts an Item to the top of the lists of one User; the verb for setting it is "star". Nobody else sees it, and it is no change of the Item. Unlike a tag the Server can read it.
-_Avoid_: pinned, bookmark, shortcut
-
-**Last used**:
-When this person last copied a secret of an Item, filled it in, signed in with it or opened its website, or opened a Vault. Only this Device knows it.
-_Avoid_: recent, history
-
-**Trash**:
-Where a deleted item waits until it is restored or deleted forever. Deleting an item marks it, it does not remove it.
-_Avoid_: archive, bin, soft delete
-
-**Passkey**:
-A WebAuthn credential that Bittery stores inside a login item and presents to sites on the user's behalf. It is something the vault holds, not a way to sign in to Bittery itself.
-_Avoid_: WebAuthn credential, FIDO key, security key
-
-**TOTP**:
-The time-based one-time code stored on a login item, or on its own as an Authenticator item.
-_Avoid_: OTP, MFA seed, 2FA secret
-
-### Locking and unlocking
-
-**Unlocked**:
-The master unlock key for this account is in memory right now. Not "could be unlocked" — an account with quick-unlock material sitting on disk is locked until something actually restores it.
-_Avoid_: authenticated, open, active
-
-**Lock**:
-Drop the keys from memory. The account, its encrypted cache and its quick-unlock material all survive, so getting back in needs only a password, or a biometric prompt where biometric unlock is on. Locking one browser tab locks them all; unlocking opens one. New credentials lock the other tabs too, because those hold the replaced keys.
-_Avoid_: sign out, close vault
-
-**Auto-lock**:
-Locking automatically after a period of inactivity, configured per device. Activity in one browser tab counts for all of them. On a phone somebody can choose instead that leaving the app locks it at once.
-_Avoid_: idle timeout, session timeout
-
-**Sign out**:
-End the session, turn biometric unlock off, and discard the quick-unlock material, the cached items and every change that was not sent yet. The person hears before how many changes those are. The account stays on the device, but getting back in needs a full sign-in. A device that its owner signs out on another one, or whose person is removed from the team, does the same as soon as it is online, also while it is locked.
-_Avoid_: log out, disconnect, lock
-
-**Remove**:
-Take an account off this device entirely — its record, its keys and its cached items. Nothing on the server changes.
-_Avoid_: delete account, forget, unlink
-
-**Wipe**:
-Remove every account on this device, plus the device-scoped material behind them.
-_Avoid_: reset, clear data, factory reset
-
-**Reset local data**:
-Replace local databases that cannot be read with empty ones and sync everything again after the next unlock. Unlike a Wipe it keeps every account, its Secret Key and its quick unlock; only unsent changes are lost, and the person sees whose.
-_Avoid_: repair, recovery, clear cache
-
-**Delete account**:
-Destroy the account on the server, which needs the master password, then remove it locally. The only one of these operations that cannot be undone from another device.
-_Avoid_: close account, deactivate
-
-**Full sign-in**:
-Signing in with email, master password *and* Secret Key. This is what a sign-out, a removal, a Wipe, or missing or corrupt Quick Unlock material forces next time.
-_Avoid_: full login, fresh login, re-login
-
-**Quick unlock**:
-Getting back into a locked account with the master password alone, using the stored Secret Key and pinned KDF profile to run a fresh complete online sign-in ceremony. It needs no stored copy of the master unlock key, so it also works with a password that was changed on another device. Only while the server does not answer does the password open what the device already has, without a new Server Session. It has no time-based expiry. It remains available until Sign out, Remove, or Wipe deletes its Device-bound material.
-_Avoid_: fast unlock, resume, remember me
-
-**Offline**:
-The server does not answer. The person sees what was complete at a time that the app names, and their changes wait on the device.
-_Avoid_: disconnected, sync error
-
-**Biometric unlock**:
-A separate local unlock in which the operating system's biometric prompt releases a wrapped copy of the master unlock key. Turning it on needs an unlocked account and stores that copy; turning it off, Sign out, Remove and Wipe delete it. It never creates a fresh Server Session; without a usable Session, the account still needs Quick unlock or Full sign-in for Server work.
-_Avoid_: Face ID, Touch ID, fingerprint login
-
-**Master password re-entry**:
-The periodic requirement to type the master password even where biometric unlock is enabled.
-_Avoid_: reauth, password check
-
-**Session-bound**:
-A stored value that dies when the app session does. Contrast device-bound, which survives a restart.
-_Avoid_: ephemeral, temporary
-
-**Device-bound**:
-A stored value that survives an app or browser restart and lives until the account is removed or the device wiped.
-_Avoid_: persistent, permanent
-
-### Sharing and teams
-
-**Share link**:
-A URL that hands a single item to someone who need not have a Bittery account. The decryption key rides in the URL fragment and never reaches the server, so a link that is not copied at creation time is unrecoverable.
-_Avoid_: secure link, public link, share URL
-
-**Share key**:
-The one-off key the shared item's snapshot is encrypted under. Distinct from the vault key, which the recipient never sees.
-_Avoid_: link key, share secret
-
-**Access mode**:
-Who a share link lets in: anyone holding the link, or only one email address, which must be verified by emailed code. Several people get a link each.
-_Avoid_: visibility, audience, permission
-
-**One-time use**:
-A share link that stops working after its first successful access.
-_Avoid_: single use, burn after reading
-
-**Team**:
-The group that owns shared vaults and members. Every user has one — a solo user's team is just a team of one — so "has a team" never means "shares with somebody". Accepting an Invitation replaces a team of one; its vaults stay with the user as personal vaults.
-_Avoid_: organization, workspace, company, family
-
-**Member**:
-A user who belongs to a team, or a user granted access to a particular vault. Always qualified by a role, and always distinct from the vault's owner.
-_Avoid_: collaborator, participant, user
-
-**Member departure**:
-A Member ceasing to belong to a Team, either by leaving voluntarily or by being removed by an authorised Member. Access ends at once; the Vaults they shared are then due for Key rotation.
-_Avoid_: removal (when the departure is voluntary), leave (when the departure is administrative), membership change
-
-**Locked account**:
-An Account that gets no Session any more, because the Team that invited the User locked it when it removed them. Nothing is deleted, and the Team can unlock it.
-_Avoid_: blocked, disabled, deactivated or suspended account; lock (without Account: that is what a Device does)
-
-**Former member**:
-Somebody who lost access to a shared vault. Whoever manages it sees which passwords they could see and that still count, until each is changed or ticked off. "Could see", never "knew": nobody learns what they looked at or copied.
-_Avoid_: ex-member, leaver
-
-**Role**:
-The permission level a member holds. A team role is owner, admin or member; a vault role adds read-only. The two are separate — a team admin is not automatically in a vault. Every vault has exactly one owner. When the owner leaves the team, the remaining member with the highest role takes the vault over, and a vault nobody else is in leaves with its owner as a personal vault.
-_Avoid_: permission, access level, tier
-
-**Invitation**:
-A pending offer to join a team, delivered as an invite link, that stays open until it is accepted, declined, cancelled or expires.
-_Avoid_: invite as a noun, request, join code
-
-**Waiting Vault**:
-A Vault that somebody who has joined shall get, because their Invitation named it. It waits until a person who manages it gives access. The Server has no key for it.
-_Avoid_: pending access, skipped Vault
-
-**Eight words**:
-What two people compare who want to be sure that a Vault goes to the right person. They stand for the public key that this Device uses for somebody, or for the own one. They are only shown, in German and English.
-_Avoid_: fingerprint, safety number, verification
-
-### Travel mode
-
-**Travel mode**:
-A server-held policy that names the vaults that stay with a person during a journey. Everything else is erased from every device and left out of everything the server sends, also of a new sign-in and of what somebody shares later. A vault that the person creates on the way stays. Only the master password ends it.
-_Avoid_: border mode, panic mode, incognito
-
-**Hidden vault**:
-A vault that does not stay during a journey. Its keys and cached items are erased from the device, not merely filtered out of the UI. The app says neither which vaults those are nor how many; only the setting itself says that travel mode is on.
-_Avoid_: masked vault, disabled vault
-
-### Security
-
-**Security**:
-The page that says which passwords somebody should change, and leads through changing each of them. It reads what is already decrypted on the device. Only the check for data leaks asks somebody else, and only after the person has turned it on for this device.
-_Avoid_: Sentinel, watchtower, security audit, score
-
-**Password to change**:
-A password that is in a data leak, that is easy to guess, or that several Items share. Of those that share one, all but one have to change.
-_Avoid_: issue, finding, alert, vulnerability
-
-**Data leak**:
-A published list of passwords from a broken-into service. A device finds out whether a password is in one by asking Have I Been Pwned with five characters of a hash. A password without an answer is not checked, never safe.
-_Avoid_: breach, compromised, pwned
-
-**Waiting password**:
-A new password that somebody has copied for a website but not saved yet. The page keeps it until they do, or until the app locks.
-_Avoid_: draft, pending password
-
-### Sync
-
-**Authority**:
-The Server's confirmed record of an Item, in the shape the Server answers with. A Replica installs
-authority instead of trusting its own accepted work, so a client can prove what actually landed
-rather than assume it.
-_Avoid_: source of truth, canonical copy, server state, remote record
-
-**Replica**:
-The durable Account-scoped local state owned by the Client Runtime: encrypted authoritative entities,
-accepted Operations and their optimistic effects, retained Operation outcomes already observed, and
-the Sync cursor that makes those values one coherent commit history. A Replica is not merely a
-disposable Item cache, and its invariants do not belong to a UI or platform adapter.
-_Avoid_: cache, local database, offline store, client state
-
-**Operation**:
-One immutable Account-scoped request accepted durably by the Client Runtime under a stable Operation
-ID. Acceptance commits the request and its optimistic Replica effect together. Losing a caller,
-restarting, or exhausting a number of transport attempts does not end it.
-_Avoid_: mutation, queue entry, command attempt, request
-
-**Operation outcome**:
-The Server's durable semantic result for one Operation: success or a proved terminal non-success. It
-commits with the Domain effect or proved non-effect and lets every retry learn what happened after a
-lost response. Transport errors and an in-progress response are not outcomes.
-_Avoid_: cached HTTP response, acknowledgement, idempotency record, sync result
-
-**Sync cursor**:
-An opaque Server-minted position proving which visible Sync events a Replica has applied. It is
-committed atomically with the resulting Replica changes and is neither a timestamp nor a Device-local
-counter.
-_Avoid_: timestamp, offset, sequence number, last sync time
-
-**Sync event**:
-A server record that one entity changed — an item, a vault, a membership, a key, or the travel-mode policy. Clients react to events instead of re-reading everything.
-_Avoid_: change, update, notification, message
-
-**Delta sync**:
-Fetching only the entities that sync events named, rather than the whole vault.
-_Avoid_: incremental sync, partial sync
-
-**Catch-up**:
-Replaying the sync events a client missed while it was offline, starting from the last one it saw. If the server can no longer supply them, the client refetches everything instead.
-_Avoid_: backfill, replay, resync
-
-### Import
-
-**Import provider**:
-An adapter for one other password manager's export format. Supporting a new competitor means adding a provider, never a special case elsewhere.
-_Avoid_: importer, converter, migration source
-
-**Import preview**:
-The parsed but not-yet-saved result of reading an export file — its source vaults, items and what does not come along — shown to the user before anything is written.
-_Avoid_: dry run, staging, draft import
-
-**Source vault**:
-A folder, collection or group from the product being imported from, presented so the user can map it onto a Bittery vault.
-_Avoid_: source folder, source collection
-
-### Clients and deployment
-
-**Whole address**:
-The address of a Server together with the secret part behind its `#`: `https://bittery.example.com/open#…`.
-It stands in every Invitation, on the Emergency Kit and under "Devices", and never in a share link.
-_Avoid_: server URL (that is only the first half), access link, magic link
-
-**Secret part**:
-What stands behind the `#` of the whole address. A Server has one, and answers without it only what a
-share link needs. In code it is the door key, because it opens a first door and nothing behind it. It is
-no part of an Account.
-_Avoid_: password, token, API key, access code
-
-**Client Runtime**:
-The one process-wide Rust module that owns the Device's Account catalog and each Account's isolated
-authentication, live keys, Replica, Operations, Sync, and failure state. Web, Compose, SwiftUI,
-and Desktop hosts send typed requests and observe projections; they do not reimplement
-Runtime policy. The Extension asks Desktop for browser actions. Active account remains UI state outside this ownership rule.
-_Avoid_: core service, sync engine, worker, backend
-
-**Autofill**:
-Filling a saved login, card or identity into a form outside Bittery — the browser extension on a web page, or the operating system's autofill service on mobile.
-_Avoid_: auto-type, form fill, auto-complete
-
-**Native messaging host**:
-The small binary the browser launches so the extension can reach the running desktop app. It passes messages on and reads none. While the two are connected, the desktop app decides about the Accounts it has: the extension opens and locks with it, and a lock in the extension locks the app too. In user-facing copy, call the far end "the desktop app".
-_Avoid_: companion, bridge, agent, daemon
-
-**Server**:
-The Bittery server that a client talks to. People run it themselves, and there is no other kind. The first person who signs up becomes its administrator; everybody else needs an Invitation.
-_Avoid_: self-hosted server, instance, backend, cloud
+Bittery is an open-source password manager with end-to-end encryption and offline access.
+People run their own server. Use these terms in the apps, code and documentation.
+
+[Identity](#identity) · [Keys](#keys) · [Vault contents](#vault-contents) ·
+[Locking and unlocking](#locking-and-unlocking) · [Sharing and teams](#sharing-and-teams) ·
+[Travel mode](#travel-mode) · [Security](#security) · [Sync](#sync) ·
+[Import](#import) · [Clients and deployment](#clients-and-deployment)
+
+For implementation details, see the [client runtime](packages/client-runtime/CONTEXT.md),
+[architecture decisions](docs/adr/README.md) and [security model](SECURITY.md).
+
+## Identity
+
+One person using the same server on a laptop and a phone has one user ID and two local accounts. Native apps can also hold accounts on other servers.
+
+| Term | Meaning | Avoid |
+| --- | --- | --- |
+| **Account** | The local record for one user on one device. Use its local `accountId` to select the right keys, settings and data. | profile, local user, login |
+| **User** | An identity on one server, identified by `userId`. Team membership and vault access belong to this identity. | person, owner |
+| **Email** | The address used to sign in and a label people recognize. It can change. Identify local data by account ID and recipients by user ID. | username, account name |
+| **Active account** | The account selected in the interface. It can be locked. | current user, selected account, default account |
+| **Session** | A server-issued sign-in that can be revoked. Each Web tab has its own session. Desktop performs approved actions for the extension. | connection, token |
+| **Device** | A computer, phone or browser profile where accounts are installed. Signing out a browser from the device list revokes the sessions of all its tabs. | client, installation |
+| **Verification code** | A six-digit code sent by email for an email change, recovery or a restricted share link. Without mail, email changes skip this step, recovery requires the Recovery Key alone and restricted links are unavailable. | OTP, 2FA code, confirmation code |
+
+## Keys
+
+The **Secret Key** is used to sign in. The **Recovery Key** helps someone regain access to their account. The **Backup key** belongs to the person running the server.
+
+| Term | Meaning | Avoid |
+| --- | --- | --- |
+| **Master password** | The password chosen for a Bittery account. The device uses it locally to derive keys and prove the user can sign in. | account password, passphrase, master key |
+| **Secret Key** | A random `A3-…` value created on the device. Core combines it with the master password, normalized email and KDF profile to derive the sign-in and master unlock keys. The full Secret Key stays off the server. | account key, device secret |
+| **Secret Key hint** | The prefix and first block of the Secret Key, `A3-XXXXXX`. The server stores this hint so people can recognize the right key. | Secret Key |
+| **Master unlock key** | Opens the account’s private key and vault keys wrapped directly for the account. The private key opens vault keys shared with the user. Core keeps the live master unlock key in memory. Biometric unlock uses a wrapped copy. | MUK in the UI, master key, unlock key |
+| **Vault key** | A symmetric key for the items in one vault. Each member receives a separately wrapped copy of the key. | vault secret, collection key |
+| **Attachment key** | A random key that encrypts one attachment’s bytes, filename and content type. The vault key protects the attachment key. | file key, upload key, attachment secret |
+| **Device key** | A local, per-account key that protects the wrapped master unlock key for biometric unlock. The platform releases it only after its own prompt, or there is no biometric unlock. Disabling biometric unlock removes both the device key and the wrapped copy. | local key, machine key |
+| **Recovery Key** | A separate `R1-…` secret issued at signup. Recovery replaces it. Changing the master password, email or Secret Key invalidates it. An account can have no current Recovery Key. | recovery code, reset code, backup key |
+| **Backup key** | The operator’s paper key for opening a [portable server backup or move file](docs/adr/0020-one-container-brings-its-own-postgres.md#saving-the-server-and-moving-it). It cannot reset a password or open a vault. | Recovery Key, Secret Key, Emergency Kit |
+| **Emergency Kit** | A document created locally with the email, server address and newly issued keys. It can contain the Secret Key, Recovery Key or both. An address for **On this computer** works only on that computer. | Recovery Kit, backup file |
+| **KDF profile** | The password derivation algorithm, its memory and its iteration count. The client remembers the [profile](docs/kdf-policy.md) accepted for an account and checks it on subsequent sign-ins. | KDF params, iteration settings |
+| **Key rotation** | Replacing a vault key, re-encrypting readable items and rewrapping attachment keys. File contents stay in place. Rotation protects new writes. It cannot recall copies a former member already has. | re-key, key refresh |
+| **Rotation plan** | A short-lived [server snapshot](docs/adr/0013-rotation-plans-coordinate-vault-key-rotation.md) of the initiator, vault, members, key, item versions and attachment envelopes. A stale plan cannot be finalized. | rotation request, rotation draft, pending rotation |
+
+## Vault contents
+
+| Term | Meaning | Avoid |
+| --- | --- | --- |
+| **Vault** | A container for items with its own key and access rules. A vault can be personal or shared. | collection, folder, group |
+| **Shared vault** | A vault owned by a team. Making a personal vault shared transfers it to the team. Access is granted separately to each member. | team vault, group vault |
+| **Item** | One encrypted record in a vault. People can search, edit, share or trash an item. | entry, record, credential, secret |
+| **Item category** | The shape of an item. Every item is a Login, Secure Note, Credit Card, Identity or Authenticator. | item type, kind, template |
+| **Custom field** | A field the user names and adds to an item. It is encrypted with the rest of the item. | extra field, attribute |
+| **Password history** | Up to ten distinct previous passwords kept inside an encrypted Login. Core updates the history when the password changes. An import can supply earlier passwords. | revisions, versions |
+| **Attachment** | A file stored with an item. Its bytes, filename and content type are encrypted with an attachment key. | file, document, upload |
+| **Tag** | A free-text label inside an encrypted item. The server cannot read or index it. | label, folder, category |
+| **Favorite** | A personal mark that adds an item to Favorites. Use “star” for the action. The server syncs this choice for the user without changing the item version. | pinned, bookmark, shortcut |
+| **Last used** | When someone last copied a secret, filled a form, signed in, opened the item’s website or opened a vault. Each device keeps its own times. | recent, history |
+| **Trash** | Where deleted items can be restored or permanently deleted. The server automatically removes items after 90 days in Trash. | archive, bin, soft delete |
+| **Passkey** | A WebAuthn credential stored in a Login for signing in to another site. Bittery accounts use the master password and Secret Key. | WebAuthn credential, FIDO key, security key |
+| **TOTP** | A time-based one-time password. Bittery generates the current code from the clock and a secret stored in a Login, Identity or Authenticator. | OTP, MFA seed, 2FA secret |
+
+## Locking and unlocking
+
+**Lock** keeps unsent changes. **Sign out** discards them. **Remove** also clears the account from the local list. Only **Delete account** deletes the user on the server.
+
+| Term | Meaning | Avoid |
+| --- | --- | --- |
+| **Unlocked** | Core holds the account’s live master unlock key in memory. Saved unlock material alone leaves the account locked. | authenticated, open, active |
+| **Lock** | Discard live keys and decrypted views. The encrypted replica, pending changes and quick unlock material remain. A lock propagates across Web tabs. Unlocking opens only the requesting tab. | sign out, close vault |
+| **Auto-lock** | Each account has an inactivity setting on this device. The last active account sets the deadline for all open accounts. Web tabs share activity. Mobile can also lock when the user leaves the app. | idle timeout, session timeout |
+| **Sign out** | Clear the local sign-in, quick unlock, biometric unlock, cached items and unsent changes. Core keeps the account listed and tries to end the server session. A remote sign-out takes effect locally when the device learns of it. | log out, disconnect, lock |
+| **Remove** | Erase one installed account, including its keys, data and settings. Core attempts to end its session. Removing the account that approved publication in Desktop also withdraws that approval. | delete account, forget, unlink |
+| **Wipe** | Remove every account and the device-wide material associated with them. This clears the client’s local data. | reset, clear data, factory reset |
+| **Reset local data** | Replace unreadable local databases. Accounts, Secret Keys and quick unlock remain. Unsent changes are lost. After unlock, sync downloads the server’s copy again. | repair, recovery, clear cache |
+| **Delete account** | Confirm the master password, delete the user on the server and remove the local account. | close account, deactivate |
+| **Full sign-in** | Sign in with email, master password and Secret Key. Required on a new device, after signing out or when saved unlock material is missing or unusable. | full login, fresh login, re-login |
+| **Quick unlock** | Enter the master password for an installed account. The main app uses the saved Secret Key and KDF profile to try a fresh sign-in. When eligible, it can [verify the password locally](docs/adr/0015-keep-biometric-unlock-local.md#password-unlock-without-a-connection). | fast unlock, resume, remember me |
+| **Offline** | The app works from the last complete local copy. Edits wait on the device. Local password unlock needs a known travel policy and can work after a timeout or a paired server key mismatch. A key mismatch leaves the warning in place. An explicit sign-in rejection is final. | disconnected, sync error |
+| **Biometric unlock** | The operating system authorizes access to a wrapped master unlock key. Core requires an unexpired stored session, a usable travel policy and no overdue password check. This [local unlock](docs/adr/0015-keep-biometric-unlock-local.md) creates no new session. | Face ID, Touch ID, fingerprint login |
+| **Master password re-entry** | The periodic requirement to type the master password even when biometric unlock is enabled. | reauth, password check |
+| **Session-bound** | Stored for the lifetime of an app session or browser tab. | ephemeral, temporary |
+| **Device-bound** | Stored across restarts on this device. Sign-out, removal or a wipe can clear it, depending on the value. | persistent, permanent |
+
+## Sharing and teams
+
+A share link gives someone a snapshot of one item. It excludes passkeys, password history and tags. Sharing a TOTP secret requires an explicit choice. Vault access lets a member see later changes as the vault syncs.
+
+| Term | Meaning | Avoid |
+| --- | --- | --- |
+| **Share link** | A URL for opening an encrypted snapshot without a Bittery account. The [server stores the token digest](docs/adr/0003-secret-tokens-are-stored-only-as-digests.md#share-links) and receives the token on use. The key stays in the fragment. Copy the link when you create it. | secure link, public link, share URL |
+| **Share key** | A fresh key for one snapshot. The recipient never gets the vault key. | link key, share secret |
+| **Access mode** | A link can admit anyone with the link or require a code sent to one email address. Restricting access to several addresses requires a separate link for each. | visibility, audience, permission |
+| **One-time use** | A link stops working after the first successful access. | single use, burn after reading |
+| **Team** | A group of users that can own shared vaults. Every user belongs to one team. A personal team is a distinct kind of team. Joining another team replaces the personal team and keeps its vaults personal. | organization, workspace, company, family |
+| **Member** | A user who belongs to a team or has access to a vault. Owners and admins are members too. | collaborator, participant |
+| **Role** | A team role is owner, admin or member. A vault role can also be read-only. The roles are independent. Team admins still need vault access. If a vault owner leaves, the highest-ranking remaining vault member takes over. | access level, tier |
+| **Invitation** | An offer to join a team. It stays open until accepted, declined, cancelled or expired. It can name requested vaults and contains no vault keys. | invite as a noun, request, join code |
+| **Waiting vault** | A requested vault that still needs a grant after someone joins. A vault owner or admin gives the new member access. | pending access, skipped Vault |
+| **Eight words** | A representation of a user’s public key. Two people can compare the same eight words in English or German before sharing. Each installed account [remembers the first key](docs/adr/0017-the-server-is-trusted-for-the-keys-of-other-people.md) it accepts for each user ID. | fingerprint, safety number, verification |
+| **Member departure** | Leaving or being removed ends server sessions and shared access. Administrative removal also signs devices out when they reconnect. The team owner cannot leave or be removed. Vaults with remaining members need [key rotation](docs/adr/0013-rotation-plans-coordinate-vault-key-rotation.md). Vaults only they could open become their personal vaults. | removal for a voluntary departure, leaving for an administrative removal |
+| **Locked account** | When removing a member, a team can block new sign-ins only for a user created through its own invitation. The team can lift the restriction. The account and its data remain. | blocked, disabled, suspended, device lock |
+| **Former member** | Someone who lost access to a shared vault. Vault managers can review a local list of passwords the former member could have seen. The list cannot show which ones they read or copied. Ticking off a password applies to this device. | ex-member, leaver |
+
+## Travel mode
+
+| Term | Meaning | Avoid |
+| --- | --- | --- |
+| **Travel mode** | A server policy that limits which vaults accompany a user. Connected devices apply it even while locked. Offline devices follow the last policy they received. Vaults the user creates during the trip stay available. Ending travel mode requires the master password. | border mode, panic mode, incognito |
+| **Hidden vault** | A vault left behind during a trip. Once the device applies the policy, it removes cached items and usable vault keys. Encrypted pending edits and a key reference can survive. The interface reveals neither the vault’s name nor the number left behind. | masked vault, disabled vault |
+
+## Security
+
+| Term | Meaning | Avoid |
+| --- | --- | --- |
+| **Security** | The page that helps people change weak, reused or leaked passwords in Logins. Analysis runs on the device. Checking for leaks requires an explicit choice on that device. | Sentinel, watchtower, security audit, score |
+| **Password to change** | Every weak or leaked password needs changing. For an otherwise strong password used in several Logins, one Login can keep it. | issue, finding, alert, vulnerability |
+| **Data leak** | A published collection of exposed passwords. The device checks Have I Been Pwned using a five-character hash prefix. A missing response leaves the password unchecked. | breach, compromised, pwned |
+| **Waiting password** | A password generated for a website while the saved Login still holds the old password. Changing the saved password clears the waiting status. The [local history](packages/client-runtime/CONTEXT.md#what-survives-a-lock) survives locks and restarts. Entries disappear from the list after 30 days but can remain encrypted on the device until the next history write or sign-out. | draft, pending password |
+
+## Sync
+
+An edit can be saved on a device before it reaches the server. The [runtime](packages/client-runtime/CONTEXT.md) keeps the pending work separate from what the [server has confirmed](docs/adr/0011-axum-rest-openapi-replaces-qubit.md#writes-and-retries).
+
+| Term | Meaning | Avoid |
+| --- | --- | --- |
+| **Authority** | The server-confirmed state of a vault, item or attachment. Local edits can change what the app shows before the server confirms them. | source of truth, canonical copy, server state, remote record |
+| **Replica** | One account’s durable local data. It holds confirmed records, encrypted contents, pending operations and their local effects, recent outcomes and the sync cursor. Core commits related changes together. | cache, local database, offline store, client state |
+| **Operation** | An immutable change with a stable ID. Core saves it with its local effect. Retries reuse the ID across restarts. After a definitive rejection, re-encrypting an edit under a replacement vault key creates a new operation. | mutation, queue entry, command attempt, request |
+| **Operation outcome** | The server’s stored success or terminal rejection for an operation. It commits with the effect or confirmed absence of an effect. A timeout or an in-progress response leaves the result unknown. | cached HTTP response, acknowledgement, idempotency record, sync result |
+| **Sync cursor** | An opaque server-issued position identifying a history, sequence and event. Core saves it with the corresponding changes to the replica. | timestamp, offset, sequence number, last sync time |
+| **Sync event** | A server record of a change that matters to a device, such as a new item, a favorite, membership, a vault key, travel mode or an operation result. | change, update, notification, message |
+| **Delta sync** | Use events since a cursor to fetch affected records. Vault changes can require a new list of vaults. Imports, large batches or a different set of visible vaults trigger a fresh snapshot. | incremental sync, partial sync |
+| **Catch-up** | Bring a replica up to date from its saved cursor. When the history no longer matches or the position has expired, the runtime fetches a complete snapshot and reconciles local work. | backfill, replay, resync |
+
+## Import
+
+| Term | Meaning | Avoid |
+| --- | --- | --- |
+| **Import provider** | An adapter for a particular export format from a browser, another password manager or Bittery itself. | importer, converter, migration source |
+| **Import preview** | The source vaults, items and omissions found in an export. The user reviews them before anything is saved. | dry run, staging, draft import |
+| **Source vault** | A source folder, collection or group that the user can map to a Bittery vault. Items without a group can be mapped together. | source folder, source collection |
+
+## Clients and deployment
+
+A [server address](docs/adr/0018-the-address-opens-the-server.md) identifies where to connect. The secret part lets a device reach sign-in. A pairing code also identifies the server key a native app should expect.
+
+| Term | Meaning | Avoid |
+| --- | --- | --- |
+| **Server** | The self-hosted service that handles sign-in, permissions, encrypted data and sync. It can run independently or [inside Desktop](docs/adr/0020-one-container-brings-its-own-postgres.md#desktop-alone). The first person to register becomes the administrator. Further users need invitations. | self-hosted server, instance, backend, cloud |
+| **Server address** | The origin, such as `https://bittery.example.com`. This identifies the server without the secret part. | account ID, sign-in |
+| **Whole address** | The server address with `/open#<secret>`. An invitation adds its token after the secret. Share links use their own token and key. | server URL, magic link |
+| **Secret part** | The shared value immediately after `#`, called the door key in code. The server requires it or a door cookie for most API requests. [Public and separately authorized routes](docs/adr/0018-the-address-opens-the-server.md#which-requests-get-through) are limited. | password, token, API key, access code |
+| **Pairing code** | A trusted link or QR code containing the whole address and a server key pin. It carries no account credentials. To connect another device to the built-in server, use **Access for other devices** in Desktop. | sign-in code, verification code |
+| **Client Runtime** | The [shared Rust implementation](docs/adr/0014-evolve-the-existing-product-around-a-shared-rust-runtime.md) of accounts, sessions, key handling, operations and sync. Web runs one per tab. Desktop and mobile embed Core. iOS AutoFill has a separate, restricted runtime. The UI chooses the active account. | core service, sync engine, worker, backend |
+| **Autofill** | Filling a saved login, card or identity into a form through the browser extension or the operating system’s autofill service. | auto-type, form fill, auto-complete |
+| **Native messaging host** | The small program the browser starts to relay messages between the extension and the running desktop app. [Desktop approves browser profiles](docs/adr/0004-reachable-desktop-app-owns-lock-state.md) and controls which accounts they can use. In the UI, say “the desktop app”. | companion, bridge, agent, daemon |
