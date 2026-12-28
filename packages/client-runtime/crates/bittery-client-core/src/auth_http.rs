@@ -350,6 +350,7 @@ impl<'transport> AuthHttpClient<'transport> {
     pub(crate) async fn start_login(
         &self,
         request: &StartLoginRequest,
+        session: Option<&str>,
         cancellation: RequestCancellation,
     ) -> Result<LoginAttemptResponse, RuntimeError> {
         self.post_json(
@@ -357,7 +358,7 @@ impl<'transport> AuthHttpClient<'transport> {
             request,
             201,
             SMALL_AUTH_RESPONSE_BYTES,
-            None,
+            session,
             cancellation,
         )
         .await
@@ -2855,6 +2856,7 @@ mod tests {
                     client_public_key: "client-public-key".into(),
                     email: "alice@example.test".into(),
                 },
+                None,
                 RequestCancellation::new(),
             )
             .await
@@ -3237,6 +3239,7 @@ mod tests {
                         client_public_key: "key".into(),
                         email: "alice@example.test".into(),
                     },
+                    None,
                     RequestCancellation::new(),
                 )
                 .await,
@@ -3276,6 +3279,7 @@ mod tests {
                         client_public_key: "key".into(),
                         email: "alice@example.test".into(),
                     },
+                    None,
                     RequestCancellation::new(),
                 )
                 .await

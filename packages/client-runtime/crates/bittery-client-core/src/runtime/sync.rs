@@ -197,7 +197,8 @@ impl Runtime {
         policy.map(|_| Fetched::Page)
     }
 
-    /// Asked only if the Server does not have something that is here.
+    /// Asked only if the Server does not have something that is here, or has another content in the place of an own one.
+    /// Usually somebody has changed that since. After a restore they may never have seen it.
     async fn ask_what_ended(
         &self,
         link: &Link<'_>,
@@ -208,7 +209,10 @@ impl Runtime {
         let there: HashMap<_, _> = there.collect();
         let is_the_same = |item: &AuthorityItemRecord| {
             there.get(item.id.as_str()).is_some_and(|now| {
-                now.version != item.version || now.encrypted_data == item.encrypted_data
+                let is_own = item.encrypted_by_user_id == before.user_id;
+                now.encrypted_data == item.encrypted_data
+                    || now.version < item.version
+                    || now.version > item.version && !is_own
             })
         };
         let is_missing = |work: &OperationRecord| match work.imported() {
@@ -216,10 +220,14 @@ impl Runtime {
                 let mut items = body.items.iter();
                 items.any(|item| !there.contains_key(item.item_id.as_str()))
             }
-            None => work
-                .target
-                .item_id()
-                .is_some_and(|id| !there.contains_key(id)),
+            None => work.target.item_id().is_some_and(|id| {
+                let own = work.overlay.as_ref().filter(|_| work.has_content());
+                there.get(id).is_none_or(|now| {
+                    own.is_some_and(|own| {
+                        now.version > own.version && now.encrypted_data != own.encrypted_data
+                    })
+                })
+            }),
         };
         let mut applied = before.waiting().filter(|work| work.applied);
         let has_everything = before.items.values().all(|item| is_the_same(item))
@@ -637,6 +645,17 @@ fn keep_what_is_newer_here(
         let now = items.get(item_id);
         now.is_some_and(|now| now.version == version && now.encrypted_data != content)
     };
+    // After a restore the numbers go on from an earlier one, so a higher one does not say that somebody has seen this.
+    let may_be_lost = |item_id: &str, version: i32, content: &str, author: &str| {
+        let now = items.get(item_id);
+        matches!(meanwhile, Meanwhile::Restored(_))
+            && author == state.user_id
+            && now.is_some_and(|now| now.version > version && now.encrypted_data != content)
+    };
+    let has_the_same_key = |vault_id: &str, key_version: Option<i32>| {
+        let now = vaults.iter().find(|vault| vault.id == vault_id);
+        now.map(|vault| vault.key_version) == key_version
+    };
     let is_newer = |item: &&Arc<AuthorityItemRecord>| {
         // Nobody misses what is gone from the Trash. But the Server says what lies there, so an older content that comes
         // back from it is not what the person wanted. A Vault that stays as it is loses nothing.
@@ -648,8 +667,18 @@ fn keep_what_is_newer_here(
                 &item.id,
                 (item.version, item.encryption_version),
                 &item.updated_at,
-            ) || matches!(meanwhile, Meanwhile::Restored(_))
-                && is_another(&item.id, item.version, &item.encrypted_data))
+            ) || (matches!(meanwhile, Meanwhile::Restored(_))
+                || has_the_same_key(
+                    &item.vault_id,
+                    before.vault(&item.vault_id).map(|vault| vault.key_version),
+                ))
+                && is_another(&item.id, item.version, &item.encrypted_data)
+                || may_be_lost(
+                    &item.id,
+                    item.version,
+                    &item.encrypted_data,
+                    &item.encrypted_by_user_id,
+                ))
     };
     let newer: Vec<_> = before.items.values().filter(is_newer).cloned().collect();
     // The Server says nothing about a Vault that stays at home, so nothing of it is lost.
@@ -662,12 +691,11 @@ fn keep_what_is_newer_here(
             // Vault has a new key.
             (Some(item_id), Some(own), _) => {
                 let key_version = work.sealed_under.as_ref().map(|it| it.key_version);
-                let vault = vaults.iter().find(|vault| vault.id == work.vault_id());
-                let has_the_same_key = vault.map(|vault| vault.key_version) == key_version;
                 work.has_content()
                     && (lost(item_id, (own.version, own.encryption_version))
-                        || has_the_same_key
-                            && is_another(item_id, own.version, &own.encrypted_data))
+                        || has_the_same_key(work.vault_id(), key_version)
+                            && is_another(item_id, own.version, &own.encrypted_data)
+                        || may_be_lost(item_id, own.version, &own.encrypted_data, &state.user_id))
             }
             (_, _, Some(body)) => body.items.iter().any(|item| lost(&item.item_id, (1, 1))),
             _ => false,

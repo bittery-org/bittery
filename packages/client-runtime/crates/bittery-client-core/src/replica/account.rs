@@ -338,6 +338,19 @@ impl AuthorityItemRecord {
         self.version < version || self.encryption_version < encryption_version
     }
 
+    /// Another content under the numbers that `encrypted_data` had. Under the same key an honest Server never has that,
+    /// because it takes one change of a version and refuses the others.
+    pub(crate) fn is_another_under(
+        &self,
+        version: i32,
+        encryption_version: i32,
+        encrypted_data: &str,
+    ) -> bool {
+        self.version == version
+            && self.encryption_version == encryption_version
+            && self.encrypted_data != encrypted_data
+    }
+
     /// This Item with what the Server says about it now, apart from the content. That is sealed under a key that
     /// nobody has confirmed.
     pub(crate) fn with_the_marks_of(&self, now: &Self) -> Self {
@@ -999,8 +1012,17 @@ impl AccountState {
             return;
         }
         let stored = self.item(&item.id);
-        let is_older = stored
-            .is_some_and(|stored| item.is_older_than(stored.version, stored.encryption_version));
+        // Under a key that nobody has confirmed the same content looks different.
+        let has_the_same_key = stored.is_some_and(|stored| {
+            let vault = self.vaults.get(&item.vault_id);
+            stored.vault_id == item.vault_id && vault.is_some_and(|it| it.offered_key.is_none())
+        });
+        let is_older = stored.is_some_and(|stored| {
+            let (version, encryption_version) = (stored.version, stored.encryption_version);
+            item.is_older_than(version, encryption_version)
+                || has_the_same_key
+                    && item.is_another_under(version, encryption_version, &stored.encrypted_data)
+        });
         self.needs_refresh |= is_older;
         let Some(vault) = self.vaults.get(&item.vault_id).filter(|_| !is_older) else {
             return;

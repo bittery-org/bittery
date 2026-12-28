@@ -85,7 +85,14 @@ impl Proof {
     ) -> Result<PasswordProofRequest, RuntimeError> {
         let never = RequestCancellation::new();
         let (kdf_profile, auth_key) = (&self.kdf_profile, &self.auth_key);
-        let proved = prove_again(http, &self.email, kdf_profile, auth_key, never.clone());
+        let proved = prove_again(
+            http,
+            &self.email,
+            &self.token,
+            kdf_profile,
+            auth_key,
+            never.clone(),
+        );
         alive.run(&never, proved).await
     }
 }

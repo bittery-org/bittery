@@ -79,6 +79,7 @@ impl Challenge {
     async fn ask_for(
         http: &AuthHttpClient<'_>,
         email: &str,
+        session: Option<&str>,
         cancellation: RequestCancellation,
     ) -> Result<Self, RuntimeError> {
         let srp = srp_client();
@@ -92,6 +93,7 @@ impl Challenge {
                     client_public_key: client_ephemeral.public.clone(),
                     server_name: server_name.clone(),
                 },
+                session,
                 cancellation.clone(),
             )
             .await?;
@@ -153,7 +155,8 @@ pub(crate) async fn prepare_password_proof(
     }
     ensure_not_cancelled(&cancellation)?;
 
-    let challenge = Challenge::ask_for(http, input.email, cancellation.clone()).await?;
+    let challenge =
+        Challenge::ask_for(http, input.email, input.session, cancellation.clone()).await?;
     validate_kdf_profile(&challenge.kdf_profile, input.pinned_kdf_profile)
         .map_err(|_| authentication_failure("Server KDF profile is invalid"))?;
     ensure_not_cancelled(&cancellation)?;
@@ -186,11 +189,12 @@ pub(crate) async fn prepare_password_proof(
 pub(crate) async fn prove_again(
     http: &AuthHttpClient<'_>,
     email: &str,
+    session: &str,
     kdf_profile: &KdfProfile,
     auth_key: &[u8; 32],
     cancellation: RequestCancellation,
 ) -> Result<PasswordProofRequest, RuntimeError> {
-    let challenge = Challenge::ask_for(http, email, cancellation).await?;
+    let challenge = Challenge::ask_for(http, email, Some(session), cancellation).await?;
     if challenge.kdf_profile != *kdf_profile {
         return Err(authentication_failure("Server KDF profile is invalid"));
     }
@@ -600,7 +604,7 @@ mod tests {
         let never = RequestCancellation::new;
         let verified = authenticate(&http, input(None), never()).await.unwrap();
 
-        let again = prove_again(&http, EMAIL, &profile, &verified.auth_key, never()).await;
+        let again = prove_again(&http, EMAIL, "token", &profile, &verified.auth_key, never()).await;
 
         let again = again.unwrap();
         let first = request_body(&executor.requests()[0]);
@@ -622,7 +626,7 @@ mod tests {
             iterations: profile.iterations + 1,
             ..profile
         };
-        let other = prove_again(&http, EMAIL, &another, &verified.auth_key, never()).await;
+        let other = prove_again(&http, EMAIL, "token", &another, &verified.auth_key, never()).await;
         assert!(other.is_err());
     }
 

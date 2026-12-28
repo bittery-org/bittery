@@ -192,7 +192,10 @@ impl Runtime {
                             if !(is_a_conflict && self.repeat_changed_move(state, operation, keys))
                             {
                                 state.refuse(operation_id, code);
-                                self.settle_equal_versions(state, keys);
+                                // Without the version that won there is nothing to compare with yet.
+                                if is_here {
+                                    self.settle_equal_versions(state, keys);
+                                }
                             }
                             state.needs_refresh |= matches!(
                                 operation.kind,
@@ -345,7 +348,10 @@ fn rejected(code: impl Serialize) -> Outcome {
 fn lacks(fetched: &FetchedItem, operation: &OperationRecord) -> bool {
     match (fetched, &operation.overlay) {
         (FetchedItem::Here(item), Some(own)) => {
-            item.is_older_than(own.version, own.encryption_version)
+            let (version, encryption_version) = (own.version, own.encryption_version);
+            item.is_older_than(version, encryption_version)
+                || operation.has_content()
+                    && item.is_another_under(version, encryption_version, &own.encrypted_data)
         }
         _ => false,
     }

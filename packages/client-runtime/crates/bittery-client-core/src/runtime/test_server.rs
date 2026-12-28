@@ -370,6 +370,14 @@ pub(super) struct TestServer {
     calls: AtomicU64,
 }
 
+/// Whoever wrote the content is part of what it is sealed for.
+fn item_scope(item: &AuthorityItemRecord) -> AadContext {
+    AadContext {
+        user_id: item.encrypted_by_user_id.clone(),
+        ..seal_scope(&item.vault_id, &item.id, "item", item.encryption_version)
+    }
+}
+
 pub(super) fn seal_scope(vault_id: &str, id: &str, entity_type: &str, version: i32) -> AadContext {
     AadContext {
         vault_id: vault_id.into(),
@@ -456,6 +464,7 @@ fn take_sealed(item: &mut AuthorityItemRecord, body: &Value) {
     item.encrypted_data = text(body, "encryptedData");
     item.encryption_iv = text(body, "encryptionIv");
     item.encryption_version = item.version;
+    item.encrypted_by_user_id = USER.into();
 }
 
 impl ServerState {
@@ -1476,7 +1485,7 @@ fn move_files(item: &mut AuthorityItemRecord, body: &Value) {
 
 pub(super) fn seal_item(item: &mut AuthorityItemRecord, content: &ItemDraft, key: &[u8; 32]) {
     let content = super::create::item_plaintext(content).unwrap();
-    let context = seal_scope(&item.vault_id, &item.id, "item", item.encryption_version);
+    let context = item_scope(item);
     let sealed = encrypt_with_aad(&content, key, &context).unwrap();
     item.encrypted_data = sealed.ciphertext;
     item.encryption_iv = sealed.iv;
@@ -1726,6 +1735,7 @@ impl TestServer {
             item.version += 1;
             item.encryption_version = item.version;
             item.last_modified_by = user_id.into();
+            item.encrypted_by_user_id = user_id.into();
             seal_item(item, content, &key);
             state.event("item_updated", "item", item_id, Some(&vault_id));
         });
@@ -1741,7 +1751,7 @@ impl TestServer {
                 .filter(|item| item.vault_id == vault_id)
             {
                 let content = open(item, &old).unwrap();
-                let context = seal_scope(vault_id, &item.id, "item", item.encryption_version);
+                let context = item_scope(item);
                 let sealed = encrypt_with_aad(&content, &new, &context).unwrap();
                 item.encrypted_data = sealed.ciphertext;
                 item.encryption_iv = sealed.iv;
@@ -1944,7 +1954,7 @@ fn open(item: &AuthorityItemRecord, key: &[u8; 32]) -> Option<String> {
             algorithm: item.encryption_algorithm.clone(),
         },
         key,
-        &seal_scope(&item.vault_id, &item.id, "item", item.encryption_version),
+        &item_scope(item),
     )
     .ok()
 }

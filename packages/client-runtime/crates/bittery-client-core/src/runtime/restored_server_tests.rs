@@ -1081,6 +1081,67 @@ async fn a_way_through_the_trash_brings_no_older_content_in_silence() {
     }
 }
 
+/// Two people have changed the same version. An honest Server takes one of them, and never another one under its numbers.
+#[tokio::test]
+async fn another_content_under_the_same_numbers_is_not_taken_over_in_silence() {
+    for hears_of_it in [true, false] {
+        let device = device().await;
+        device.accept(device.edit("mail", "Mail of today")).await;
+        device.deliver().await;
+        device.wait_a_while().await;
+        device.server.change(|state| {
+            let key = state.vault_mut(HOME).key;
+            seal_item(&mut state.items[0], &login("Rival"), &key);
+            if hears_of_it {
+                state.event("item_updated", "item", "mail", Some(HOME));
+            } else {
+                let cursor = state.last_event();
+                state.forgotten_cursors.push(cursor);
+            }
+        });
+        device.server.hint();
+        device.wait_a_while().await;
+        assert_eq!(newer(&device), ["Mail of today"], "{hears_of_it}");
+    }
+}
+
+/// It says that it has taken the edit, and has the one of somebody else under that number.
+#[tokio::test]
+async fn an_edit_that_lost_against_another_is_not_called_saved() {
+    let device = device().await;
+    device.server.change(|state| {
+        let key = state.vault_mut(HOME).key;
+        let item = &mut state.items[0];
+        item.encryption_version = item.version + 1;
+        seal_item(item, &login("Rival"), &key);
+        state.keeps_old_content = true;
+    });
+    device.accept(device.edit("mail", "Mail of today")).await;
+    device.deliver().await;
+    device.wait_a_while().await;
+    assert_eq!(newer(&device), ["Mail of today"]);
+}
+
+/// After a restore the number says nothing about what an Item was built on, however often somebody has changed it since.
+#[tokio::test]
+async fn an_own_edit_is_asked_about_whatever_others_wrote_since_the_restore() {
+    for edits in [1, 2, 3] {
+        let device = device().await;
+        let backup = device.server.state().backup();
+        device.accept(device.edit("mail", "Mail of today")).await;
+        device.deliver().await;
+        device.wait_a_while().await;
+        device.lock().await;
+        device.server.change(|state| state.restore(&backup));
+        for number in 0..edits {
+            let rival = login(&format!("Rival {number}"));
+            device.server.edit_item("mail", &rival);
+        }
+        unlock_again(&device).await;
+        assert_eq!(newer(&device), ["Mail of today"], "{edits}");
+    }
+}
+
 /// The Server says that it has taken an edit, and still has what was there before.
 #[tokio::test]
 async fn an_edit_that_the_server_only_claims_to_have_is_not_lost_in_silence() {
