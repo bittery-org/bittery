@@ -12,6 +12,8 @@ pub(super) struct Drive {
     dir: Dir,
     folder: PathBuf,
     marker: String,
+    #[cfg(test)]
+    pub fail_sync: bool,
 }
 
 impl Drive {
@@ -28,6 +30,8 @@ impl Drive {
             dir,
             folder: folder.into(),
             marker: marker.into(),
+            #[cfg(test)]
+            fail_sync: false,
         };
         if setup {
             sync_portable(&drive.create(Path::new(marker))?)?;
@@ -80,6 +84,10 @@ impl Drive {
     }
 
     fn sync(&self) -> io::Result<()> {
+        #[cfg(test)]
+        if self.fail_sync {
+            return Err(io::Error::other("Drive sync failed"));
+        }
         #[cfg(unix)]
         sync_portable(&self.dir.try_clone()?.into_std_file())?;
         Ok(())
@@ -100,7 +108,7 @@ impl Drive {
         self.check()?;
         let partial = self.partial();
         let mut file = self.create(&partial)?;
-        let copy = || -> Result<(), Failure> {
+        let copy = || -> Result<PathBuf, Failure> {
             io::copy(&mut File::open(ready)?, &mut file)?;
             sync_portable(&file)?;
             drop(file);
@@ -109,15 +117,19 @@ impl Drive {
             }
             self.check()?;
             self.dir.rename(&partial, &self.dir, name)?;
-            self.sync()?;
-            if self.checksum(name)? != expected {
-                return Err("The backup changed during publication.".into());
-            }
-            self.check()
+            self.finish_publication(name, expected)
         };
         copy().inspect_err(|_| {
             let _ = self.dir.remove_file(&partial);
-        })?;
+        })
+    }
+
+    pub fn finish_publication(&self, name: &Path, expected: &str) -> Result<PathBuf, Failure> {
+        self.sync()?;
+        if self.checksum(name)? != expected {
+            return Err("The backup changed during publication.".into());
+        }
+        self.check()?;
         Ok(self.folder.join(name))
     }
 

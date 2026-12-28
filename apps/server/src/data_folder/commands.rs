@@ -5,7 +5,7 @@ use std::{
     time::Duration,
 };
 
-use super::{backup, is_set, DataFolder, Failure, Secrets};
+use super::{backup, https, is_set, DataFolder, Failure};
 use crate::{config::Config, domains::door};
 use zeroize::Zeroizing;
 
@@ -17,10 +17,14 @@ Without a command it starts the Server.
   backup setup DIR      Choose an existing folder and save the first encrypted backup
   backup                Save another encrypted backup now
   move                  With the Server stopped, retire it and export its final snapshot
-  move --to DIR         Retry an interrupted move on a replacement drive
+  move --to DIR         Redirect an unfinished export to a replacement drive
   restore FILE          Recover with new secrets and HTTPS identity
-  restore FILE --move   Take over a final move file on a new computer
+  restore FILE --move   Import a move file under its original name on a new computer
   restore DIR           Roll back to a private pre-update folder
+
+After a successful export the move file cannot be issued again. If lost before
+import, keep the old Server off and restore an ordinary backup without --move.
+Changes since that backup may be lost.
 
 For automation, --yes confirms replacement or retirement. Supply the backup key
 on standard input with --key-stdin, never on the command line.";
@@ -52,9 +56,9 @@ pub async fn run(arguments: &[String]) -> Result<(), Failure> {
             }
             let folder = own_folder()?;
             let warning = if replacement.is_some() {
-                "Only retry here if the original transfer never reached another Server. Destroy any original copy. Never restore twice."
+                "Only redirect an unfinished export if no other Server received it. Keep the original until the new Server is verified. Use a complete original if available. Never restore twice."
             } else {
-                "Sync every Device and resolve pending changes first. This permanently stops the old Server. Transfer to ONE new computer only."
+                "Sync every Device and resolve pending changes. Keep a fresh ordinary backup on a different drive. This permanently stops the old Server. Transfer to ONE new computer only."
             };
             confirm(options.contains(&"--yes"), warning)?;
             let key = read_key(options.contains(&"--key-stdin"))?;
@@ -62,7 +66,7 @@ pub async fn run(arguments: &[String]) -> Result<(), Failure> {
             if file.extension().is_some_and(|ext| ext == "used") {
                 println!("Server retired. The new computer already claimed this move. Finish there and verify its new address on each Device.");
             } else {
-                println!("Server retired. Run bittery restore FILE --move on the new computer with {}. Verify its new address on each Device.", file.display());
+                println!("Server retired. Keep the original filename. This file cannot be reissued. Run bittery restore FILE --move on the new computer with {}. Verify its new address on each Device.", file.display());
             }
             Ok(())
         }
@@ -87,14 +91,7 @@ fn own_folder() -> Result<DataFolder, Failure> {
 
 async fn address() -> Result<(), Failure> {
     let config = match DataFolder::from_env() {
-        Some(folder) => {
-            let secrets = secrets_of_a_start(&folder).await?;
-            let mut config = Config::from_env_and_folder(&folder, &secrets)?;
-            if config.server.direct_https {
-                config.server.tls_spki_sha256 = Some(super::https::public_pin(&folder).await?);
-            }
-            config
-        }
+        Some(folder) => config_of_a_start(&folder).await?,
         None => Config::from_env()?,
     };
     let address = door::device_address(&config.server);
@@ -115,15 +112,39 @@ async fn address() -> Result<(), Failure> {
     Ok(())
 }
 
-/// Right after `docker run` the first start is still at work.
-async fn secrets_of_a_start(folder: &DataFolder) -> Result<Secrets, Failure> {
-    for _ in 0..300 {
-        if let Some(secrets) = folder.read_secrets()? {
-            return Ok(secrets);
+/// A restore replaces the door and TLS key together under the work lock.
+/// Release it between attempts so a concurrent first start can create both.
+async fn config_of_a_start(folder: &DataFolder) -> Result<Config, Failure> {
+    for attempt in 0..300 {
+        if attempt != 0 {
+            tokio::time::sleep(Duration::from_millis(200)).await;
         }
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        if folder.path().try_exists()? {
+            let lock = std::fs::File::create(folder.work_lock())?;
+            match lock.try_lock() {
+                Ok(()) => {}
+                Err(std::fs::TryLockError::WouldBlock) => continue,
+                Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
+            }
+            if folder.restore().try_exists()? {
+                return Err("Finish the pending restore before showing the address.".into());
+            }
+            if backup::is_retired(folder.path()) {
+                return Err("This Server has moved. Use the address on the new computer.".into());
+            }
+            if let Some(secrets) = folder.read_secrets()? {
+                let mut config = Config::from_env_and_folder(folder, &secrets)?;
+                if !config.server.direct_https {
+                    return Ok(config);
+                }
+                if folder.path().join(https::KEY).try_exists()? {
+                    config.server.tls_spki_sha256 = Some(https::public_pin(folder)?);
+                    return Ok(config);
+                }
+            }
+        }
     }
-    Err("Bittery has not come to its first start yet. Look at its log.".into())
+    Err("The Server address is not ready. Check the Server log.".into())
 }
 
 fn read_key(from_stdin: bool) -> Result<Zeroizing<String>, Failure> {
@@ -278,4 +299,14 @@ async fn restore(folder: &DataFolder, file: &Path, options: &[&str]) -> Result<(
         "The backup is restored. Review people removed since the backup before opening access."
     );
     Ok(())
+}
+
+#[cfg(test)]
+#[tokio::test(start_paused = true)]
+async fn pairing_stops_waiting_for_a_busy_backup_drive() {
+    let folder = super::tests::TestFolder::ready();
+    let busy = folder.work_alone().unwrap();
+    let read = tokio::time::timeout(Duration::from_secs(65), config_of_a_start(&folder)).await;
+    drop(busy);
+    assert!(matches!(read, Ok(Err(_))));
 }

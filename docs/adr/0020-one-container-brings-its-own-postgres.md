@@ -80,13 +80,19 @@ before releasing the file. A retired Desktop keeps its local Accounts and blocks
 until an explicitly verified address change or deliberate recovery. No address is trusted by a move.
 Core blocks moving while any local Account is in Travel mode, without revealing whether hidden
 changes exist. A move requires an empty destination and preserves Sync history. Recovery and
-rollback start a new history. The move receipt identifies the authenticated file. A matching
-receipt blocks another import if a synced folder brings the file back.
+rollback start a new history. The destination requires the original filename with the digest
+of the authenticated file. Its receipt uses the same digest, so it blocks another import if
+a synced folder brings the file back. On retry the source syncs its retirement directory
+before publication and the drive directory before accepting a previous delivery.
 An interrupted or failed portable restore stays staged and prevents service until it succeeds.
 If an ordinary recovery cannot finish, keep that installation offline and restore an older good
 file into a separate empty volume or Desktop profile. Never discard a staged move.
-If a drive fails after retirement, the operator can explicitly redirect the same verified file
-to another drive after ruling out an earlier transfer.
+Only an unfinished export can be redirected with `move --to DIR`, after ruling out an earlier
+transfer. Keep the original file until a successful import. Use a complete original in
+preference to a retry, even if the source never displayed a success message.
+Success removes the pending file. If the handoff is then lost before import, it
+cannot be reissued. Keep the source off and recover from an ordinary backup with a new identity.
+Changes since that backup may be lost.
 Only explicit move mode accepts this handoff. Its recipient must keep the old Server off and transfer
 once. An offline file cannot prevent its owner from copying it. The new address still needs a trusted
 channel and the existing verification in ADR 0018.

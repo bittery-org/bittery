@@ -247,7 +247,7 @@ Bittery replaces the direct HTTPS key and Server secrets, signs out every device
 
 ### Move a trusted Server
 
-1. Sync every device and resolve pending and unsaved changes. Turn off Travel mode for every local Account before moving. Have the paper key ready. Choose **Move Server** in Desktop and enter the key in the system dialog. For one container with its own database, storage and secrets, stop the original and run the same image with its data and backup mounts.
+1. Sync every device and resolve pending and unsaved changes. Turn off Travel mode for every local Account before moving. Before retiring the Server, make a fresh ordinary backup and keep a copy on a different drive from the move file. Have the paper key ready. Choose **Move Server** in Desktop and enter the key in the system dialog. For one container with its own database, storage and secrets, stop the original and run the same image with its data and backup mounts.
 
    ```bash
    docker stop bittery
@@ -255,7 +255,7 @@ Bittery replaces the direct HTTPS key and Server secrets, signs out every device
      ghcr.io/bittery-org/bittery:latest move
    ```
 
-2. Keep the old Server off. If interrupted, reconnect the drive and repeat the move command or reopen Desktop. If the drive is lost or full after retirement, choose a replacement folder in Desktop or mount another directory as `/backup` and use `move --to /backup`. Only do this if the original transfer never reached a new Server. Destroy any earlier copy. Transfer the final `bittery-move-….bittery` file once. On the new computer, choose **Planned move** when restoring, or use a new empty volume and a writable backup mount.
+2. Keep the old Server off. Transfer the final `bittery-move-….bittery` file once. **Keep the original filename.** Bittery checks the digest in the name against the file and uses it to find the receipt. On the new computer, choose **Planned move** when restoring, or use a new empty volume and a writable backup mount. Replace `FILE.bittery` below with the full original filename.
 
    ```bash
    docker run --rm -it -v new-server:/data -v /mnt/usb/bittery:/backup \
@@ -266,6 +266,10 @@ Bittery replaces the direct HTTPS key and Server secrets, signs out every device
 4. For a container, run `docker exec bittery bittery address` in a trusted terminal on the new Server. For Desktop, sign in on the new computer and turn on **Access for other devices** in Settings. Keep the pairing code private. Set up backups again on the new computer.
 5. On each paired phone or computer, unlock the existing Account. Open **Settings → Server addresses**, scan the new code or paste the link, then choose **Verify and add**. Do the same on a device that was offline during the move. Check that Sync finishes and your latest changes appear. If the Server key differs, stop. Never approve a replacement key to finish a planned move. A proxy keeps its own key.
 6. On the laptop that hosted the old Server, keep the locked copy. Choose **Other account → Add account** and paste the verified link. Sign in with your existing email, Secret Key and master password. Approve the Extension again for that Account.
+
+**If the export stops before it succeeds**, reconnect the drive and repeat the move command or reopen Desktop. If the source has retired and the drive is unavailable or full, choose a replacement folder in Desktop or mount another directory as `/backup` and use `move --to /backup`. First make sure no other Server received the file. Keep the original even if no success message appeared. Use it if it is complete. If an import has started, finish it on that computer. Remove duplicates only after verifying the new Server.
+
+**If the file is lost after a successful export and before import**, the source cannot issue it again. Keep the old Server off and [recover from an ordinary backup](#restore-after-loss-or-suspected-compromise) without `--move`. Changes since that backup may be lost. Verify the new identity and pair each device again.
 
 ## Update
 
