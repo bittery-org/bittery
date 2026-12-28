@@ -1,0 +1,10 @@
+/download /apps 301
+/contact /imprint 301
+/roadmap / 301
+/about / 301
+/docs/security /security 301
+/docs/account /docs 301
+/docs/getting-started /docs 301
+/docs/self-hosting /docs 301
+
+/de/* /de/404.html 404

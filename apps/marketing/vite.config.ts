@@ -3,27 +3,26 @@ import viteReact from "@vitejs/plugin-react";
 import { nitro } from "nitro/vite";
 import { defineConfig, type Plugin } from "vite";
 
-// Every page is finished HTML after the build. React only writes it and is not sent to the browser: what runs there is
-// src/client.ts.
+const errorPages = ["/404.html", "/de/404.html"];
+
 export default defineConfig({
 	plugins: [
 		emitStyles(),
 		tanstackStart(),
 		nitro({
-			// Nitro writes the pages and not TanStack Start, which does it only after the server is built. The server would
-			// not know the files, write every page anew for every visit and send it without compression.
-			prerender: { routes: ["/", "/de"], crawlLinks: true, failOnError: true },
-			compressPublicAssets: true,
-			routeRules: {
-				// Addresses of the website before this one.
-				"/download": { redirect: { to: "/apps", status: 301 } },
-				"/contact": { redirect: { to: "/imprint", status: 301 } },
-				"/roadmap": { redirect: { to: "/", status: 301 } },
-				"/about": { redirect: { to: "/", status: 301 } },
-				"/docs/security": { redirect: { to: "/security", status: 301 } },
-				"/docs/account": { redirect: { to: "/docs", status: 301 } },
-				"/docs/getting-started": { redirect: { to: "/docs", status: 301 } },
-				"/docs/self-hosting": { redirect: { to: "/docs", status: 301 } },
+			preset: "static",
+			prerender: {
+				routes: ["/", "/de", "/sitemap.xml", ...errorPages],
+				crawlLinks: true,
+				failOnError: true,
+			},
+			hooks: {
+				// Save the router's own 404 pages. A broken link anywhere else still fails the build.
+				"prerender:generate"(page) {
+					if (page.error?.status === 404 && errorPages.includes(page.route)) {
+						delete page.error;
+					}
+				},
 			},
 		}),
 		viteReact(),
