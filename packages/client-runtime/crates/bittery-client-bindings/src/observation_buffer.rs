@@ -109,6 +109,7 @@ mod tests {
             account_id: None,
             revision,
             accounts: Vec::new(),
+            pending_local_changes: None,
             closed: false,
         })
     }

@@ -23,6 +23,7 @@ globalThis.scrollTo = () => {};
 const LOCAL = "http://127.0.0.1:0";
 const ADDRESS = `${LOCAL}/open#k7qm-x2pd-9rtw-h4vz-c3nb`;
 const start = mock(async () => ADDRESS);
+const restore = mock(async (_input: { moving: boolean }) => ADDRESS);
 const abandon = mock(async () => {});
 const takeLink = mock(
 	async (): Promise<{ address: string; host: string } | null> => null,
@@ -52,6 +53,7 @@ mock.module("./native", () => ({
 	...native,
 	askServer: ask,
 	startLocalServer: start,
+	restoreBackup: restore,
 	abandonLocalSetup: abandon,
 	takeServerLink: takeLink,
 	listenServerLink: async () => () => {},
@@ -66,6 +68,7 @@ afterEach(() => {
 	onlineManager.setOnline(true);
 	allowPublicSignup = true;
 	start.mockClear();
+	restore.mockClear();
 	ask.mockClear();
 	abandon.mockClear();
 });
@@ -326,6 +329,34 @@ test("a known remote Account bypasses setup and keeps its Server", async () => {
 	await screen.findByLabelText("Email");
 	expect(ask.mock.calls[0]?.[0].serverUrl).toBe(serverUrl);
 	expect(start).not.toHaveBeenCalled();
+});
+
+test("only native code asks for the paper key and a move requires an explicit choice", async () => {
+	allowPublicSignup = false;
+	restore.mockRejectedValueOnce(new Error("private diagnostic"));
+	const { history } = await open();
+	await click("Restore a Server backup");
+	expect(screen.queryByLabelText("Backup key")).toBeNull();
+	await click("Choose backup file");
+	expect(restore).toHaveBeenCalledWith({ moving: false });
+	expect(screen.queryByLabelText("Backup key")).toBeNull();
+	expect(screen.queryByText("private diagnostic")).toBeNull();
+	expect((await screen.findByRole("alert")).textContent).toContain(
+		"Retry to resume",
+	);
+	expect(start).not.toHaveBeenCalled();
+	fireEvent.click(
+		screen.getByRole("switch", {
+			name: "Planned move from a trusted computer",
+		}),
+	);
+
+	await click("Choose backup file");
+	expect(restore).toHaveBeenCalledWith({ moving: true });
+	await screen.findByLabelText("Email");
+	expect(start).not.toHaveBeenCalled();
+	expect(history.location.href).not.toContain("paper");
+	expect(JSON.stringify(localStorage)).not.toContain("paper copy");
 });
 
 test("a link still needs confirmation before its address appears", async () => {

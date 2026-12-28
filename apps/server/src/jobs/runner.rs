@@ -222,6 +222,16 @@ impl JobRunner {
         }
     }
 
+    pub(crate) fn backups(&mut self, folder: crate::data_folder::DataFolder) {
+        self.handles.push(spawn_scheduled_job(
+            "backup",
+            Duration::from_secs(5),
+            EVERY_15_MINUTES,
+            Arc::new(move || Box::pin(crate::data_folder::backup::scheduled(folder.clone()))),
+            self.shutdown_tx.subscribe(),
+        ));
+    }
+
     pub fn request_shutdown(&self) {
         self.shutdown_tx.send_replace(true);
     }

@@ -168,6 +168,13 @@ impl Runtime {
                 .await?;
                 Ok(RuntimeResponse::AccountUnlocked { user_id })
             }
+            RuntimeRequest::ReadBackupStatus { .. } => {
+                let status = flow
+                    .read(TeamPageHttpRoute::BackupStatus)
+                    .await?
+                    .ok_or_else(|| invalid_answer("The Server returned no backup status"))?;
+                Ok(RuntimeResponse::BackupStatus { status })
+            }
             RuntimeRequest::ReadServerAddress { .. } => {
                 let answer: server_contract::ServerAddressResponse = flow
                     .read(TeamPageHttpRoute::ServerAddress)

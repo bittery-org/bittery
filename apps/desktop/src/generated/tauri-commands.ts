@@ -26,6 +26,8 @@ asStranger: boolean,
  */
 insecureTransportConfirmed: boolean, method: string, path: string, body: string | null, };
 
+export type BackupAccountArgs = { accountId: string, };
+
 /**
  * Whether the extension in the browsers of this person may talk to the app.
  */
@@ -64,6 +66,8 @@ export type CopyToClipboardArgs = { text: string,
  * A secret is marked for the system and cleared after 30 seconds and when the app quits.
  */
 isSecret: boolean, };
+
+export type RestoreBackupArgs = { moving: boolean, };
 
 /**
  * A renderer attachment identifies callers, never a Runtime owner.

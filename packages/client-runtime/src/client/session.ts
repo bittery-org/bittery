@@ -40,6 +40,7 @@ export interface RuntimeSessionSnapshot {
 	readonly waitingReason: AccountWaitingReason | null;
 	/** Changes that the Server does not have yet. A sign-out here or elsewhere loses them. */
 	readonly unsentChanges: number;
+	readonly pendingLocalChanges?: RuntimeStatusProjection["pendingLocalChanges"];
 	/**
 	 * Set while the Server does not answer. The person sees what was complete at `completeAt`, or has
 	 * never had everything here if that is `null`.
@@ -162,6 +163,7 @@ export function deriveSession(
 		accounts,
 		waitingReason: account?.waitingReason ?? null,
 		unsentChanges: account?.unsentChanges ?? 0,
+		pendingLocalChanges: status.value.pendingLocalChanges,
 		offline: account?.offline ?? null,
 	});
 }
