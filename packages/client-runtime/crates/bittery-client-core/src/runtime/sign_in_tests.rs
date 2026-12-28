@@ -453,3 +453,18 @@ async fn travel_mode_goes_off_only_with_the_password_and_without_a_new_session()
     assert!(device.server.state().staying.is_none());
     assert_eq!(device.server.state().open_sessions(), sessions);
 }
+
+/// The next sign-in derives the keys with the email address that is stored here.
+#[tokio::test]
+async fn a_server_that_names_another_email_address_is_refused() {
+    let server = server();
+    server.state().names_email = "somebody@example.com".into();
+    let device = TestRuntime::empty(&server).await;
+    let refused = device.request(full_sign_in(PASSWORD)).await;
+    assert_eq!(code(refused), RuntimeErrorCode::AuthenticationUnavailable);
+    assert!(installed(&device).is_empty());
+
+    // Another spelling is the same address.
+    server.state().names_email = "User-1@Example.com".into();
+    device.request(full_sign_in(PASSWORD)).await.unwrap();
+}

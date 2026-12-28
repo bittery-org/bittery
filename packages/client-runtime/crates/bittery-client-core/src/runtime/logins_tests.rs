@@ -83,6 +83,33 @@ async fn exactly_this_address_comes_first_and_then_the_last_used_one() {
     assert_eq!(account.address, "https://konto.leine-bank.example");
 }
 
+/// Another port can be another service, so nothing is filled there without a word.
+#[tokio::test]
+async fn a_login_for_another_port_is_offered_with_its_address_and_never_marked() {
+    let server = TestServer::new();
+    server.add_vault(HOME, Holds::AsOwner);
+    let admin = "https://nas.shop.example:5001";
+    server.add_item(HOME, "admin", &saved("admin", admin));
+    let device = TestRuntime::start(&server).await;
+
+    let found = find(&device, "https://nas.shop.example:8443/").await;
+    assert_eq!(ids(&found), ["admin"]);
+    assert!(!found.logins[0].is_exact);
+    assert_eq!(found.logins[0].address, admin);
+    assert!(find(&device, admin).await.logins[0].is_exact);
+
+    server.add_item(
+        HOME,
+        "wiki",
+        &saved("wiki", "https://nas.shop.example:8443"),
+    );
+    device.settle().await;
+    assert_eq!(
+        ids(&find(&device, "https://nas.shop.example:8443/").await),
+        ["wiki"]
+    );
+}
+
 #[tokio::test]
 async fn a_page_with_a_similar_address_gets_a_warning_and_no_login() {
     let device = device().await;

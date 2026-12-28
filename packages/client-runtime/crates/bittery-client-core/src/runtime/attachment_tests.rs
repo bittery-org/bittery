@@ -450,3 +450,39 @@ async fn unavailable_storage_does_not_hold_an_import_forever() {
         RuntimeErrorCode::RetryableTransport
     );
 }
+
+/// The Server says where a file is, and this Device would go there.
+#[tokio::test]
+async fn a_file_goes_to_no_place_that_only_this_device_can_reach() {
+    let (device, storage) = device().await;
+    for place in [
+        "http://objects.example.test",
+        "https://localhost:9000",
+        "https://127.0.0.1",
+        "https://192.168.1.1",
+        "https://[::ffff:10.0.0.1]",
+        "https://[fd00::1]",
+        "https://router",
+        "https://nas.fritz.box",
+        "ftp://objects.example.test",
+    ] {
+        device.server.state().storage = place.into();
+        let target = Saved::default();
+        let refused = device.request_with(download("file"), target.target()).await;
+        assert_eq!(
+            code(refused),
+            RuntimeErrorCode::InvariantViolation,
+            "{place}"
+        );
+        let refused = device.upload("bank", CONTENT).await;
+        assert_eq!(
+            code(refused),
+            RuntimeErrorCode::InvariantViolation,
+            "{place}"
+        );
+    }
+    assert_eq!(storage.uploads.load(Ordering::SeqCst), 0);
+
+    device.server.state().storage = "https://files.example.test:9000".into();
+    device.upload("bank", CONTENT).await.unwrap();
+}

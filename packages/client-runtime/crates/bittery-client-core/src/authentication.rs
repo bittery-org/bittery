@@ -8,7 +8,8 @@ use crate::{
     RequestCancellation, RuntimeError, RuntimeErrorCode,
 };
 use bittery_crypto_core::{
-    derive_keys, validate_kdf_profile, validate_secret_key, CryptoError, KdfProfile, SrpClient,
+    derive_keys, normalize_email, validate_kdf_profile, validate_secret_key, CryptoError,
+    KdfProfile, SrpClient,
 };
 use zeroize::Zeroizing;
 
@@ -164,6 +165,7 @@ pub(crate) async fn try_authenticate(
     input: AuthenticationInput<'_>,
     cancellation: RequestCancellation,
 ) -> Result<Option<VerifiedAuthentication>, RuntimeError> {
+    let email = input.email;
     let prepared = prepare_password_proof(http, input, cancellation.clone()).await?;
     let Some(finish) = http
         .finish_login(
@@ -190,6 +192,10 @@ pub(crate) async fn try_authenticate(
             &finish.server_proof,
         )
         .map_err(|_| authentication_failure("Server SRP proof is invalid"))?;
+    // It is stored, and the next sign-in derives the keys with it.
+    if normalize_email(&finish.user.email) != normalize_email(email) {
+        return Err(authentication_failure("Server names another email address"));
+    }
     ensure_not_cancelled(&cancellation)?;
 
     let vault_keys = http
