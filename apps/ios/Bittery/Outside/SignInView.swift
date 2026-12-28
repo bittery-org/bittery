@@ -186,7 +186,7 @@ private struct EmailStep: View {
 				.onSubmit { Task { await model.next() } }
 			NextButton(text: .outsideContinue, model: model)
 			QuietLink(.serverStepOther, action: model.back).padding(.top, 4)
-			Text(.signInNoAccount).writing(.row).foregroundStyle(look.inkQuiet).padding(.top, 8)
+			Text(.mobileSignInNoAccount).writing(.row).foregroundStyle(look.inkQuiet).padding(.top, 8)
 		}
 	}
 }

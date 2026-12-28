@@ -232,7 +232,7 @@ private fun EmailStep(model: SignInViewModel, now: SignIn) {
 		MainButton(R.string.outside_continue, model::next, now.isWorking, R.string.outside_waiting)
 		QuietLinks { QuietLink(stringResource(R.string.server_step_other), model::back) }
 		Text(
-			stringResource(R.string.sign_in_no_account),
+			stringResource(R.string.mobile_sign_in_no_account),
 			Modifier.padding(top = 8.dp),
 			color = look.inkQuiet,
 			style = Type.row,
