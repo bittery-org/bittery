@@ -145,6 +145,8 @@ async fn assert_has_space(
     Ok(())
 }
 
+const SEALED_FILE: &str = "application/octet-stream";
+
 pub(crate) async fn grant(
     pool: &PgPool,
     object_storage: &dyn storage::ObjectStorage,
@@ -152,7 +154,8 @@ pub(crate) async fn grant(
     user_id: &str,
     input: CreateAttachmentUploadInput,
 ) -> Result<CreateAttachmentUploadResponse, AppError> {
-    if input.content_type.trim().is_empty() || input.file_size <= 0 {
+    // The file is ciphertext. Some storage would serve it as whatever it is called here, also as a page.
+    if input.content_type != SEALED_FILE || input.file_size <= 0 {
         return Err(AppError::bad_request("Invalid attachment upload request"));
     }
     if input.file_size > FILE_BYTES {

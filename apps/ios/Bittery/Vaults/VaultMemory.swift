@@ -6,8 +6,6 @@ import Foundation
 final class VaultMemory {
 	private struct Kept: Codable {
 		var refusedKeys: Set<String> = []
-		/// Who was in a Vault when somebody decided to replace its key.
-		var known: [String: Set<String>] = [:]
 		/// Which person waits for which Vault, where somebody does not want to be reminded.
 		var hiddenWishes: Set<String> = []
 	}
@@ -38,16 +36,10 @@ final class VaultMemory {
 
 	func isHidden(_ wish: String) -> Bool { kept.hiddenWishes.contains(wish) }
 	func hide(_ wishes: [String]) { kept.hiddenWishes.formUnion(wishes) }
+}
 
-	/// Whoever came into the Vault while its key was to be replaced. The new key would go to them as well, so whoever
-	/// replaces it has to see them first. Only a Vault that still needs its new key can have some.
-	func strangers(in vault: VaultProjection) -> [VaultMemberProjection] {
-		guard vault.keyRotationDue, let known = kept.known[vault.vaultId] else { return [] }
-		return vault.members.filter { !known.contains($0.userId) }
-	}
-
-	func rememberKnown(_ vault: VaultProjection) { kept.known[vault.vaultId] = Set(vault.members.map(\.userId)) }
-
-	/// The person has looked at the list.
-	func acceptStrangers(_ vaultId: String) { kept.known[vaultId] = nil }
+extension VaultProjection {
+	/// Whom the person has not confirmed on this Device. The Server says who is in a Vault, and a new key would go to
+	/// all of them, so whoever replaces it has to see these first.
+	var strangers: [VaultMemberProjection] { keyRotationDue ? members.filter { $0.isUnconfirmed == true } : [] }
 }

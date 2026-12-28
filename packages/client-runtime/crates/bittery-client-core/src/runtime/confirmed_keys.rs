@@ -53,6 +53,16 @@ pub(super) fn confirm_keys(
     waits_for_unlock
 }
 
+/// Remembers the trusted keys themselves, as soon as they can be opened.
+pub(super) fn note_opened_keys(state: &mut AccountState, material: Option<&VaultKeyMaterial>) {
+    let Some(material) = material else { return };
+    for vault in state.keys_without_digest() {
+        if let Ok(key) = unwrap_vault_key(&vault, &state.user_id, material) {
+            state.note_key_digest(&vault.id, &key);
+        }
+    }
+}
+
 fn proves_itself(
     state: &AccountState,
     fetched: &AuthorityVaultRecord,
@@ -64,7 +74,7 @@ fn proves_itself(
         return false;
     };
     if is_owner_vault_key(&fetched.encrypted_vault_key) {
-        return state.is_key_confirmed(fetched);
+        return state.takes_own_key(&fetched.id, fetched.key_version, &new);
     }
     let stored = state.vault(&fetched.id);
     let Some(stored) = stored.filter(|stored| state.is_key_confirmed(stored)) else {
@@ -136,6 +146,34 @@ impl Runtime {
         .await?;
         self.wake_workers();
         Ok(RuntimeResponse::VaultKeyConfirmed {
+            account_id,
+            vault_id,
+        })
+    }
+
+    /// The person looked at who is in the Vault. Whoever came into it since has to be shown first.
+    pub(super) async fn confirm_vault_members(
+        &self,
+        account_id: AccountId,
+        vault_id: String,
+        user_ids: Vec<String>,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        let _storage = self.storage_of(&account_id).await?;
+        let session = self.session(&account_id)?;
+        self.change_account(&session.scope, |state| {
+            let vault = state.vault(&vault_id).ok_or_else(outdated_here)?;
+            let members = vault.members.iter().map(|member| &member.user_id);
+            let members: Vec<_> = members.cloned().collect();
+            let is_shown =
+                |id: &String| state.is_member_confirmed(&vault_id, id) || user_ids.contains(id);
+            if !members.iter().all(is_shown) {
+                return Err(super::rotation::members_changed());
+            }
+            state.confirm_members(&vault_id, members);
+            Ok(())
+        })
+        .await?;
+        Ok(RuntimeResponse::VaultMembersConfirmed {
             account_id,
             vault_id,
         })

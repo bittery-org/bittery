@@ -85,6 +85,8 @@ Das schützt die Schlüssel geteilter Tresore. Es macht nicht alles in Bittery s
 
 Wer einen Tresor verlässt, kann noch eine Kopie des bisherigen Schlüssels haben. Deshalb braucht der Tresor einen neuen Schlüssel. Wenn du den Zugriff entziehst und den Tresor verwaltest, erledigt deine App das sofort. Sonst bittet Bittery einen Inhaber oder Admin des Tresors darum.
 
+Den neuen Schlüssel bekommen nur Personen, die du auf diesem Gerät bestätigt hast. Wem du hier selbst Zugriff gegeben hast, gilt als bestätigt. Ist noch jemand im Tresor, zeigt Bittery dir die Person, bevor es den Schlüssel ersetzt. Kennst du sie nicht, entzieh ihr zuerst den Zugriff.
+
 Die App verschlüsselt die Einträge mit dem neuen Schlüssel. Bei Dateien verschlüsselt sie nur die Dateischlüssel neu. Bevor du mit einem geänderten Schlüssel etwas speicherst oder teilst, prüft die App den Wechsel. Fragt sie dich nach einer Bestätigung, sprich zuerst mit der Person, die den Tresor verwaltet.
 
 ## Quelltext

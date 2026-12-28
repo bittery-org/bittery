@@ -2,10 +2,13 @@
 //! first one counts and every other one is refused. See ADR 0017.
 //!
 //! They belong to the Account on this Device, not to one sign-in, and go when it is removed from here.
-use crate::{AccountId, RuntimeError, RuntimeErrorCode};
+use crate::{
+    replica::{AccountState, KnownKey},
+    AccountId, RuntimeError, RuntimeErrorCode,
+};
 use bittery_crypto_core::public_key_fingerprint;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const MOST_PEOPLE: usize = 4096;
 
@@ -18,6 +21,38 @@ pub(crate) struct KnownKeys {
     user_id: String,
     /// The fingerprint of the key of each User.
     people: BTreeMap<String, String>,
+}
+
+/// What a Device knew when the Server said that the Account was deleted. That may be untrue, and whoever can
+/// still sign in must not start from what the Server says then. It names neither the Account nor the Server.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct KnownBefore {
+    version: u32,
+    people: BTreeMap<String, String>,
+    pub(crate) vault_keys: BTreeMap<String, KnownKey>,
+    pub(crate) members: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl KnownBefore {
+    pub(crate) fn new(known: &KnownKeys, state: &AccountState) -> Self {
+        Self {
+            version: 1,
+            people: known.people.clone(),
+            vault_keys: state.known_keys.clone(),
+            members: state.known_members.clone(),
+        }
+    }
+
+    pub(crate) fn is_valid(&self) -> bool {
+        self.version == 1 && are_people(&self.people)
+    }
+}
+
+fn are_people(people: &BTreeMap<String, String>) -> bool {
+    let mut each = people.iter();
+    people.len() <= MOST_PEOPLE
+        && each.all(|(user, fingerprint)| is_user(user) && number(fingerprint).is_some())
 }
 
 impl KnownKeys {
@@ -37,13 +72,11 @@ impl KnownKeys {
         server_url: &str,
         user_id: &str,
     ) -> Result<(), RuntimeError> {
-        let mut people = self.people.iter();
         if self.version != 1
             || &self.account_id != account_id
             || self.server_url != server_url
             || self.user_id != user_id
-            || self.people.len() > MOST_PEOPLE
-            || people.any(|(user, fingerprint)| !is_user(user) || number(fingerprint).is_none())
+            || !are_people(&self.people)
         {
             return Err(RuntimeError::new(
                 RuntimeErrorCode::StorageUnavailable,
@@ -75,6 +108,10 @@ impl KnownKeys {
                 Ok(())
             }
         }
+    }
+
+    pub(crate) fn restore(&mut self, before: &KnownBefore) {
+        self.people.clone_from(&before.people);
     }
 
     pub(crate) fn fingerprint_of(&self, user: &str) -> Option<&str> {

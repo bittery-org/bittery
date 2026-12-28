@@ -25,8 +25,6 @@ import com.bittery.mobile.ui.components.Messages
 import com.bittery.mobile.ui.team.InviteViewModel
 import com.bittery.mobile.ui.team.TeamViewModel
 import com.bittery.mobile.ui.team.wishesIn
-import com.bittery.mobile.ui.vaults.KeptNotes
-import com.bittery.mobile.ui.vaults.VaultMemory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -88,21 +86,11 @@ class TeamViewModelTest {
 		}
 
 	private val messages = Messages().apply { open = setOf("lena") }
-	private val memory =
-		VaultMemory(
-			object : KeptNotes {
-				override fun read(accountId: String) = emptySet<String>()
-
-				override fun write(accountId: String, notes: Set<String>) = Unit
-			},
-			"lena",
-		)
-
 	@Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
 
 	@After fun tearDown() = Dispatchers.resetMain()
 
-	private fun open() = TeamViewModel(core, "lena", messages, PlainWords, memory).apply { load() }
+	private fun open() = TeamViewModel(core, "lena", messages, PlainWords).apply { load() }
 
 	@Test
 	fun `somebody waits only for what they do not have and this person sees`() {
@@ -112,20 +100,17 @@ class TeamViewModelTest {
 	}
 
 	@Test
-	fun `whoever is removed goes from the list, and a new face is remembered for the next key`() {
+	fun `whoever is removed goes from the list, and people nobody has confirmed are named`() {
 		val model = open()
-		val familie = vault("Familie", "Lena", "Mila")
 		answer = RuntimeResponse.MemberRemoved(membersChanged = true, vaultIdsDue = listOf("Familie"), vaultsDueForOthers = 0)
 		var isDone = false
 		val mila = members.last()
 		members = members.take(1)
-		model.remove(mila, isLocked = true, listOf(familie, vault("Urlaub", "Lena", "Mila"))) { isDone = it }
+		model.remove(mila, isLocked = true) { isDone = it }
 		assertTrue(isDone)
 		assertEquals(emptyList<Any>(), model.others)
 		assertTrue((asked.single() as RuntimeRequest.RemoveTeamMember).lockAccount)
 		assertEquals("${R.string.person_removed_locked}: Mila. ${R.string.person_removed_strangers}", messages.shown?.text)
-		val now = vault("Familie", "Lena", "Oskar").copy(keyRotationDue = true)
-		assertEquals(listOf("Oskar"), memory.strangersIn(now).map { it.userId })
 	}
 
 	@Test

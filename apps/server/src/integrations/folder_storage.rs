@@ -28,7 +28,7 @@ use tokio::{
     io::AsyncWriteExt,
 };
 
-use super::storage::{resolve_public_url, ObjectStorage, StorageError};
+use super::storage::{is_plain_key, resolve_public_url, ObjectStorage, StorageError};
 use crate::{config::FolderConfig, data_folder::sync_folder};
 
 /// Where the router has the files.
@@ -103,16 +103,8 @@ impl FolderStorage {
         }
     }
 
-    /// Names come from the Server itself. Still, one that could lead out of the folder has no place in it.
     fn place(&self, key: &str) -> Option<PathBuf> {
-        let is_plain = |part: &str| {
-            !part.is_empty()
-                && !part.starts_with('.')
-                && part
-                    .bytes()
-                    .all(|sign| sign.is_ascii_alphanumeric() || b"-_.".contains(&sign))
-        };
-        key.split('/').all(is_plain).then(|| self.files.join(key))
+        is_plain_key(key).then(|| self.files.join(key))
     }
 
     fn known_place(&self, key: &str) -> io::Result<PathBuf> {

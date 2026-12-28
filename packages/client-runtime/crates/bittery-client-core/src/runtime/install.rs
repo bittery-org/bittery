@@ -353,7 +353,17 @@ impl Runtime {
             self.ensure_not_closed()?;
             let user_id = metadata.user_id.clone();
             let policy = prepared.travel_policy.as_ref();
-            self.replica
+            let known_before = match before {
+                Some(_) => None,
+                None => storage.load_known_before(metadata).await?,
+            };
+            if let Some(known_before) = &known_before {
+                let mut people = storage.load_known_keys(metadata).await?;
+                people.restore(known_before);
+                storage.store_known_keys(&people).await?;
+            }
+            let state = self
+                .replica
                 .install(
                     account_id.clone(),
                     user_id,
@@ -361,7 +371,17 @@ impl Runtime {
                     policy,
                     own_keys,
                 )
-                .await
+                .await?;
+            let Some(known_before) = known_before else {
+                return Ok(state);
+            };
+            let restored = self.replica.update(account_id, |state| {
+                state.restore_known(&known_before);
+                Ok(Arc::new(state.clone()))
+            });
+            restored.await?;
+            storage.remove_known_before(metadata).await?;
+            self.require_snapshot(account_id)
         };
         let state = match installed.await {
             Ok(state) => state,

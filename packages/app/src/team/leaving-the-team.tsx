@@ -11,7 +11,6 @@ import { useId, useState } from "react";
 import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
 import { firstNameOf, peopleWord } from "../vaults/people";
-import { useStrangers } from "../vaults/remembered-here";
 import { sharedVaults } from "./person-words";
 import { TEAM_KEYS, type TeamPerson } from "./use-team";
 import { WhatLeavingMeans } from "./what-leaving-means";
@@ -32,7 +31,6 @@ export function RemoveQuestion({
 	const toast = useToast();
 	const { sortedVaults } = useItems();
 	const removal = useRuntimeRemoveTeamMember(TEAM_KEYS);
-	const { rememberKnown } = useStrangers();
 	// The words stay while the question goes away.
 	const [asked, setAsked] = useState(person);
 	const [locksAccount, setLocksAccount] = useState(false);
@@ -56,8 +54,6 @@ export function RemoveQuestion({
 					lockAccount,
 				});
 			onRemoved();
-			if (membersChanged)
-				rememberKnown(vaults.filter(({ id }) => vaultIdsDue.includes(id)));
 			const done = lockAccount ? m.person_removed_locked : m.person_removed;
 			toast(done({ name }), {
 				description: membersChanged

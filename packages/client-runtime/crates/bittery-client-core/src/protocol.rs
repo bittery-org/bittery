@@ -200,6 +200,13 @@ pub enum RuntimeRequest {
         vault_id: String,
         key_id: String,
     },
+    /// The person was shown these people and says that they belong in the Vault. Whoever they were not
+    /// shown is not confirmed by accident.
+    ConfirmVaultMembers {
+        account_id: AccountId,
+        vault_id: String,
+        user_ids: Vec<String>,
+    },
     ListMyTeamInvitations {
         account_id: AccountId,
     },
@@ -1206,7 +1213,8 @@ impl RuntimeRequest {
             | Self::RemoveTeamMember { account_id, .. }
             | Self::RemoveVaultMember { account_id, .. }
             | Self::ReplaceVaultKey { account_id, .. }
-            | Self::ConfirmVaultKey { account_id, .. } => Some(account_id),
+            | Self::ConfirmVaultKey { account_id, .. }
+            | Self::ConfirmVaultMembers { account_id, .. } => Some(account_id),
             Self::ListMyTeamInvitations { account_id }
             | Self::AcceptMyTeamInvitation { account_id, .. }
             | Self::DeclineMyTeamInvitation { account_id, .. } => Some(account_id),
@@ -2306,14 +2314,18 @@ pub enum RuntimeResponse {
         vault_ids_due: Vec<String>,
         #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
         vaults_due_for_others: u32,
-        /// One of these Vaults kept its key because somebody is in it who was not in the list when the
-        /// person started. They look at the list first and then replace the key.
+        /// One of these Vaults kept its key because somebody is in it whom the person has not confirmed on
+        /// this Device. They look at the list first and then replace the key.
         members_changed: bool,
     },
     VaultKeyReplaced {
         vault_id: String,
     },
     VaultKeyConfirmed {
+        account_id: AccountId,
+        vault_id: String,
+    },
+    VaultMembersConfirmed {
         account_id: AccountId,
         vault_id: String,
     },
@@ -3337,6 +3349,10 @@ pub struct VaultMemberProjection {
     pub role: VaultRole,
     /// This is the person who looks at it.
     pub is_you: bool,
+    /// The Server lists them, and the person has not said on this Device that they belong here. The Vault
+    /// gets no new key until `ConfirmVaultMembers` names them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_unconfirmed: bool,
 }
 
 /// Who changed an Item last.

@@ -3,7 +3,7 @@
 //! Only the worker does this. While it waits for an answer, other tabs and the person go on, so each
 //! change here first looks whether it still builds on what was there when the first request went out.
 use super::changes::AccountScope;
-use super::confirmed_keys::confirm_keys;
+use super::confirmed_keys::{confirm_keys, note_opened_keys};
 use super::failure::{end_of_session, react, About, Reaction};
 use super::item_content::{open_sealed_item, SealedItem};
 use super::vault_key::{seal_for_this_account, unwrap_vault_key, VaultKeyMaterial};
@@ -172,6 +172,7 @@ impl Runtime {
                     .unread
                     .retain(|id| !before.unread.contains(id) || is_later(id));
                 state.replace_cache(vaults, items, refresh.cursor.clone());
+                note_opened_keys(state, keys);
                 self.seal_waiting_work_again(state, keys);
                 self.settle_equal_versions(state, keys);
                 for operation in before.waiting().filter(|operation| operation.applied) {
@@ -622,8 +623,9 @@ fn keep_what_is_newer_here(
     material: Option<&VaultKeyMaterial>,
 ) -> bool {
     let items: HashMap<_, _> = items.iter().map(|item| (item.id.as_str(), item)).collect();
-    let lost = |vault_id: &str, item_id: &str, version: i32, at: &str| match items.get(item_id) {
-        Some(now) => now.version < version,
+    type Versions = (i32, i32);
+    let lost = |vault_id: &str, item_id: &str, had: Versions, at: &str| match items.get(item_id) {
+        Some(now) => now.is_older_than(had.0, had.1),
         None => meanwhile.has_lost(vault_id, item_id, at),
     };
     let is_another = |item_id: &str, version: i32, content: &str| {
@@ -634,16 +636,20 @@ fn keep_what_is_newer_here(
         // Whoever put it into the Trash does not miss it.
         item.deleted_at.is_none()
             && state.stays(&item.vault_id)
-            && (lost(&item.vault_id, &item.id, item.version, &item.updated_at)
-                || matches!(meanwhile, Meanwhile::Restored(_))
-                    && is_another(&item.id, item.version, &item.encrypted_data))
+            && (lost(
+                &item.vault_id,
+                &item.id,
+                (item.version, item.encryption_version),
+                &item.updated_at,
+            ) || matches!(meanwhile, Meanwhile::Restored(_))
+                && is_another(&item.id, item.version, &item.encrypted_data))
     };
     let newer: Vec<_> = before.items.values().filter(is_newer).cloned().collect();
     // The Server says nothing about a Vault that stays at home, so nothing of it is lost.
     let applied = before.waiting();
     let applied = applied.filter(|work| work.applied && !state.is_hidden(work));
     let applied = applied.filter(|work| {
-        let lost = |id: &str, version| lost(work.vault_id(), id, version, &work.accepted_at);
+        let lost = |id: &str, had| lost(work.vault_id(), id, had, &work.accepted_at);
         match (work.target.item_id(), &work.overlay, work.imported()) {
             // The Server has taken it. Another content under its number is of another history, unless the
             // Vault has a new key.
@@ -652,11 +658,11 @@ fn keep_what_is_newer_here(
                 let vault = vaults.iter().find(|vault| vault.id == work.vault_id());
                 let has_the_same_key = vault.map(|vault| vault.key_version) == key_version;
                 work.has_content()
-                    && (lost(item_id, own.version)
+                    && (lost(item_id, (own.version, own.encryption_version))
                         || has_the_same_key
                             && is_another(item_id, own.version, &own.encrypted_data))
             }
-            (_, _, Some(body)) => body.items.iter().any(|item| lost(&item.item_id, 1)),
+            (_, _, Some(body)) => body.items.iter().any(|item| lost(&item.item_id, (1, 1))),
             _ => false,
         }
     });

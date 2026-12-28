@@ -33,6 +33,16 @@ export function seenBy(vault: Vault, isShort = false): string {
 		: m.vault_seen_by({ people: peopleWord(names) });
 }
 
+/**
+ * Whom the person has not confirmed on this Device. The Server says who is in a Vault, and a new key would go
+ * to all of them, so whoever replaces it has to see these first.
+ */
+export const strangersIn = ({
+	members,
+	needsNewKey,
+}: Pick<RuntimeVaultOption, "members" | "needsNewKey">) =>
+	needsNewKey ? members.filter(({ isUnconfirmed }) => isUnconfirmed) : [];
+
 /** Whoever looks after a Vault, besides the person who asks. */
 export function hostOf({ members }: Vault): string | undefined {
 	const others = members.filter(({ isYou }) => !isYou);

@@ -1012,3 +1012,37 @@ async fn a_credential_change_invalidates_browser_choices_without_signing_out() {
     let current = core.browser_access(&profile).await.unwrap();
     assert!(core.browser_still_open(&current, &id));
 }
+
+/// Somebody who lost access to a Vault knows its old key, and the person has wrapped that one themselves. New
+/// credentials must not make it theirs once more.
+#[tokio::test]
+async fn a_replaced_vault_key_does_not_get_past_new_credentials() {
+    for index in 0..3 {
+        let (server, device, account_id, _, before) = open_account().await;
+        let user_id = server.user().id;
+        let current = server.user().vault_keys[1].1.clone();
+        let known = device.runtime.replica.update(&account_id, |state| {
+            state.remember_own_key(ROTATED_VAULT, 4, &current);
+            Ok(())
+        });
+        known.await.unwrap();
+        let replaced = encrypt_vault_key_with_muk(
+            &generate_encryption_key(),
+            &before.master_unlock_key(&server),
+            &VaultKeyWrapContext::new(ROTATED_VAULT, &user_id, 3),
+        );
+        {
+            let mut state = server.state.lock().unwrap();
+            let user = state.users.values_mut().next().unwrap();
+            user.vault_keys[1] = (ROTATED_VAULT.into(), replaced.unwrap(), 3);
+        }
+        let (change, _) = device.replacing_changes(&account_id, &before, index).await;
+
+        let refused = device.change(&account_id, PASSWORD, change).await;
+
+        let refused = refused.unwrap_err().code;
+        assert_eq!(refused, RuntimeErrorCode::VaultKeyUnconfirmed);
+        assert_eq!(server.submissions(), 0);
+        before.master_unlock_key(&server);
+    }
+}

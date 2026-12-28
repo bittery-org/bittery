@@ -667,6 +667,14 @@ impl Runtime {
                 vault_id,
                 key_id,
             } => self.confirm_vault_key(account_id, vault_id, key_id).await,
+            Request::ConfirmVaultMembers {
+                account_id,
+                vault_id,
+                user_ids,
+            } => {
+                self.confirm_vault_members(account_id, vault_id, user_ids)
+                    .await
+            }
             Request::DeleteVault {
                 account_id,
                 vault_id,

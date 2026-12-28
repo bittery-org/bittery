@@ -7308,6 +7308,35 @@
           ]
         },
         {
+          "description": "The person was shown these people and says that they belong in the Vault. Whoever they were not\nshown is not confirmed by accident.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "confirmVaultMembers"
+            },
+            "userIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "vaultId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "vaultId",
+            "userIds"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "accountId": {
@@ -10891,7 +10920,7 @@
           "type": "object",
           "properties": {
             "membersChanged": {
-              "description": "One of these Vaults kept its key because somebody is in it who was not in the list when the\nperson started. They look at the list first and then replace the key.",
+              "description": "One of these Vaults kept its key because somebody is in it whom the person has not confirmed on\nthis Device. They look at the list first and then replace the key.",
               "type": "boolean"
             },
             "type": {
@@ -10944,6 +10973,27 @@
             "type": {
               "type": "string",
               "const": "vaultKeyConfirmed"
+            },
+            "vaultId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "vaultId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "vaultMembersConfirmed"
             },
             "vaultId": {
               "type": "string"
@@ -14814,6 +14864,10 @@
       "properties": {
         "email": {
           "type": "string"
+        },
+        "isUnconfirmed": {
+          "description": "The Server lists them, and the person has not said on this Device that they belong here. The Vault\ngets no new key until `ConfirmVaultMembers` names them.",
+          "type": "boolean"
         },
         "isYou": {
           "description": "This is the person who looks at it.",

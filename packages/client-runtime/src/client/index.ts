@@ -465,6 +465,10 @@ export interface RuntimeClient {
 		input: AskFor<"confirmVaultKey">,
 		options?: RuntimeCallOptions,
 	): Promise<void>;
+	confirmVaultMembers(
+		input: AskFor<"confirmVaultMembers">,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
 	listMyTeamInvitations(
 		input: AskFor<"listMyTeamInvitations">,
 		options?: RuntimeCallOptions,
@@ -1275,6 +1279,13 @@ export function createRuntimeClient(
 			await call(
 				{ type: "confirmVaultKey", ...input },
 				"vaultKeyConfirmed",
+				options,
+			);
+		},
+		confirmVaultMembers: async (input, options) => {
+			await call(
+				{ type: "confirmVaultMembers", ...input },
+				"vaultMembersConfirmed",
 				options,
 			);
 		},

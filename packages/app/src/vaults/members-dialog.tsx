@@ -1,5 +1,10 @@
-import type { RuntimeVaultOption } from "@bittery/client-runtime/presentation";
+import {
+	errorText,
+	isCancelled,
+	type RuntimeVaultOption,
+} from "@bittery/client-runtime/presentation";
 import type { VaultRole } from "@bittery/client-runtime/protocol";
+import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import {
 	Avatar,
@@ -16,12 +21,12 @@ import {
 } from "@bittery/ui";
 import { IconUserPlus } from "@bittery/ui/icons";
 import { useState } from "react";
+import { useToast } from "../frame/messages";
 import { FormerMemberNotices } from "../team/former-member-notice";
 import { byName, useTeam } from "../team/use-team";
 import { useGiveAccess } from "./give-access";
 import { MemberRole, RemoveFromVault, type VaultMember } from "./member-role";
-import { peopleWord } from "./people";
-import { useStrangers } from "./remembered-here";
+import { peopleWord, strangersIn } from "./people";
 import { ROLES, vaultRoleName } from "./role-menu";
 import { VaultSign } from "./vault-look";
 
@@ -87,8 +92,20 @@ function Members({ vault, onShare }: MembersProps) {
 			vaults: [{ vaultId: vault.id, name: vault.name, role }],
 		});
 	const [newRole, setNewRole] = useState<VaultRole>("member");
-	const { strangersIn, acceptStrangers } = useStrangers();
+	const client = useRuntimeClient();
+	const toast = useToast();
 	const strangers = strangersIn(vault);
+	const confirmStrangers = async () => {
+		try {
+			await client.confirmVaultMembers({
+				accountId: vault.accountId,
+				vaultId: vault.id,
+				userIds: strangers.map(({ userId }) => userId),
+			});
+		} catch (error) {
+			if (!isCancelled(error)) toast.error(errorText(error));
+		}
+	};
 	const hasMany = missing.length > MANY;
 	const [leaving, setLeaving] = useState<VaultMember | null>(null);
 	const [isAsking, setIsAsking] = useState(false);
@@ -103,7 +120,7 @@ function Members({ vault, onShare }: MembersProps) {
 					})}
 					className="mt-1"
 					action={
-						<Button onClick={() => acceptStrangers(vault.id)}>
+						<Button onClick={() => void confirmStrangers()}>
 							{m.members_strangers_right()}
 						</Button>
 					}

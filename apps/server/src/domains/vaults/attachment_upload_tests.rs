@@ -33,6 +33,37 @@ async fn reservations(pool: &PgPool) -> i64 {
         .unwrap()
 }
 
+/// Some storage serves a file as whatever its upload was called, also as a page.
+#[tokio::test]
+async fn an_upload_is_never_called_anything_but_ciphertext() {
+    with_api_test_app_state(
+        "attachment_upload_type",
+        |state| state,
+        |app| async move {
+            let fixture = build_vault_router_fixture(&app.pool).await;
+            let session = app.issue_session(&fixture.owner_user_id).await;
+            let path = format!(
+                "/api/v1/items/{}/attachment-uploads",
+                fixture.movable_item_id
+            );
+            for claimed in [
+                "text/html",
+                "image/svg+xml",
+                "application/octet-stream; x=text/html",
+                "",
+            ] {
+                let mut body = grant_body(&fixture.main_vault_id);
+                body["contentType"] = json!(claimed);
+                let headers = authenticated_json_headers(&session.token);
+                let answer = app.api_json(Method::POST, &path, Some(body), headers).await;
+                assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{claimed:?}");
+            }
+            assert_eq!(reservations(&app.pool).await, 0);
+        },
+    )
+    .await;
+}
+
 #[tokio::test]
 async fn an_object_of_another_size_is_never_registered() {
     with_api_test_app_state(

@@ -220,7 +220,7 @@ The client bounds come from `packages/crypto/kdf-policy.json`, which the crypto 
 
 ### Signing Out a Device
 
-You can sign out another of your devices, for example one that you lost. The server remembers why a session ended until it would have expired anyway, and tells the device that comes back with it. That device then deletes everything of your account: its keys, its encrypted copy, the Secret Key, and changes that it has not sent yet. It needs no password for that and also does it while it is locked. The same happens on every device of a person who is removed from a team, or who deleted their account. Every other end of a session keeps the encrypted copy and asks for the master password.
+You can sign out another of your devices, for example one that you lost. The server remembers why a session ended until it would have expired anyway, and tells the device that comes back with it. That device then deletes everything of your account: its keys, its encrypted copy, the Secret Key, and changes that it has not sent yet. It needs no password for that and also does it while it is locked. The same happens on every device of a person who is removed from a team, or who deleted their account. If the server says that the account was deleted, the device keeps one record without a name or an address: random IDs of vaults and people, and the checksums of their keys. It counts if you can still sign in, because then the server was wrong, or lied. Every other end of a session keeps the encrypted copy and asks for the master password.
 
 What this cannot do:
 
@@ -261,7 +261,7 @@ For a journey you name the vaults that stay with you. The server then leaves eve
 
 A recovery is the exception. It needs your Recovery Key and, if the server sends email, a code from your email. It replaces every vault key that you have wrapped yourself. So the server then sends the ID and the wrapped key of every vault whose key you have wrapped yourself, also of those at home, but neither their names nor what is in them. Travel Mode stays on. Leave your Recovery Key at home if that matters.
 
-The app does not show that something is missing. Somebody who reads the files of the device with special tools can still see that Travel Mode is on, which vaults stay, and an ID and the checksum of an encrypted key for each vault the device has had. These say nothing about what a vault is called or what is in it, but there are as many as there were vaults. The device keeps them to check the keys of the vaults that come back. Names and stored items are deleted, and so is the number of items. Changes that the server has not taken stay, encrypted.
+The app does not show that something is missing. Somebody who reads the files of the device with special tools can still see that Travel Mode is on, which vaults stay, and for each vault the device has had an ID and two checksums, of its key and of the encrypted key. These say nothing about what a vault is called or what is in it, but there are as many as there were vaults. The device keeps them to check the keys of the vaults that come back. Names and stored items are deleted, and so is the number of items. Changes that the server has not taken stay, encrypted.
 
 ### Login Rate Limiting
 
@@ -327,9 +327,9 @@ When you share a vault with another user:
 
 An invitation carries no keys. It can name vaults, and after the person has joined, these vaults wait until somebody who manages them gives access.
 
-**What the first key means.** The key pair of a user is made with the account and never changes. Your device remembers the first key it uses for an account and refuses every other one, when you share and when a vault key is replaced. This is stored locally for your own account and server. It survives locking, restarting the app, and signing out and in again. It says nothing about who is behind an account: somebody with a new account, or an account that only looks like theirs, has a new key, and your device takes it for a new person. A new device, or an account that is removed and added again, starts from what the server says then.
+**What the first key means.** The key pair of a user is made with the account and never changes. Your device remembers the first key it uses for an account and refuses every other one, when you share and when a vault key is replaced. This is stored locally for your own account and server. It survives locking, restarting the app, and signing out and in again. It says nothing about who is behind an account: somebody with a new account, or an account that only looks like theirs, has a new key, and your device takes it for a new person. A new device, or an account that is removed and added again, starts from what the server says then. A server cannot bring that about: if it says that your account was deleted, and you can still sign in, your device goes on with what it knew.
 
-**What this does not cover.** The first key comes from the server. A malicious server operator, or an attacker who controls the server at that moment, can name a key of their own. Your app would encrypt the vault key for it, and they could read that vault and everything added to it. They could also pass the vault key on to the real person, so that everything looks right. This needs control over the running server. A stolen database is not enough, and vaults that nobody shares are not affected (see [below](#which-vault-key-an-app-uses)). The same goes for the list of members: when a vault gets a new key, everybody in the list on your device gets it. Look at that list from time to time, and remove anybody you do not know.
+**What this does not cover.** The first key comes from the server. A malicious server operator, or an attacker who controls the server at that moment, can name a key of their own. Your app would encrypt the vault key for it, and they could read that vault and everything added to it. They could also pass the vault key on to the real person, so that everything looks right. This needs control over the running server. A stolen database is not enough, and vaults that nobody shares are not affected (see [below](#which-vault-key-an-app-uses)). The list of members comes from the server too. So a vault gets a new key only for people you have confirmed on this device: you gave them access here, or you were shown them in the list and said that it is right. Look at that list before you say so, and remove anybody you do not know. The name in the list comes from the server as well, and only the eight words tell who is behind it.
 
 **Eight words, if you want to be sure.** Where you give access, and in the list of your team, you can open eight words for every person. Your own eight words are in the settings. They stand for the key: the SHA-256 digest of a label with a version and the bytes of the public key, read as a number and written with a list of 7,776 words, which gives 103 bits. Your own words are made on your device from your private key, and the words of somebody else from the key your device uses for them. Call the other person and compare. If the words differ, share nothing with them and tell whoever runs the server. There is nothing to confirm in the app, and nothing is blocked if you do not compare.
 
@@ -346,7 +346,7 @@ Whoever removes a member can also lock their account, if it was made with an inv
 Each vault that others still use is then due for a new key, because the person may have kept a copy of the old one. Only an owner or admin of that vault can replace it, never the person who lost access. The app of whoever removed the member does it right away for the vaults they manage; every other vault asks its owners and admins to do it.
 
 1. A new random vault key is generated on the device of the owner or admin
-2. It is encrypted for every member who was in the list on this device when you started (for the public key of each of them, and with `AES-GCM-AAD-V1` for the own copy). If the server names somebody else, nothing is replaced: the app shows them in the list and asks you to look at it first. The same key for an account as before is needed too
+2. It is encrypted for every member you have confirmed on this device (for the public key of each of them, and with `AES-GCM-AAD-V1` for the own copy). If the server names somebody else, nothing is replaced: the app shows them in the list and asks you to look at it first. The same key for an account as before is needed too
 3. All items in the vault are re-encrypted with the new key (each with a fresh random IV), and the attachment keys are wrapped again
 4. The server applies everything in one transaction, or nothing if the vault changed in the meantime
 
@@ -358,7 +358,7 @@ Every request that carries something encrypted or wrapped with a vault key names
 
 For a shared vault the server hands out your wrapped copy of the key. Every app of Bittery encrypts or shares something under a vault key only if it is the first key this device got for that vault, or a replacement that is confirmed. This covers new, edited, moved and imported items, files, giving access and replacing the key again. A replacement is confirmed if:
 
-- it is encrypted with your own Master Unlock Key and is not older than the key your device trusts, or
+- it is encrypted with your own Master Unlock Key and is newer than the key your device trusts, or is the same key, or
 - it opens items your device already had, with the same content. At least two items and at least half of all that the vault had on this device have to agree, and none may differ, or
 - you confirm it yourself, after asking the person who manages the vault.
 
@@ -371,14 +371,14 @@ This does not cover everything:
 - **The first key of a vault that somebody else owns.** A device that gets such a vault for the first time, by an invitation or a new sign-in, has nothing to compare its key with and trusts it. Whose vault it is comes from the server too. So on a new device, a server under somebody else's control could show a vault of yours as one that another person owns. You would see that person as its owner.
 - **Somebody who already knows the old content.** A person who had access before the replacement knows what the items say. Together with the server they could offer a key that passes the comparison.
 - **A replacement that the server does not report.** Your device then goes on with the key it trusts.
-- **The old key of a vault that you own, on a new device.** It takes every key that you have wrapped yourself, and as long as your master password, your email address and your Secret Key stay the same, that includes one from before a replacement. A server under somebody else's control could hand out that one. The person who lost access could then read what this device writes, together with the server.
+- **The old key of a vault that you own, on a new device.** It takes every key that you have wrapped yourself, and as long as your master password, your email address and your Secret Key stay the same, that includes one from before a replacement. New ones end that if the device where you change them has had the vault under its new key. A recovery on a new device does not end it. Your other devices also take a key from a replacement that never came to its end. A server under somebody else's control could hand out that one. The person who lost access could then read what this device writes, together with the server.
 - **Your own confirmation.** Bittery cannot check what the manager of the vault told you, so ask through a channel you trust.
 
 ### What a Server Under Somebody Else's Control Could Still Do
 
 Without a key of its own in a shared vault (see [above](#which-vault-key-an-app-uses)), it cannot read your items or write one that your device accepts. It decides what it sends, though, and some of that is not tied to a key:
 
-- **Show an old state.** It can send an earlier version of an item, or leave items out. A device that had the newer version keeps it, says so, and asks you which one counts. A new device has nothing to compare with.
+- **Show an old state.** It can send an earlier version of an item, or leave items out. A device that had the newer version keeps it, says so, and asks you which one counts, also if the server gives the old content a new number or only says that it has saved your change. A new device has nothing to compare with.
 - **Hang a file on another item of the same vault.** A file is tied to its vault, and not to its item.
 - **Exchange the names of two vaults.** The name, the icon and the color of a vault are not encrypted. Look at what is in a vault before you put something into it that others must not see.
 - **Refuse, delay or delete.** Keep a backup if the server is yours, and export your vaults from time to time if it is not.

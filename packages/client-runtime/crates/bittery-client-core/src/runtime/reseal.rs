@@ -222,6 +222,10 @@ impl Runtime {
                 .collect();
             for creation in creations {
                 if let Some(work) = wrap_creation_again(&creation, &state.user_id, keys) {
+                    if let Some(vault) = work.created_vault() {
+                        let (version, wrapped) = (vault.key_version, &vault.encrypted_vault_key);
+                        state.note_new_wrapping(&vault.id, version, wrapped);
+                    }
                     replace_work(state, &creation, work);
                 }
             }
@@ -244,20 +248,30 @@ fn take_newly_wrapped_keys(
     keys_on_server: &KeysOnServer,
     material: &VaultKeyMaterial,
 ) -> bool {
-    let opens = |vault: &AuthorityVaultRecord| {
-        !is_owner_vault_key(&vault.encrypted_vault_key)
-            || unwrap_vault_key(vault, &state.user_id, material).is_ok()
+    let open = |state: &AccountState, vault: &AuthorityVaultRecord| {
+        let is_own = is_owner_vault_key(&vault.encrypted_vault_key);
+        is_own.then(|| unwrap_vault_key(vault, &state.user_id, material))
     };
+    let closed = state.vaults.values();
+    let closed = closed.filter(|vault| matches!(open(state, vault), Some(Err(_))));
     let mut open_all = true;
-    for vault in state.vaults.values_mut().filter(|vault| !opens(vault)) {
+    for vault in closed.cloned().collect::<Vec<_>>() {
         let wrapped_now = keys_on_server
             .get(&vault.id)
             .map(|key| AuthorityVaultRecord {
                 encrypted_vault_key: key.clone(),
                 ..vault.as_ref().clone()
             });
-        match wrapped_now.filter(|now| is_owner_vault_key(&now.encrypted_vault_key) && opens(now)) {
-            Some(now) => *vault = Arc::new(now),
+        // The Server may name another key than the one that this Device trusts. The refresh asks about that.
+        let wrapped_now = wrapped_now.filter(|now| {
+            let key = open(state, now).and_then(Result::ok);
+            key.is_some_and(|key| state.takes_own_key(&now.id, now.key_version, &key))
+        });
+        match wrapped_now {
+            Some(now) => {
+                state.note_new_wrapping(&now.id, now.key_version, &now.encrypted_vault_key);
+                state.vaults.insert(now.id.clone(), Arc::new(now));
+            }
             None => open_all = false,
         }
     }

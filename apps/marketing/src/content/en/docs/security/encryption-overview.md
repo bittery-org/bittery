@@ -85,6 +85,8 @@ This protects the keys of shared vaults. It doesn’t make everything in Bittery
 
 Someone who leaves a vault may still have a copy of the old key. That’s why the vault needs a new key. If you remove someone and manage the vault, your app replaces the key right away. Otherwise, Bittery asks a vault Owner or Admin to do it.
 
+The new key only goes to people you’ve confirmed on this device. Anyone you gave access to here is confirmed already. If someone else is in the vault, Bittery shows you who before it replaces the key. If you don’t know them, remove their access first.
+
 The app encrypts the items again with the new key. For files, it only needs to re-encrypt the file keys. Before you save or share anything with a replacement key, the app checks the change. If it asks you to confirm, check with the person who manages the vault first.
 
 ## Source

@@ -267,8 +267,8 @@ teamId: string
 type: "teamLeft"
 } | {
 /**
- * One of these Vaults kept its key because somebody is in it who was not in the list when the
- * person started. They look at the list first and then replace the key.
+ * One of these Vaults kept its key because somebody is in it whom the person has not confirmed on
+ * this Device. They look at the list first and then replace the key.
  */
 membersChanged: boolean
 type: "memberRemoved"
@@ -280,6 +280,10 @@ vaultId: string
 } | {
 accountId: string
 type: "vaultKeyConfirmed"
+vaultId: string
+} | {
+accountId: string
+type: "vaultMembersConfirmed"
 vaultId: string
 } | {
 count: number
@@ -972,6 +976,11 @@ vaultId: string
 accountId: string
 keyId: string
 type: "confirmVaultKey"
+vaultId: string
+} | {
+accountId: string
+type: "confirmVaultMembers"
+userIds: string[]
 vaultId: string
 } | {
 accountId: string
@@ -2708,6 +2717,11 @@ vaultType: VaultProjectionType
  */
 export interface VaultMemberProjection {
 email: string
+/**
+ * The Server lists them, and the person has not said on this Device that they belong here. The Vault
+ * gets no new key until `ConfirmVaultMembers` names them.
+ */
+isUnconfirmed?: boolean
 /**
  * This is the person who looks at it.
  */

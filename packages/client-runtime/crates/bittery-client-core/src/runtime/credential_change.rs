@@ -288,7 +288,9 @@ impl Runtime {
                     _ => return Err(credentials_rejected()),
                 }
             };
-            let request = change_request(change, &state.user_id, &proof, &sealed, &next)?;
+            // Read again, because a refresh may have brought a newer key meanwhile.
+            let known = self.require_snapshot(&state.account_id)?;
+            let request = change_request(change, &known, &proof, &sealed, &next)?;
             // From here on the caller cannot take the change back.
             require_not_cancelled(cancellation)?;
             let submitted = http.change_credentials(&proof.token, &request, never.clone());
@@ -516,7 +518,7 @@ pub(super) fn needs_recent_sign_in(error: &RuntimeError) -> bool {
 
 fn change_request(
     change: &CredentialChange,
-    user_id: &str,
+    state: &AccountState,
     proof: &Proof,
     sealed: &AccountCredentials,
     next: &Credentials,
@@ -525,7 +527,7 @@ fn change_request(
         encrypted_private_key,
         encrypted_vault_keys,
     } = ResealedAccountKeys::create(
-        user_id,
+        &state.user_id,
         &proof.encrypted_private_key,
         proof
             .vault_keys
@@ -533,6 +535,7 @@ fn change_request(
             .map(|key| (&*key.vault_id, &*key.encrypted_vault_key)),
         &proof.master_unlock_key,
         &sealed.master_unlock_key,
+        |vault_id, version, key| state.takes_own_key(vault_id, version, key),
     )?;
     let srp_salt = sealed.srp_salt.clone();
     let srp_verifier = sealed.srp_verifier.clone();

@@ -1859,6 +1859,16 @@ sealed interface RuntimeRequest {
 	}
 
 	@Serializable
+	@SerialName("confirmVaultMembers")
+	data class ConfirmVaultMembers(
+		val accountId: String,
+		val userIds: List<String>,
+		val vaultId: String,
+	) : RuntimeRequest {
+		override fun toString() = "ConfirmVaultMembers"
+	}
+
+	@Serializable
 	@SerialName("listMyTeamInvitations")
 	data class ListMyTeamInvitations(
 		val accountId: String,
@@ -3070,6 +3080,15 @@ sealed interface RuntimeResponse {
 		val vaultId: String,
 	) : RuntimeResponse {
 		override fun toString() = "VaultKeyConfirmed"
+	}
+
+	@Serializable
+	@SerialName("vaultMembersConfirmed")
+	data class VaultMembersConfirmed(
+		val accountId: String,
+		val vaultId: String,
+	) : RuntimeResponse {
+		override fun toString() = "VaultMembersConfirmed"
 	}
 
 	@Serializable
@@ -4361,6 +4380,7 @@ data class VaultHit(
 @Serializable
 data class VaultMemberProjection(
 	val email: String,
+	val isUnconfirmed: Boolean = false,
 	val isYou: Boolean,
 	val name: String,
 	val role: VaultRole,

@@ -22,14 +22,12 @@ import com.bittery.mobile.core.protocol.TeamPageLockedAccount
 import com.bittery.mobile.core.protocol.TeamPageMember
 import com.bittery.mobile.core.protocol.TeamRole
 import com.bittery.mobile.core.protocol.VaultAccess
-import com.bittery.mobile.core.protocol.VaultProjection
 import com.bittery.mobile.platform.OwnPicture
 import com.bittery.mobile.ui.Words
 import com.bittery.mobile.ui.components.Message
 import com.bittery.mobile.ui.components.Messages
 import com.bittery.mobile.ui.components.foundIn
 import com.bittery.mobile.ui.text
-import com.bittery.mobile.ui.vaults.VaultMemory
 import com.bittery.mobile.ui.vaults.firstNameOf
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -48,7 +46,6 @@ class TeamViewModel(
 	private val accountId: String,
 	private val messages: Messages,
 	private val words: Words,
-	private val memory: VaultMemory,
 ) : ViewModel() {
 	var page by mutableStateOf<TeamPageData?>(null)
 		private set
@@ -117,14 +114,12 @@ class TeamViewModel(
 			answerTo(RuntimeRequest.UpdateTeamMemberRole(accountId = accountId, role = role, teamId = teamId, userId = person.userId))
 		}
 
-	/** [vaults] are the ones that both see. */
-	fun remove(person: TeamPageMember, isLocked: Boolean, vaults: List<VaultProjection>, onEnd: (isDone: Boolean) -> Unit) =
+	fun remove(person: TeamPageMember, isLocked: Boolean, onEnd: (isDone: Boolean) -> Unit) =
 		withTeam(person.userId) { teamId ->
 			val request = RuntimeRequest.RemoveTeamMember(accountId = accountId, lockAccount = isLocked, teamId = teamId, userId = person.userId)
 			val answer = answerTo(request) as? RuntimeResponse.MemberRemoved
 			onEnd(answer != null)
 			if (answer == null) return@withTeam
-			if (answer.membersChanged) vaults.filter { it.vaultId in answer.vaultIdsDue }.forEach(memory::rememberKnown)
 			val rest =
 				when {
 					answer.membersChanged -> R.string.person_removed_strangers

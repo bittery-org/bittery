@@ -113,6 +113,7 @@ impl Runtime {
         self.raise_lock_number(account_id, held_number, AccountState::forget_everything)
             .await?;
         if is_gone {
+            self.keep_what_was_known(&state).await?;
             // The person can still read why. The next start deletes the rest, and nothing brings it back.
             self.note_removal(account_id).await?;
         }

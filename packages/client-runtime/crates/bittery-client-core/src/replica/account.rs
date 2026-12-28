@@ -1,8 +1,8 @@
 //! One Account as this Device stores it: what the Server last sent, and what waits to be sent.
 use super::work::{AppliedOperation, OperationKind, OperationRecord, RejectionCode, SealedUnder};
 use crate::{
-    account_keys::is_owner_vault_key, protocol::Incarnation, server_contract::VaultColor,
-    AccountId, RuntimeError, RuntimeErrorCode,
+    account_keys::is_owner_vault_key, known_keys::KnownBefore, protocol::Incarnation,
+    server_contract::VaultColor, AccountId, RuntimeError, RuntimeErrorCode,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -43,6 +43,9 @@ pub(crate) struct AccountState {
     /// The key this Device trusts for each Vault it ever had. An entry outlives its Vault, so a
     /// Vault that comes back is compared with what it was.
     pub known_keys: BTreeMap<String, KnownKey>,
+    /// Who else belongs in each Vault, as far as the person has said so on this Device: they gave them
+    /// access, or were shown them. The list of Members comes from the Server, so a new key goes to nobody else.
+    pub known_members: BTreeMap<String, BTreeSet<String>>,
     /// The person agreed on this Device that Core asks a service about leaked passwords.
     pub checks_leaks: bool,
     /// The person wants no icons of websites on this Device.
@@ -213,12 +216,22 @@ fn key_id(encrypted_vault_key: &str) -> String {
     hex::encode(Sha256::digest(encrypted_vault_key))
 }
 
+/// A Vault key has 256 random bits, so nobody finds it from this.
+fn key_digest(vault_key: &[u8]) -> String {
+    let labelled = Sha256::new_with_prefix(b"bittery-known-vault-key-v1\0");
+    hex::encode(labelled.chain_update(vault_key).finalize())
+}
+
 /// The first key this Device got for a Vault, or the last replacement that it confirmed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct KnownKey {
     pub key_version: i32,
     pub key_id: String,
+    /// Tells one key from another whatever wraps it, because new credentials wrap the same key again. `None`
+    /// until the key was opened here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_digest: Option<String>,
     /// The trust does not rest on the Server alone: the person made this key, said yes to it, or it opened
     /// the same Items as such a key.
     #[serde(default)]
@@ -274,6 +287,14 @@ pub(crate) struct AuthorityItemRecord {
     pub attachments: Vec<AuthorityAttachmentRecord>,
 }
 
+impl AuthorityItemRecord {
+    /// The Server counts the versions as it likes. The content is bound to its own one, so an old content is
+    /// still an old one under a new number.
+    pub(crate) fn is_older_than(&self, version: i32, encryption_version: i32) -> bool {
+        self.version < version || self.encryption_version < encryption_version
+    }
+}
+
 /// What this person noted about a Vault and its Items on this Device, sealed under the master unlock
 /// key. It is never sent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -300,6 +321,7 @@ impl AccountState {
             lost_changes: 0,
             applied: Vec::new(),
             known_keys: BTreeMap::new(),
+            known_members: BTreeMap::new(),
             checks_leaks: false,
             hides_website_icons: false,
             made_passwords: None,
@@ -634,8 +656,9 @@ impl AccountState {
     }
 
     /// Whether something may be sealed or shared under the key of this Vault: it is the one this
-    /// Device trusts, or a wrapped key of the person's own. Nobody else can make one of those, and it
-    /// names its version, so opening it is the rest of the proof.
+    /// Device trusts, or a newer wrapped key of the person's own. Nobody else can make one of those, and it
+    /// names its version, so opening it is the rest of the proof. The same key in a new wrapping is trusted
+    /// by the refresh that brings it, because only an opened key tells.
     ///
     /// In the person's own Vault it is not enough that a key was the first one: whose Vault it is, is only
     /// what the Server says at that moment.
@@ -645,9 +668,41 @@ impl AccountState {
                 known.is_vouched_for || !vault.has_a_foreign_key(&self.user_id)
             } else {
                 is_owner_vault_key(&vault.encrypted_vault_key)
-                    && vault.key_version >= known.key_version
+                    && vault.key_version > known.key_version
             }
         })
+    }
+
+    /// Whether the person has said on this Device that this User belongs in the Vault.
+    pub(crate) fn is_member_confirmed(&self, vault_id: &str, user_id: &str) -> bool {
+        let known = self.known_members.get(vault_id);
+        user_id == self.user_id || known.is_some_and(|known| known.contains(user_id))
+    }
+
+    pub(crate) fn confirm_members(
+        &mut self,
+        vault_id: &str,
+        user_ids: impl IntoIterator<Item = String>,
+    ) {
+        let known = self.known_members.entry(vault_id.to_owned());
+        known.or_default().extend(user_ids);
+    }
+
+    /// The person took the access away, whatever the Server lists from now on.
+    pub(crate) fn forget_member(&mut self, vault_id: &str, user_id: &str) {
+        if let Some(known) = self.known_members.get_mut(vault_id) {
+            known.remove(user_id);
+        }
+    }
+
+    /// Whoever is not in a Vault any more is asked about again if they come back.
+    fn forget_former_members(&mut self) {
+        let vaults = &self.vaults;
+        self.known_members.retain(|vault_id, known| {
+            let members = vaults.get(vault_id).map(|vault| &vault.members);
+            known.retain(|id| members.is_some_and(|all| all.iter().any(|it| it.user_id == *id)));
+            !known.is_empty()
+        });
     }
 
     /// The colour that the fewest Vaults have, those included that wait to be created.
@@ -701,9 +756,87 @@ impl AccountState {
         known.or_insert_with(|| KnownKey {
             key_version,
             key_id: key_id(wrapped),
+            key_digest: None,
             is_vouched_for: true,
             item_count: 0,
         });
+    }
+
+    /// Whether a key that the person's own master unlock key opens may be the current one: nothing here is
+    /// newer, and it is no other key under the number of the one that this Device trusts. The Server can
+    /// still have such keys, from a replacement that never came to its end.
+    pub(crate) fn takes_own_key(&self, vault_id: &str, key_version: i32, vault_key: &[u8]) -> bool {
+        self.known_keys.get(vault_id).is_none_or(|known| {
+            let digest = known.key_digest.as_ref();
+            let is_the_same = || digest.is_none_or(|digest| *digest == key_digest(vault_key));
+            key_version > known.key_version || key_version == known.key_version && is_the_same()
+        })
+    }
+
+    /// The trusted key is wrapped under new credentials now. The caller has opened it and compared.
+    pub(crate) fn note_new_wrapping(&mut self, vault_id: &str, key_version: i32, wrapped: &str) {
+        let known = self.known_keys.get_mut(vault_id);
+        if let Some(known) = known.filter(|known| known.key_version == key_version) {
+            known.key_id = key_id(wrapped);
+        }
+    }
+
+    /// This Device has replaced the key. Whatever the Server hands out from now on, nothing is sealed under
+    /// an older one. The refresh that brings the new one follows.
+    pub(crate) fn trust_new_key(
+        &mut self,
+        vault_id: &str,
+        key_version: i32,
+        wrapped: &str,
+        vault_key: &[u8],
+    ) {
+        let Some(known) = self.known_keys.get_mut(vault_id) else {
+            return;
+        };
+        // Somebody else may have replaced it once more since then.
+        if known.key_version <= key_version {
+            known.key_version = key_version;
+            known.key_id = key_id(wrapped);
+            known.key_digest = Some(key_digest(vault_key));
+            known.is_vouched_for = true;
+            self.needs_refresh = true;
+        }
+    }
+
+    /// Whether the Vault here still has the key that this Device has replaced a moment ago.
+    pub(crate) fn awaits_new_key(&self, vault: &AuthorityVaultRecord) -> bool {
+        let known = self.known_keys.get(&vault.id);
+        self.needs_refresh && known.is_some_and(|known| known.key_version > vault.key_version)
+    }
+
+    /// The Server said that the Account was deleted, and the person has signed in to it again. A recovery may
+    /// have brought keys already, and an older one does not count.
+    pub(crate) fn restore_known(&mut self, before: &KnownBefore) {
+        for (vault_id, before) in &before.vault_keys {
+            let known = self.known_keys.entry(vault_id.clone());
+            let known = known.or_insert_with(|| before.clone());
+            if known.key_version < before.key_version {
+                known.clone_from(before);
+            } else if known.key_version == before.key_version {
+                known.key_digest.clone_from(&before.key_digest);
+            }
+        }
+        self.known_members.clone_from(&before.members);
+    }
+
+    /// The trusted keys that nobody has opened here yet.
+    pub(crate) fn keys_without_digest(&self) -> Vec<Arc<AuthorityVaultRecord>> {
+        let vaults = self.vaults.values().filter(|vault| {
+            let known = self.known_keys.get(&vault.id);
+            known.is_some_and(|it| it.key_digest.is_none() && it.key_id == vault.key_id())
+        });
+        vaults.cloned().collect()
+    }
+
+    pub(crate) fn note_key_digest(&mut self, vault_id: &str, vault_key: &[u8]) {
+        if let Some(known) = self.known_keys.get_mut(vault_id) {
+            known.key_digest = Some(key_digest(vault_key));
+        }
     }
 
     /// Trusts the first key of a Vault, and counts its Items.
@@ -714,6 +847,7 @@ impl AccountState {
         let known = known.or_insert_with(|| KnownKey {
             key_version: vault.key_version,
             key_id: vault.key_id(),
+            key_digest: None,
             is_vouched_for: is_owner_vault_key(&vault.encrypted_vault_key),
             item_count,
         });
@@ -757,9 +891,9 @@ impl AccountState {
             // The same row stays the same object, so nobody opens it again.
             return;
         }
-        let is_older = self
-            .item(&item.id)
-            .is_some_and(|stored| stored.version > item.version);
+        let stored = self.item(&item.id);
+        let is_older = stored
+            .is_some_and(|stored| item.is_older_than(stored.version, stored.encryption_version));
         self.needs_refresh |= is_older;
         let Some(vault) = self.vaults.get(&item.vault_id).filter(|_| !is_older) else {
             return;
@@ -785,6 +919,7 @@ impl AccountState {
     pub(crate) fn replace_vaults(&mut self, mut vaults: Vec<AuthorityVaultRecord>) {
         vaults.retain(|vault| self.stays(&vault.id));
         self.vaults = shared(vaults, &self.vaults, |vault| &vault.id);
+        self.forget_former_members();
     }
 
     /// Replaces everything that came from the Server at once, and leaves the waiting work alone.
@@ -795,6 +930,7 @@ impl AccountState {
         cursor: SyncCursor,
     ) {
         self.vaults = shared(vaults, &self.vaults, |vault| &vault.id);
+        self.forget_former_members();
         self.items = shared(items, &self.items, |item| &item.id);
         self.items
             .retain(|_, item| self.vaults.contains_key(&item.vault_id));
@@ -851,6 +987,7 @@ impl AccountState {
         let lost: Vec<_> = lost.map(|work| work.operation_id.clone()).collect();
         self.operations.retain(|id, _| !lost.contains(id));
         self.vaults.retain(|id, _| !goes.contains(id));
+        self.forget_former_members();
         self.device_notes.retain(|id, _| !goes.contains(id));
         self.items.retain(|_, item| !goes.contains(&item.vault_id));
         let away = self.known_keys.keys().filter(|id| !self.stays(id));
@@ -875,8 +1012,8 @@ impl AccountState {
         }
     }
 
-    /// What a Sign out leaves of an Account: its name, the settings of this Device, and which Vault keys it
-    /// trusts. After the next sign-in everything is fetched again.
+    /// What a Sign out leaves of an Account: its name, the settings of this Device, which Vault keys it
+    /// trusts, and the IDs of whom it knows in them. After the next sign-in everything is fetched again.
     pub(crate) fn forget_everything(&mut self) {
         self.made_passwords = None;
         self.quiet_websites = None;

@@ -14,7 +14,6 @@ import { useToast } from "../frame/messages";
 import { TEAM_KEYS } from "../team/use-team";
 import { WhatLeavingMeans } from "../team/what-leaving-means";
 import { firstNameOf } from "./people";
-import { useStrangers } from "./remembered-here";
 import { RoleMenu, vaultRoleName } from "./role-menu";
 
 export type VaultMember = RuntimeVaultOption["members"][number];
@@ -72,7 +71,6 @@ export function RemoveFromVault({
 	const toast = useToast();
 	const name = firstNameOf(member.name);
 	const removal = useRuntimeRemoveVaultMember(TEAM_KEYS);
-	const { rememberKnown } = useStrangers();
 	const remove = async () => {
 		try {
 			const { vaultIdsDue, vaultsDueForOthers, membersChanged } =
@@ -81,7 +79,6 @@ export function RemoveFromVault({
 					userId: member.userId,
 				});
 			onChange(false);
-			if (membersChanged) rememberKnown([vault]);
 			toast(m.members_removed({ name, vault: vault.name }), {
 				description: membersChanged
 					? m.members_strangers_first()

@@ -204,6 +204,25 @@ async function expectKeyDue(page: Page, due: boolean): Promise<void> {
 	});
 }
 
+/** Say that the people whom this device does not know yet belong in the Vault on the page. */
+async function confirmVaultMembers(page: Page, email: string): Promise<void> {
+	const notice = page.getByTestId("vault-strangers-notice");
+	await expect(notice).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	// Nobody can replace the key past the question.
+	await expectKeyDue(page, false);
+	await notice.getByRole("button", { name: uiText("members_look") }).click();
+	const members = page.getByTestId("members-dialog");
+	await expect(
+		members.locator(`[data-member-email="${email.toLowerCase()}"]`),
+	).toContainText(uiText("members_stranger"));
+	await members
+		.getByRole("button", { name: uiText("members_strangers_right") })
+		.click();
+	await expect(members.getByText(uiText("members_stranger"))).toHaveCount(0);
+	await closeVaultMembers(page);
+	await expect(notice).toHaveCount(0);
+}
+
 /** Replace the key of the Vault on the page. */
 async function replaceVaultKey(page: Page): Promise<void> {
 	await page
@@ -742,6 +761,8 @@ test("leaving and deleting an account leave a Vault that asks its owner for a ne
 		const other = await ownersOtherDevice.newPage();
 		await signIn(other, owner);
 		await openVault(other, vaultId);
+		// The owner gave the access on their first device, so this one asks once who belongs in the Vault.
+		await confirmVaultMembers(other, staying.invitee.email);
 		await expectKeyDue(other, true);
 		await replaceVaultKey(other);
 

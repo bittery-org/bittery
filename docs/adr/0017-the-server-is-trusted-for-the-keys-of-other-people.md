@@ -1,5 +1,8 @@
 # The Server is trusted for the keys of other people
 
+Amended 2026-12-28: until then a new Vault key went to everybody in the list of Members. A Server could put somebody
+into the list of a Vault that nobody shares, and the next removal of any Member handed them its key.
+
 Whoever shares a Vault encrypts its key for the public key of the other person, and that public key
 comes from the Server. Bittery uses it without asking anybody to compare it first.
 
@@ -7,11 +10,14 @@ Three things stay:
 
 - **A person gives access, never the app by itself.** The Server says who joined and which Vaults an
   Invitation asked for. Somebody who manages those Vaults sees the name, the address and the Vaults, and
-  confirms with one click. A Server cannot make a client hand out a Vault in the background. A new
-  Vault key goes only to the Members who were in the list when the person started. Whoever came into it
-  since is shown first.
+  confirms with one click. A Server cannot make a client hand out a Vault in the background. Core
+  remembers on the Device who belongs in a Vault: whoever got access here, and whoever the person confirmed
+  in the list of Members. A new Vault key goes to nobody else, because that list comes from the Server. Whoever
+  is not confirmed is shown first. The person confirms them once for each Vault and Device.
 - **The first key counts.** The key pair of a User is made with the Account and never changes. It stays
-  known as long as the Account is on the Device, also after signing out and in again. Core
+  known as long as the Account is on the Device, also after signing out and in again. If the Server says
+  that the Account was deleted, the Device keeps the fingerprints and IDs without a name, and they count when the
+  person can still sign in. Core
   remembers on the Device which key it saw first for a User and refuses every other one, also when it
   replaces a Vault key.
 - **Whoever wants to be sure can compare.** Eight words for the key that this Device uses stand where

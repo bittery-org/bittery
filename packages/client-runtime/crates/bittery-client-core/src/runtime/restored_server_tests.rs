@@ -1010,6 +1010,52 @@ async fn an_older_version_of_an_item_is_not_taken_over_in_silence() {
     }
 }
 
+/// The number of an Item is only a number. What its content was sealed as is bound to the content, so an old
+/// content is still an old one under a new number.
+#[tokio::test]
+async fn an_older_content_under_a_new_number_is_not_taken_over_in_silence() {
+    for hears_of_it in [true, false] {
+        let device = device().await;
+        let old = device.server.state().items[0].clone();
+        device.accept(device.edit("mail", "Mail of today")).await;
+        device.deliver().await;
+        device.wait_a_while().await;
+        device.server.change(|state| {
+            let version = state.items[0].version + 1;
+            state.items[0] = old;
+            state.items[0].version = version;
+            if hears_of_it {
+                state.event("item_updated", "item", "mail", Some(HOME));
+            } else {
+                let cursor = state.last_event();
+                state.forgotten_cursors.push(cursor);
+            }
+        });
+        device.server.hint();
+        device.wait_a_while().await;
+
+        assert_eq!(newer(&device), ["Mail of today"], "{hears_of_it}");
+        assert_eq!(titles(&device), ["Mail", "Wiki"]);
+    }
+}
+
+/// The Server says that it has taken an edit, and still has what was there before.
+#[tokio::test]
+async fn an_edit_that_the_server_only_claims_to_have_is_not_lost_in_silence() {
+    let device = device().await;
+    let old = device.server.state().items[0].clone();
+    device.server.change(|state| state.keeps_old_content = true);
+    device.accept(device.edit("mail", "Mail of today")).await;
+    device.deliver().await;
+    device.wait_a_while().await;
+    let there = device.server.state().items[0].clone();
+    assert_eq!(there.encrypted_data, old.encrypted_data);
+    assert_eq!(there.version, old.version + 1);
+
+    assert_eq!(newer(&device), ["Mail of today"]);
+    assert_eq!(titles(&device), ["Mail", "Wiki"]);
+}
+
 /// Everything that raises or keeps a version, while a second Device looks on and while it does not.
 #[tokio::test]
 async fn an_honest_server_never_seems_to_be_older() {

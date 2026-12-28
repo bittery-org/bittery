@@ -6,6 +6,7 @@
 //!
 //! What the current key does not open is sealed under a key that only somebody else has. Replacing
 //! the key would take it from them too, so that happens only when the person has agreed to it.
+use super::changes::AccountScope;
 use super::foreground_server::{AttemptFuture, ForegroundServerFlow, ServerCommandAttempt};
 use super::team_admin::{invalid_answer, require_identifier};
 use super::worker::session_required;
@@ -213,6 +214,14 @@ impl Runtime {
         removed_user_id: &str,
         affected: Vec<String>,
     ) -> RuntimeResponse {
+        let scope = AccountScope::from(&*flow.expected);
+        let removed = self.change_account(&scope, |state| {
+            for vault_id in &affected {
+                state.forget_member(vault_id, removed_user_id);
+            }
+            Ok(())
+        });
+        let _ = removed.await;
         let mut due = Vec::new();
         let mut members_changed = false;
         for vault_id in affected {
@@ -384,7 +393,11 @@ impl Runtime {
                 let mut outputs = Vec::with_capacity(page.records.len());
                 for record in &page.records {
                     let sealed = if kind == "item" {
-                        seal_item(record, &vault.id, &keys)?
+                        // An older content than the one here would replace it in the whole Vault.
+                        match seal_item(record, &vault.id, &keys, &state)? {
+                            Some(sealed) => sealed,
+                            None => return Ok(Replacement::Stale),
+                        }
                     } else {
                         rewrap_attachment(record, &vault.id, &keys)?
                     };
@@ -420,6 +433,14 @@ impl Runtime {
         if result.vault_id != vault.id || result.key_version != new_version {
             return Err(invalid_answer("The Server replaced another key"));
         }
+        // Whoever has lost access knows the old key, and the Server could go on with it or never answer the
+        // refresh. So nothing is sealed under that one from here on, whatever comes next.
+        let scope = AccountScope::from(&*flow.expected);
+        let trusted = self.change_account(&scope, |state| {
+            state.trust_new_key(&vault.id, new_version, &keys.own, &*keys.new);
+            Ok(())
+        });
+        trusted.await?;
         Ok(Replacement::Replaced)
     }
 
@@ -459,18 +480,15 @@ impl Runtime {
         if members.len() == all {
             return Err(invalid_answer("The rotation plan leaves this User out"));
         }
-        // The person decided with the list that they had then, for every Vault of the request. Whoever
-        // came into it later is shown first.
-        let shown = flow.expected.vault(vault_id);
-        let shown = shown.map_or(&[][..], |vault| &vault.members);
-        let is_shown = |user_id: &str| shown.iter().any(|member| member.user_id == user_id);
-        if !members.iter().all(|(member, _)| is_shown(member)) {
-            let account_id = &flow.expected.account_id;
+        // Who is in the Vault says only the Server. So the new key goes to nobody whom the person has not
+        // confirmed here, and in a Vault that nobody shares that is everybody else.
+        let account_id = &flow.expected.account_id;
+        let state = self.require_snapshot(account_id)?;
+        let is_confirmed =
+            |(member, _): &(String, String)| state.is_member_confirmed(vault_id, member);
+        if !members.iter().all(is_confirmed) {
             let _ = self.refresh_vault_keys(account_id, flow.cancellation).await;
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::VaultMembersChanged,
-                "somebody is in the Vault who was not in the list before",
-            ));
+            return Err(members_changed());
         }
         let wrapped = |user_id: String, key: String| {
             output(user_id, serde_json::json!({ "encryptedVaultKey": key }))
@@ -483,6 +501,13 @@ impl Runtime {
         }
         Ok(Some(outputs))
     }
+}
+
+pub(super) fn members_changed() -> RuntimeError {
+    RuntimeError::new(
+        RuntimeErrorCode::VaultMembersChanged,
+        "somebody is in the Vault whom the person has not confirmed on this Device",
+    )
 }
 
 struct VaultKeys {
@@ -508,7 +533,7 @@ struct ItemInput {
     encrypted_data: String,
     encryption_iv: String,
     encryption_algorithm: String,
-    encryption_version: u32,
+    encryption_version: i32,
     encrypted_by_user_id: String,
 }
 
@@ -600,15 +625,23 @@ struct Sealed {
     opened: bool,
 }
 
+/// `None` when this Device has a newer content of the Item than the plan.
 fn seal_item(
     record: &PreparationRecord,
     vault_id: &str,
     keys: &VaultKeys,
-) -> Result<Sealed, RuntimeError> {
+    state: &AccountState,
+) -> Result<Option<Sealed>, RuntimeError> {
     let item: ItemInput = parse(record)?;
     if item.id != record.id || item.vault_id != vault_id {
         return Err(invalid_answer("The rotation plan names another Item"));
     }
+    let here = state.item(&item.id);
+    if here.is_some_and(|here| item.encryption_version < here.encryption_version) {
+        return Ok(None);
+    }
+    let version = u64::try_from(item.encryption_version)
+        .map_err(|_| invalid_answer("The rotation plan names an impossible version"))?;
     let data = ItemData {
         id: item.id.clone(),
         encrypted_data: item.encrypted_data,
@@ -618,7 +651,7 @@ fn seal_item(
             vault_id: item.vault_id,
             entity_id: item.id,
             entity_type: "item".into(),
-            version: item.encryption_version.into(),
+            version,
             user_id: item.encrypted_by_user_id,
         },
     };
@@ -628,14 +661,14 @@ fn seal_item(
         .map_or((data.encrypted_data, data.encryption_iv), |sealed| {
             (sealed.encrypted_data, sealed.encryption_iv)
         });
-    Ok(Sealed {
+    Ok(Some(Sealed {
         payload: serde_json::json!({
             "encryptedData": encrypted_data,
             "encryptionIv": encryption_iv,
             "encryptionAlgorithm": data.encryption_algorithm,
         }),
         opened,
-    })
+    }))
 }
 
 /// Only the wrapped file key changes. Its context, with the envelope version, stays the same.

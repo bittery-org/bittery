@@ -84,6 +84,8 @@ impl Runtime {
             Ok(Checked::Deleted) => {
                 // The removal waits until nobody holds anything of the Account.
                 drop((signing_in, alive));
+                let state = self.require_snapshot(&account_id)?;
+                self.keep_what_was_known(&state).await?;
                 self.remove_deleted_account(account_id).await;
                 return Err(account_deletion::account_deleted());
             }

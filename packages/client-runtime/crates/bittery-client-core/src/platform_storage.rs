@@ -7,6 +7,7 @@ use crate::{
 use async_trait::async_trait;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{collections::HashSet, sync::Arc};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
@@ -227,6 +228,8 @@ pub(crate) enum PlatformStorageValue {
     WrongPasswords(AccountId),
     AccountMetadata(AccountId, Incarnation),
     KnownKeys(AccountId),
+    /// By a digest of the Server and the User, because the Account is gone.
+    KnownBefore(String),
     AccountQuickUnlock(AccountId, Incarnation),
     BiometricUnlock(AccountId, Incarnation),
     BrowserApprovals(AccountId, Incarnation),
@@ -242,6 +245,7 @@ impl PlatformStorageValue {
             | Self::AccountLocalSecurity(..)
             | Self::WrongPasswords(..)
             | Self::KnownKeys(..)
+            | Self::KnownBefore(..)
             | Self::AccountMetadata(..) => PlatformStorageArea::DevicePlain,
             Self::AccountQuickUnlock(..)
             | Self::BiometricUnlock(..)
@@ -268,6 +272,7 @@ impl PlatformStorageValue {
                 account_key(account_id, incarnation, "metadata")
             }
             Self::KnownKeys(account_id) => Ok(format!("{}known-keys", account_prefix(account_id)?)),
+            Self::KnownBefore(digest) => Ok(format!("{KEY_PREFIX}:known-before:{digest}")),
             Self::AccountQuickUnlock(account_id, incarnation) => {
                 account_key(account_id, incarnation, "quick-unlock")
             }
@@ -282,6 +287,12 @@ impl PlatformStorageValue {
             }
         }
     }
+}
+
+fn known_before(metadata: &AccountMetadataDocument) -> PlatformStorageValue {
+    let (server, user) = (&metadata.normalized_server_url, &metadata.user_id);
+    let named = format!("bittery-known-before-v1\0{server}\0{user}");
+    PlatformStorageValue::KnownBefore(hex::encode(Sha256::digest(named)))
 }
 
 fn account_key(
@@ -1403,6 +1414,37 @@ impl PlatformStorage {
             document,
         )
         .await
+    }
+
+    /// Something that cannot be read is worth no more than nothing. The sign-in goes on without it.
+    pub(crate) async fn load_known_before(
+        &self,
+        metadata: &AccountMetadataDocument,
+    ) -> Result<Option<crate::known_keys::KnownBefore>, RuntimeError> {
+        let validate = |value: &crate::known_keys::KnownBefore| {
+            let is_valid = value.is_valid().then_some(());
+            is_valid.ok_or_else(|| RuntimeError::invariant("what was known before is invalid"))
+        };
+        let document = self.load_document(known_before(metadata), validate).await;
+        match document {
+            Err(error) if error.code == RuntimeErrorCode::InvariantViolation => Ok(None),
+            document => document,
+        }
+    }
+
+    pub(crate) async fn store_known_before(
+        &self,
+        metadata: &AccountMetadataDocument,
+        document: &crate::known_keys::KnownBefore,
+    ) -> Result<(), RuntimeError> {
+        self.store_document(known_before(metadata), document).await
+    }
+
+    pub(crate) async fn remove_known_before(
+        &self,
+        metadata: &AccountMetadataDocument,
+    ) -> Result<(), RuntimeError> {
+        self.delete(known_before(metadata)).await
     }
 
     pub(crate) async fn load_account_metadata_for_authentication(

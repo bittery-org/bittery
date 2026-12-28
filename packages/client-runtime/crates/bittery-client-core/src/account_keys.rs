@@ -111,33 +111,46 @@ pub(crate) struct ResealedAccountKeys {
 }
 
 impl ResealedAccountKeys {
-    /// A member's Vault key is sealed for their public key and stays as it is.
+    /// A member's Vault key is sealed for their public key and stays as it is. `is_current` says whether a
+    /// Vault may have this key in this version. Whoever lost access knows a replaced one, and it must not get
+    /// past new credentials.
     pub(crate) fn create<'a>(
         user_id: &str,
         encrypted_private_key: &str,
         vault_keys: impl IntoIterator<Item = (&'a str, &'a str)>,
         old_master_unlock_key: &[u8; 32],
         new_master_unlock_key: &[u8; 32],
+        is_current: impl Fn(&str, i32, &[u8]) -> bool,
     ) -> Result<Self, RuntimeError> {
         let private_key = open_private_key(encrypted_private_key, old_master_unlock_key)?;
         let encrypted_vault_keys = vault_keys
             .into_iter()
             .filter(|(_, encrypted_vault_key)| is_owner_vault_key(encrypted_vault_key))
             .map(|(vault_id, encrypted_vault_key)| {
-                let (encrypted_vault_key, context) = reseal_owner_vault_key(
+                // The Vault, the User and the key version stay, because the Vault is read with them.
+                let (vault_key, context) = open_owner_vault_key(
                     encrypted_vault_key,
                     vault_id,
                     user_id,
                     old_master_unlock_key,
-                    new_master_unlock_key,
                 )?;
+                let vault_key_version = i32::try_from(context.key_version).map_err(|_| {
+                    RuntimeError::invariant("a Vault key names an impossible version")
+                })?;
+                if !is_current(vault_id, vault_key_version, &vault_key) {
+                    return Err(RuntimeError::new(
+                        RuntimeErrorCode::VaultKeyUnconfirmed,
+                        "the Server named an older key of a Vault than this Device knows",
+                    ));
+                }
+                let resealed =
+                    encrypt_vault_key_with_muk(&vault_key, new_master_unlock_key, &context);
                 Ok(EncryptedVaultKeyRequest {
                     vault_id: context.vault_id,
-                    encrypted_vault_key,
+                    encrypted_vault_key: resealed
+                        .map_err(|_| RuntimeError::invariant("Vault key could not be sealed"))?,
                     // The Server refuses a key that was replaced since it was read.
-                    vault_key_version: i32::try_from(context.key_version).map_err(|_| {
-                        RuntimeError::invariant("a Vault key names an impossible version")
-                    })?,
+                    vault_key_version,
                 })
             })
             .collect::<Result<_, RuntimeError>>()?;
@@ -240,26 +253,6 @@ pub(crate) fn open_owner_vault_key(
         )
     })?;
     Ok((Zeroizing::new(vault_key), expected))
-}
-
-/// Seals an owner's Vault key for a new master unlock key. The Vault, the User and the key version stay,
-/// because the Vault is read with them. The context comes back with the key: it names that version.
-fn reseal_owner_vault_key(
-    encrypted_vault_key: &str,
-    vault_id: &str,
-    user_id: &str,
-    old_master_unlock_key: &[u8; 32],
-    new_master_unlock_key: &[u8; 32],
-) -> Result<(String, VaultKeyWrapContext), RuntimeError> {
-    let (vault_key, context) = open_owner_vault_key(
-        encrypted_vault_key,
-        vault_id,
-        user_id,
-        old_master_unlock_key,
-    )?;
-    let resealed = encrypt_vault_key_with_muk(&vault_key, new_master_unlock_key, &context)
-        .map_err(|_| RuntimeError::invariant("Vault key could not be sealed"))?;
-    Ok((resealed, context))
 }
 
 fn read_envelope(value: &str) -> Result<EncryptedData, RuntimeError> {

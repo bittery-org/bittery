@@ -419,6 +419,8 @@ impl Runtime {
                     .map(|vault| (&*vault.vault_id, &*vault.encrypted_vault_key)),
                 &old_master_unlock_key,
                 &credentials.master_unlock_key,
+                // Somebody who recovers starts from what the Server says.
+                |_, _, _| true,
             )?;
             request.encrypted_private_key = sealed.encrypted_private_key;
             request.encrypted_vault_keys = sealed.encrypted_vault_keys;

@@ -145,6 +145,11 @@ impl Runtime {
                             // it. Only a refresh can tell, and this may be the last copy.
                             state.needs_refresh = true;
                             is_here = false;
+                        } else if outcome == Outcome::Applied && lacks(&fetched, operation) {
+                            // It says that it has taken the change, and still has an older content. The refresh
+                            // keeps the change, and the person decides.
+                            state.needs_refresh = true;
+                            is_here = false;
                         } else {
                             is_here = take_item(state, keys, item_id, &fetched);
                         }
@@ -335,4 +340,13 @@ fn read_outcome(operation: &OperationRecord, outcome: WireOutcome) -> Outcome {
 fn rejected(code: impl Serialize) -> Outcome {
     let code = serde_json::to_value(code).and_then(serde_json::from_value);
     Outcome::Rejected(code.unwrap_or(RejectionCode::Refused))
+}
+
+fn lacks(fetched: &FetchedItem, operation: &OperationRecord) -> bool {
+    match (fetched, &operation.overlay) {
+        (FetchedItem::Here(item), Some(own)) => {
+            item.is_older_than(own.version, own.encryption_version)
+        }
+        _ => false,
+    }
 }

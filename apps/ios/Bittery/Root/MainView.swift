@@ -49,7 +49,7 @@ struct MainView: View {
 		_security = State(initialValue: SecurityModel(core: core, accountId: id, messages: messages))
 		let memory = VaultMemory(accountId: id)
 		_deeds = State(initialValue: VaultDeeds(core: core, accountId: id, messages: messages, memory: memory))
-		_team = State(initialValue: TeamModel(core: core, accountId: id, messages: messages, memory: memory))
+		_team = State(initialValue: TeamModel(core: core, accountId: id, messages: messages))
 		_unsaved = State(initialValue: UnsavedModel(core: core, accountId: id, messages: messages))
 		_pictures = State(initialValue: Pictures(core: core, iconServer: account.iconServer))
 	}

@@ -200,6 +200,8 @@ pub(super) struct ServerState {
     pub(super) renewals: usize,
     /// Requests whose method and path contain this get this answer, whatever they ask for.
     pub(super) strange: Option<(String, Value)>,
+    /// Says that it has taken an edit, counts it, and keeps the content that it had.
+    pub(super) keeps_old_content: bool,
     /// Requests that were refused because of their Session.
     pub(super) refused_sessions: usize,
     pub(super) vaults: Vec<ServerVault>,
@@ -999,6 +1001,7 @@ impl ServerState {
             );
         }
         let now = super::create::rfc3339(self.now_ms).unwrap();
+        let keeps_old_content = self.keeps_old_content;
         let item = self.item_mut(item_id).unwrap();
         item.version += 1;
         item.updated_at = now.clone();
@@ -1010,6 +1013,7 @@ impl ServerState {
                 take_sealed(item, body);
                 move_files(item, body);
             }
+            _ if keeps_old_content => {}
             _ => take_sealed(item, body),
         }
         let answer = applied(item);
@@ -1543,6 +1547,7 @@ impl TestServer {
                 now_ms: super::test_runtime::START_MS,
                 renewals: 0,
                 strange: None,
+                keeps_old_content: false,
                 team: Default::default(),
                 refused_sessions: 0,
                 vaults: Vec::new(),

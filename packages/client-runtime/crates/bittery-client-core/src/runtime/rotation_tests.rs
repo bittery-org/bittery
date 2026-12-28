@@ -49,6 +49,8 @@ struct Behaviour {
     /// How many finalizations find a stale plan.
     stale: usize,
     lose_finalize_replies: usize,
+    /// Answers that the key is replaced, and changes nothing.
+    only_claims_to_replace: bool,
     plans_unreachable: bool,
     member_is_gone: bool,
     names_no_vault: bool,
@@ -103,6 +105,9 @@ impl VaultServer {
         let mut state = self.state.lock().unwrap();
         let plan = state.plans.get(plan_id).expect("the plan exists");
         let result = json!({ "vaultId": TEST_VAULT_ID, "keyVersion": plan.expected_version + 1 });
+        if behaviour.only_claims_to_replace {
+            return completed(200, serde_json::to_vec(&result).unwrap());
+        }
         if state.vault.key_version == plan.expected_version {
             if behaviour.stale > 0 {
                 behaviour.stale -= 1;
@@ -379,6 +384,7 @@ async fn setup(behaviour: Behaviour) -> Setup {
     let vault = Arc::new(server.state.lock().unwrap().vault.clone());
     runtime.edit_account(&seed.account_id, |state| {
         state.vaults.insert(vault.id.clone(), Arc::clone(&vault));
+        state.confirm_members(&vault.id, ["member-2".into(), "member-3".into()]);
     });
     Setup {
         runtime,
@@ -533,6 +539,47 @@ async fn a_stale_plan_starts_over_at_most_three_times() {
         }
         setup.runtime.close().await;
     }
+}
+
+/// Whoever lost access knows the old key. The Server says that it has the new one, and hands out the old.
+#[tokio::test]
+async fn nothing_is_sealed_under_the_old_key_after_a_replacement() {
+    let setup = setup(Behaviour {
+        only_claims_to_replace: true,
+        ..Behaviour::default()
+    })
+    .await;
+
+    setup.replace().await.unwrap();
+
+    assert_eq!(setup.server_version(), 1);
+    assert_eq!(setup.vault().key_version, 1);
+    let create = RuntimeRequest::CreateItem {
+        account_id: setup.account_id.clone(),
+        vault_id: TEST_VAULT_ID.into(),
+        draft: draft(),
+    };
+    let refused = setup.request(create).await.unwrap_err();
+    assert_eq!(refused.code, RuntimeErrorCode::VaultKeyUnconfirmed);
+    setup.runtime.close().await;
+}
+
+/// An older content in the plan would replace the newer one for everybody.
+#[tokio::test]
+async fn a_plan_with_an_older_content_than_here_replaces_nothing() {
+    let setup = setup(Behaviour::default()).await;
+    setup.runtime.edit_account(&setup.account_id, |state| {
+        let item = state.items.get_mut("item-existing").unwrap();
+        let item = Arc::make_mut(item);
+        item.version += 1;
+        item.encryption_version += 1;
+    });
+
+    let refused = setup.replace().await.unwrap_err();
+
+    assert_eq!(refused.code, RuntimeErrorCode::RetryableTransport);
+    assert_eq!(setup.server_version(), 1);
+    setup.runtime.close().await;
 }
 
 #[tokio::test]

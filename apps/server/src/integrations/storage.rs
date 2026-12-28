@@ -126,10 +126,37 @@ pub(super) fn resolve_public_url(cdn_url: Option<&str>, key: &str) -> Option<Str
 
 /// Where browsers send and fetch files. The Web app may only connect there if its page says so.
 pub(crate) fn storage_origin(config: &S3Config) -> Result<String, StorageError> {
-    Ok(object_url(config, "")?.origin().ascii_serialization())
+    Ok(bucket_url(config)?.origin().ascii_serialization())
+}
+
+/// Names come from the Server itself. Still, one that could lead somewhere else has no place in any storage:
+/// an address drops tabs and line breaks, so two dots with a tab between them would leave their folder.
+pub(crate) fn is_plain_key(key: &str) -> bool {
+    key.split('/').all(|part| {
+        !part.is_empty()
+            && !part.starts_with('.')
+            && part
+                .bytes()
+                .all(|sign| sign.is_ascii_alphanumeric() || b"-_.".contains(&sign))
+    })
 }
 
 fn object_url(config: &S3Config, key: &str) -> Result<Url, StorageError> {
+    if !is_plain_key(key) {
+        return Err(StorageError::InvalidConfig("the name of a file".to_owned()));
+    }
+    let mut url = bucket_url(config)?;
+    url.path_segments_mut()
+        .map_err(|()| not_a_base())?
+        .extend(key.split('/'));
+    Ok(url)
+}
+
+fn not_a_base() -> StorageError {
+    StorageError::InvalidConfig("storage endpoint cannot be a base URL".into())
+}
+
+fn bucket_url(config: &S3Config) -> Result<Url, StorageError> {
     let mut url = Url::parse(config.endpoint.trim())
         .map_err(|error| StorageError::InvalidConfig(error.to_string()))?;
     let bucket = config.bucket.trim_matches('/');
@@ -139,15 +166,10 @@ fn object_url(config: &S3Config, key: &str) -> Result<Url, StorageError> {
             .map_err(|error| StorageError::InvalidConfig(error.to_string()))?;
     }
     {
-        let mut segments = url.path_segments_mut().map_err(|_| {
-            StorageError::InvalidConfig("storage endpoint cannot be a base URL".into())
-        })?;
+        let mut segments = url.path_segments_mut().map_err(|()| not_a_base())?;
         segments.pop_if_empty();
         if !config.is_bucket_in_host {
             segments.push(bucket);
-        }
-        for segment in key.trim_start_matches('/').split('/') {
-            segments.push(segment);
         }
     }
     Ok(url)
@@ -572,18 +594,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_name_that_leads_somewhere_else_is_never_signed() {
+        let storage = storage("https://storage.example.invalid");
+        for key in [
+            "vaults/.\t./secret",
+            "vaults/../secret",
+            "vaults//secret",
+            "",
+            "a b",
+        ] {
+            assert!(
+                storage.presign_download(key, None).await.is_err(),
+                "{key:?}"
+            );
+            assert!(storage.head(key).await.is_err(), "{key:?}");
+        }
+    }
+
+    #[tokio::test]
     async fn presigned_upload_uses_path_style_bucket_and_signed_content_type() {
         let result = storage("https://storage.example.invalid")
-            .presign_upload("vaults/user_123/avatar file.png", "image/png", None, None)
+            .presign_upload("vaults/user_123/avatar.png", "image/png", None, None)
             .await
             .expect("presigned upload should be created");
         let url = Url::parse(&result).expect("upload URL should parse");
         let params = url.query_pairs().collect::<Vec<_>>();
 
-        assert_eq!(
-            url.path(),
-            "/bittery-test/vaults/user_123/avatar%20file.png"
-        );
+        assert_eq!(url.path(), "/bittery-test/vaults/user_123/avatar.png");
         assert_eq!(
             params
                 .iter()

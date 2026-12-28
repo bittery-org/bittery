@@ -102,7 +102,6 @@ final class VaultDeeds {
 		await run([member.userId]) {
 			let request = RuntimeRequest.removeVaultMember(accountId: accountId, userId: member.userId, vaultId: vault.vaultId)
 			guard case .memberRemoved(let membersChanged, let due, let dueForOthers)? = await answer(to: request) else { return }
-			if membersChanged { memory.rememberKnown(vault) }
 			let rest: LocalizedStringResource? =
 				membersChanged ? .membersStrangersFirst : !due.isEmpty || dueForOthers > 0 ? .membersKeyDue : nil
 			let done = LocalizedStringResource.membersRemoved(name: firstName(member.name), vault: vault.name)
@@ -117,9 +116,7 @@ final class VaultDeeds {
 			case .succeeded(.vaultKeyLeavesUnreadable(let count, _)):
 				unreadable = UnreadableItems(count: count, vault: vault, onLook: onLook)
 			case .succeeded: messages.say(.vaultKeyNoticeToastReplaced)
-			case .failed(let error) where error.code == .vaultMembersChanged:
-				memory.rememberKnown(vault)
-				onLook()
+			case .failed(let error) where error.code == .vaultMembersChanged: onLook()
 			case .failed(let error): tell(error.code)
 			}
 		}
@@ -129,6 +126,13 @@ final class VaultDeeds {
 		await done(vault.vaultId, .confirmVaultKey(accountId: accountId, keyId: keyId, vaultId: vault.vaultId)) {
 			memory.refuse(keyId, false)
 			messages.say(.keyTalkConfirmed(vault: vault.name))
+		}
+	}
+
+	/// The person has looked at the list and says that these people belong in the Vault.
+	func confirm(_ people: [VaultMemberProjection], in vault: VaultProjection) async {
+		await run([vault.vaultId]) {
+			_ = await answer(to: .confirmVaultMembers(accountId: accountId, userIds: people.map(\.userId), vaultId: vault.vaultId))
 		}
 	}
 

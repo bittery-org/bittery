@@ -25,7 +25,7 @@ mod work;
 pub(crate) use account::{
     AccountState, AuthorityAttachmentRecord, AuthorityItemCategory, AuthorityItemRecord,
     AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType, DeviceNotesRecord,
-    FormerMemberRecord, SyncCursor, TravelPolicy, VaultMember,
+    FormerMemberRecord, KnownKey, SyncCursor, TravelPolicy, VaultMember,
 };
 #[cfg(any(test, feature = "binding-test-harness"))]
 pub(crate) use memory::InMemoryReplica;

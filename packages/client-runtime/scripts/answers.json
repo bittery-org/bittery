@@ -21,6 +21,7 @@
 	"completeSignup": ["signupCompleted"],
 	"confirmServerKey": ["serverSearched"],
 	"confirmVaultKey": ["vaultKeyConfirmed"],
+	"confirmVaultMembers": ["vaultMembersConfirmed"],
 	"convertVaultType": ["vaultChanged"],
 	"countPasswordsSeen": ["passwordsSeenCounted"],
 	"countTwins": ["twinsCounted"],

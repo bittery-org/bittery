@@ -191,6 +191,7 @@ fn shown_vaults(
             before.vaults == state.vaults
                 && before.new_vaults == state.new_vaults
                 && before.trusted_keys().eq(state.trusted_keys())
+                && before.known_members == state.known_members
         });
     if is_same {
         return previous;
