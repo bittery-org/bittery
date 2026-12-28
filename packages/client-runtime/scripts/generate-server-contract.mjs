@@ -20,6 +20,7 @@ const outputPath = path.join(
 
 export const ROOT_ALLOWLIST = Object.freeze([
 	"ApiMetadata",
+	"BackupStatus",
 	"EmailCheckRequest",
 	"EmailCheckResponse",
 	"BootstrapItemsResponse",
@@ -495,6 +496,12 @@ function renderSchema(name, schema) {
 		);
 	return [
 		"#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]",
+		...(name === "BackupStatus"
+			? [
+					"#[derive(Debug, Eq)]",
+					'#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]',
+				]
+			: []),
 		"#[serde(deny_unknown_fields)]",
 		`pub struct ${rustTypeName(name)} {`,
 		...fields,

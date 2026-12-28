@@ -20,6 +20,7 @@ export type SettingId =
 	| "words"
 	| "devices"
 	| "import"
+	| "backups"
 	| "export"
 	| "travel"
 	| "delete";

@@ -155,6 +155,11 @@ impl Runtime {
                     account_id: account_id.clone(),
                     revision: access.revision,
                     accounts,
+                    pending_local_changes: if account_id.is_none() {
+                        self.pending_local_changes_in(access)
+                    } else {
+                        None
+                    },
                     closed: self.is_closed(),
                 })
             }

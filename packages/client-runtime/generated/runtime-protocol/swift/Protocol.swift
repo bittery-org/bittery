@@ -2425,6 +2425,7 @@ struct RuntimeStatusProjection: Decodable, Hashable, Sendable, Unprinted {
 	var accountId: String?
 	var accounts: [AccountStatus]
 	var closed: Bool
+	var pendingLocalChanges: Int? = nil
 	var revision: String
 }
 

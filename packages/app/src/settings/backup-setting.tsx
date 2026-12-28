@@ -1,0 +1,136 @@
+import { useRuntimeSession } from "@bittery/client-runtime/react";
+import { useI18n } from "@bittery/i18n/react";
+import { Button, Still } from "@bittery/ui";
+import { IconFileLock } from "@bittery/ui/icons";
+import { useState } from "react";
+import { useBackups } from "../admin/backup-row";
+import { isLocalServer } from "../local-server";
+import { useAttempt } from "../outside/use-attempt";
+import { usePlatform } from "../platform";
+import {
+	SettingEnd,
+	SettingForm,
+	SettingRow,
+	SettingText,
+} from "./setting-row";
+
+interface Actions {
+	choose: (accountId: string) => Promise<boolean>;
+	save: (accountId: string) => Promise<void>;
+	move: (accountId: string) => Promise<void>;
+}
+
+export function BackupSetting(actions: Actions) {
+	return isLocalServer(usePlatform().serverUrl) ? (
+		<LocalBackups {...actions} />
+	) : null;
+}
+
+function LocalBackups(actions: Actions) {
+	const { m } = useI18n();
+	const { detail, status, refresh } = useBackups();
+	return (
+		<SettingRow
+			id="backups"
+			sign={<IconFileLock />}
+			name={m.backup_title()}
+			state={detail}
+		>
+			<BackupForm
+				actions={actions}
+				enabled={status?.enabled ?? false}
+				detail={detail}
+				available={status !== null && !status.failed}
+				refresh={refresh}
+			/>
+		</SettingRow>
+	);
+}
+
+function BackupForm({
+	actions,
+	enabled,
+	detail,
+	available,
+	refresh,
+}: {
+	actions: Actions;
+	enabled: boolean;
+	detail: string;
+	available: boolean;
+	refresh: () => Promise<void>;
+}) {
+	const { m } = useI18n();
+	const session = useRuntimeSession();
+	const [error, setError] = useState(false);
+	const attempt = useAttempt();
+	if (session.state !== "unlocked" || !session.accountId) return null;
+	const id = session.accountId;
+	const pending = session.pendingLocalChanges;
+	const run = (work: () => Promise<void>) =>
+		void attempt.run(async () => {
+			setError(false);
+			try {
+				await work();
+			} catch {
+				setError(true);
+			} finally {
+				await refresh();
+			}
+		});
+	return (
+		<SettingForm onSubmit={() => {}}>
+			<SettingText>{m.backup_explain()}</SettingText>
+			<SettingText role="status">
+				{attempt.isRunning ? m.backup_working() : detail}
+			</SettingText>
+			{pending == null && (
+				<SettingText role="status">{m.backup_check_changes()}</SettingText>
+			)}
+			{pending != null && pending > 0 && (
+				<SettingText role="status">
+					{m.backup_pending({ count: String(pending) })}
+				</SettingText>
+			)}
+			{error && (
+				<p role="alert" className="text-danger-ink">
+					{m.backup_action_failed()}
+				</p>
+			)}
+			<Still isStill={attempt.isRunning}>
+				{enabled && <SettingText>{m.backup_move_explain()}</SettingText>}
+				<SettingEnd>
+					{enabled && (
+						<Button
+							type="button"
+							disabled={!available || pending !== 0}
+							onClick={() => run(() => actions.move(id))}
+						>
+							{m.backup_move()}
+						</Button>
+					)}
+					<Button
+						type="button"
+						variant={enabled ? "quiet" : "main"}
+						onClick={() =>
+							run(async () => {
+								await actions.choose(id);
+							})
+						}
+					>
+						{enabled ? m.backup_change() : m.backup_choose()}
+					</Button>
+					{enabled && (
+						<Button
+							type="button"
+							variant="main"
+							onClick={() => run(() => actions.save(id))}
+						>
+							{m.backup_now()}
+						</Button>
+					)}
+				</SettingEnd>
+			</Still>
+		</SettingForm>
+	);
+}

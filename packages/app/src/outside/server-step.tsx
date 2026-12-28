@@ -28,9 +28,11 @@ import { useAttempt } from "./use-attempt";
 /** Nothing is installed or contacted before the person chooses. */
 export function ChooseServer({
 	onStart,
+	onRestore,
 	onAddress,
 	onBack,
 }: {
+	onRestore?: () => void;
 	onStart: () => Promise<void>;
 	onAddress: () => void;
 	onBack?: () => void;
@@ -67,6 +69,16 @@ export function ChooseServer({
 					<IconGlobe />
 					{m.desktop_existing_server()}
 				</Button>
+				{onRestore && (
+					<Button
+						variant="quiet"
+						size="wide"
+						disabled={starting.isRunning}
+						onClick={onRestore}
+					>
+						{m.backup_restore()}
+					</Button>
+				)}
 			</div>
 			{onBack && (
 				<QuietLinks>

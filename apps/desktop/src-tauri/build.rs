@@ -5,7 +5,25 @@ fn main() {
         println!("cargo:rerun-if-changed={path}");
         let messages = std::fs::read(path).expect("read app messages");
         let messages: serde_json::Value = serde_json::from_slice(&messages).expect("app messages");
-        for key in ["desktop_tray_show", "desktop_tray_quit"] {
+        for key in [
+            "desktop_tray_show",
+            "desktop_tray_quit",
+            "backup_write_key",
+            "backup_key",
+            "backup_retry_move",
+            "backup_retry_restore",
+            "backup_recheck",
+            "backup_replace_drive",
+            "backup_retired",
+            "backup_confirm_copy",
+            "cancel",
+            "backup_move_confirm",
+            "backup_moved",
+            "backup_move_claimed",
+            "backup_move_failed",
+            "backup_take_move",
+            "backup_recover",
+        ] {
             let label = messages[key].as_str().expect("tray label");
             println!("cargo:rustc-env={key}_{locale}={label}");
         }
@@ -32,6 +50,10 @@ fn main() {
         "connect_browsers",
         "copy_to_clipboard",
         "has_key",
+        "choose_backup_folder",
+        "back_up_now",
+        "move_server",
+        "restore_backup",
         "abandon_local_setup",
         "resume_local_server",
         "restart",

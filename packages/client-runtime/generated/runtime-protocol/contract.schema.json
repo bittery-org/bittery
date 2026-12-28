@@ -682,6 +682,45 @@
         "totpSecret"
       ]
     },
+    "BackupStatus": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "externalDatabase": {
+          "type": "boolean"
+        },
+        "externalSecrets": {
+          "type": "boolean"
+        },
+        "externalStorage": {
+          "type": "boolean"
+        },
+        "failed": {
+          "type": "boolean"
+        },
+        "lastBackup": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stale": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "externalDatabase",
+        "externalSecrets",
+        "externalStorage",
+        "failed",
+        "lastBackup",
+        "stale"
+      ]
+    },
     "BiometricAccountAvailability": {
       "type": "object",
       "properties": {
@@ -7784,6 +7823,24 @@
           ]
         },
         {
+          "description": "Online-only, only for Server administrators. Never includes a path or a key.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "readBackupStatus"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
+          ]
+        },
+        {
           "description": "The whole address of the Server, and whether share links open without it. Online-only.",
           "type": "object",
           "properties": {
@@ -11451,6 +11508,23 @@
         {
           "type": "object",
           "properties": {
+            "status": {
+              "$ref": "#/$defs/BackupStatus"
+            },
+            "type": {
+              "type": "string",
+              "const": "backupStatus"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "status"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "type": {
               "type": "string",
               "const": "shareLinksOpenSet"
@@ -13105,6 +13179,15 @@
         },
         "closed": {
           "type": "boolean"
+        },
+        "pendingLocalChanges": {
+          "description": "Device-wide readiness for a local Server move. Only an explicit zero permits moving.\nOmit the count if an Account cannot be checked or Travel mode is on.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "maximum": 4294967295,
+          "minimum": 0
         },
         "revision": {
           "type": "string",

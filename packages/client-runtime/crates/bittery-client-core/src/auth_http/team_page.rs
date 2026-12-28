@@ -10,6 +10,7 @@ pub(crate) enum TeamPageHttpRoute<'a> {
     Page(ServerList<'a>, Option<&'a str>),
     MemberAccess(&'a str, &'a str),
     ServerAddress,
+    BackupStatus,
     AuditEvents(AuditEventsFilter<'a>, Option<&'a str>, u32),
 }
 
@@ -78,6 +79,9 @@ impl AuthHttpClient<'_> {
                 false,
                 None,
             ),
+            TeamPageHttpRoute::BackupStatus => {
+                (self.endpoint(&["api", "v1", "backups"])?, false, None)
+            }
             TeamPageHttpRoute::ServerAddress => {
                 (self.endpoint(&["api", "v1", "door"])?, false, None)
             }
