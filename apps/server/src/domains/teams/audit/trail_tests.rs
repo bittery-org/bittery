@@ -264,7 +264,10 @@ async fn what_happened_before_a_vault_came_into_the_team_stays_hidden() {
 
 #[tokio::test]
 async fn the_log_has_every_change_of_an_item_its_files_and_the_team() {
-    let storage = Arc::new(RecordingObjectStorage::succeeding_with_object_size(102));
+    let size = bittery_crypto_core::attachment_blob::sealed_attachment_length(4).unwrap();
+    let storage = Arc::new(RecordingObjectStorage::succeeding_with_object_size(
+        size.try_into().unwrap(),
+    ));
     with_api_test_app_state(
         "audit_trail_everything",
         |state| state.with_object_storage(storage),
