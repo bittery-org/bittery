@@ -124,7 +124,9 @@ resets their local data.
 and what is stored is shown. A refresh (`runtime/sync.rs`) collects every page first and replaces the
 Vaults and Items at once, together with the Travel policy and the proof of a new Vault key
 (`runtime/confirmed_keys.rs`). Whatever seals or shares under a Vault key takes it from
-`vault_key::sealing_key`, which refuses one that is not confirmed. Reading uses `unwrap_vault_key`.
+`vault_key::sealing_key`, which refuses one that is not confirmed. Reading uses `unwrap_vault_key`. A Vault
+that was here keeps its key and its Items until the new key is confirmed (`AuthorityVaultRecord::offered_key`),
+and nothing of a Vault without a confirmed key goes into a page or an app (`ShownVaults::is_confirmed`).
 
 A new Vault can be used before the Server has it, because everything about it was made here. `new_vaults` has those
 that still wait. They come from their `CreateVault` whenever an Account is read or changed, so `vaults` stays what the
@@ -199,7 +201,8 @@ nothing about the key keeps it, and an empty one takes it away (`runtime/item_to
 A Favorite belongs to the person and not to the Item. Starring is accepted work like any other, but it
 names no version and raises none, so the edits before and after it do not notice it.
 
-`runtime/passkeys.rs` finds, creates and uses passkeys. A host says where a request comes from, which it takes from
+`runtime/passkeys.rs` finds, creates and uses passkeys, for the connection of a browser and for the system of a
+phone. No request of a page does that. A host says where a request comes from, which it takes from
 the browser or the system, and shows the choice. Core decides which relying party that origin speaks for,
 writes the client data itself and signs. The private key is opened there and stays there. The counter is
 always 0. A website hears "user verified" only when the master password came along with the request, and
