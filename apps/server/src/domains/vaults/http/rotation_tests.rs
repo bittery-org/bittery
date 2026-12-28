@@ -530,7 +530,7 @@ async fn items_come_in_byte_order() {
     with_api_test_app("rotation_item_order", |app| async move {
         seed(&app.pool).await;
         for id in ["B", "a", "C", "_"] {
-            seed_item(&app.pool, id, "vault", "login", "data", "iv", "member").await;
+            seed_item(&app.pool, id, "vault", "login", "old-data", "iv", "member").await;
         }
         let plan = staged_plan(&app, "alice").await;
         let mut seen = Vec::new();
@@ -660,6 +660,38 @@ async fn a_page_of_outputs_is_stored_as_a_whole_or_not_at_all() {
             .unwrap();
         let one = |id: &str| (id.to_owned(), vault_key_for_member("one"));
         assert_eq!(stored, [one("admin"), one("member")]);
+    })
+    .await;
+}
+
+/// Otherwise a new key could bring any size into a Vault, however full it is.
+#[tokio::test]
+async fn a_new_key_makes_no_item_larger() {
+    with_api_test_app("rotation_size", |app| async move {
+        seed(&app.pool).await;
+        let plan = staged_plan(&app, "alice").await;
+        let (id, stored): (String, String) =
+            sqlx::query_as("SELECT id, encrypted_data FROM item WHERE vault_id = 'vault' LIMIT 1")
+                .fetch_one(&app.pool)
+                .await
+                .unwrap();
+        let sealed = |data: String| {
+            json!({ "encryptedData": data, "encryptionIv": "new-iv", "encryptionAlgorithm": "AES-GCM-AAD-V1" })
+        };
+        query("UPDATE vault_key_rotation_plan_record SET output = NULL WHERE plan_id = $1 AND entity_id = $2")
+            .bind(&plan)
+            .bind(&id)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        for (length, status) in [
+            (stored.len() + 1, StatusCode::BAD_REQUEST),
+            (stored.len(), StatusCode::NO_CONTENT),
+        ] {
+            let page = output(&id, sealed("z".repeat(length)));
+            let answer = stage(&app, "alice", &plan, "item", page).await;
+            assert_eq!(answer.status, status, "{}", answer.body);
+        }
     })
     .await;
 }

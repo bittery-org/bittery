@@ -221,6 +221,40 @@ async fn an_entry_keeps_the_name_that_somebody_had() {
     .await;
 }
 
+/// Neither the address nor the later name of somebody who has left is the business of the Team.
+#[tokio::test]
+async fn the_log_has_no_address_and_no_later_name_of_whoever_has_left() {
+    let without_mail = |state| {
+        crate::test_support::with_test_config(state, &[("BITTERY_ENABLE_DEV_AUTH_STUBS", "false")])
+    };
+    with_api_test_app_state("audit_trail_left", without_mail, |app| async move {
+        seed(&app.pool).await;
+        make_link(&app, "bob", "router", TOKEN).await;
+        open_link(&app, TOKEN).await;
+        let changed = json!({
+            "newEmail": "private-bob@example.com", "srpSalt": "aa", "srpVerifier": "bb",
+            "encryptedPrivateKey": "private", "encryptedVaultKeys": [],
+            "kdfParams": crate::test_support::current_kdf_params()
+        });
+        let path = "users/me/email-changes";
+        send(&app, "bob", Method::POST, path, Some(changed)).await;
+        let bob = "teams/team/members/bob";
+        send(&app, "alice", Method::DELETE, bob, None).await;
+        query("UPDATE \"user\" SET name = 'Later Name' WHERE id = 'bob'")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        let events = json!(log(&app, "alice", "").await).to_string();
+        assert!(!events.contains("private-bob@example.com"), "{events}");
+        assert!(!events.contains("Later Name"), "{events}");
+        assert!(
+            events.contains("\"createdByName\":\"Bob Example\""),
+            "{events}"
+        );
+    })
+    .await;
+}
+
 /// A Vault can come into the Team with links that were opened before.
 #[tokio::test]
 async fn what_happened_before_a_vault_came_into_the_team_stays_hidden() {

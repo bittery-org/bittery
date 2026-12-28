@@ -19,7 +19,7 @@ pub(super) static FAKE_SRP_VERIFIER: LazyLock<String> =
 use crate::{
     db::enums::{VaultRole, VaultType},
     db::pages::{page_ids, Page, PageWeight, PAGE_QUERY_BYTES},
-    domains::sessions::service::RequestMetadata,
+    domains::sessions::service::{RequestMetadata, VerifiedSession},
     error::AppError,
     integrations::storage,
     shared::{
@@ -73,10 +73,15 @@ pub(crate) async fn start_login(
     let normalized_email_hash = hash_normalized_email(&normalized_email);
 
     let limiter = app_state.rate_limiter.as_ref();
+    let session = signed_in_device(app_state, request).await?;
+    let counted_for = match &session {
+        Some(session) => session_key(session),
+        None => request_ip_key(request),
+    };
     enforce_window_limit(
         limiter,
         rate_limit::SCOPE_LOGIN_START_IP,
-        &request_ip_key(request),
+        &counted_for,
         login_start_limit(&app_state.config.rate_limit),
     )
     .await?;
@@ -161,23 +166,33 @@ async fn count_as_refused(
     let config = &app_state.config.rate_limit;
     let email_hash = &attempt.normalized_email_hash;
     let address = request_ip_key(request);
-    let email_from_here = format!("{email_hash}:{address}");
-    let mut counts = vec![
-        (rate_limit::SCOPE_LOGIN_IP, address, login_ip_limit(config)),
-        (
+    let session = signed_in_device(app_state, request).await?;
+    let session = session.filter(|session| Some(&session.user_id) == attempt.user_id.as_ref());
+    // Strangers and neighbours can use up the others, and must not keep a device from unlocking that is signed in.
+    let counts = match session {
+        Some(session) => vec![(
             rate_limit::SCOPE_LOGIN_EMAIL_IP,
-            email_from_here,
+            session_key(&session),
             login_email_limit(config),
-        ),
-    ];
-    // Strangers can use up this one, and must not keep a device from unlocking that is signed in.
-    if !comes_from_a_signed_in_device(app_state, request, attempt).await? {
-        counts.push((
-            rate_limit::SCOPE_LOGIN_EMAIL,
-            email_hash.clone(),
-            LOGIN_EMAIL_EVERYWHERE_LIMIT,
-        ));
-    }
+        )],
+        None => vec![
+            (
+                rate_limit::SCOPE_LOGIN_IP,
+                address.clone(),
+                login_ip_limit(config),
+            ),
+            (
+                rate_limit::SCOPE_LOGIN_EMAIL_IP,
+                format!("{email_hash}:{address}"),
+                login_email_limit(config),
+            ),
+            (
+                rate_limit::SCOPE_LOGIN_EMAIL,
+                email_hash.clone(),
+                LOGIN_EMAIL_EVERYWHERE_LIMIT,
+            ),
+        ],
+    };
     let limiter = app_state.rate_limiter.as_ref();
     for (index, (scope, key, limit)) in counts.iter().enumerate() {
         let allowed = enforce_window_limit(limiter, scope, key, *limit).await;
@@ -190,17 +205,20 @@ async fn count_as_refused(
     Ok(counts)
 }
 
-/// Whether the attempt came with a live Session of the User that it is for.
-async fn comes_from_a_signed_in_device(
+/// The live Session that a sign-in came with, if any.
+async fn signed_in_device(
     app_state: &AppState,
     request: &RequestMetadata,
-    attempt: &DbLoginAttemptRow,
-) -> Result<bool, AppError> {
-    let Some(token) = &request.auth_token else {
-        return Ok(false);
-    };
-    let session = app_state.sessions.verify_token(token).await?;
-    Ok(session.is_some_and(|session| Some(session.user_id) == attempt.user_id))
+) -> Result<Option<VerifiedSession>, AppError> {
+    match &request.auth_token {
+        Some(token) => app_state.sessions.verify_token(token).await,
+        None => Ok(None),
+    }
+}
+
+/// Such a device has counters of its own.
+fn session_key(session: &VerifiedSession) -> String {
+    format!("session:{}", session.session_id)
 }
 
 async fn take_back(app_state: &AppState, counts: &[Counted]) -> Result<(), AppError> {

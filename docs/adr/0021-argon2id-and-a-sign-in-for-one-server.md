@@ -39,7 +39,7 @@ Server that the client means:
 
 The client sends the name when it begins, and the Server refuses one that is not its own before it looks at anything else
 (`SERVER_NAME_UNKNOWN`). It goes by its own TLS key, by `WEB_APP_URL`, and by the addresses in `CORS_ORIGIN`. An address of the same
-computer always counts, because nobody else can be there.
+computer counts only for a Server that is just for that computer, such as the one inside Desktop.
 
 **Consequence.** A Server that people reach under an address that it was not told takes no sign-in there. The message says whose job
 that is.

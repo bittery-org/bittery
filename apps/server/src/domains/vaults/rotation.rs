@@ -360,6 +360,9 @@ pub(crate) async fn stage_outputs(
         let is_own = output.id == user_id;
         validate_output(kind, &output.payload, expected_version, is_own)?;
     }
+    if kind == RecordKind::Item {
+        assert_no_larger(&mut transaction, outputs).await?;
+    }
     let payloads: Vec<String> = outputs
         .iter()
         .map(|output| output.payload.clone())
@@ -380,6 +383,30 @@ pub(crate) async fn stage_outputs(
         ));
     }
     transaction.commit().await.map_err(failed)
+}
+
+/// Another key makes no content longer. So a rotation takes no room, and a Vault that is full can have one. An Item that
+/// changes after this ends the plan.
+async fn assert_no_larger(
+    transaction: &mut Transaction<'_, Postgres>,
+    outputs: &[StagedOutput],
+) -> Result<(), AppError> {
+    let (ids, payloads): (Vec<&str>, Vec<&str>) = outputs
+        .iter()
+        .map(|output| (&*output.id, &*output.payload))
+        .unzip();
+    let grows: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM unnest($1::text[], $2::text[]) AS given(id, payload) JOIN item ON item.id = given.id WHERE octet_length(given.payload::jsonb->>'encryptedData') > octet_length(item.encrypted_data))",
+    )
+    .bind(&ids)
+    .bind(&payloads)
+    .fetch_one(&mut **transaction)
+    .await
+    .map_err(failed)?;
+    if grows {
+        return Err(AppError::bad_request("Invalid staged output"));
+    }
+    Ok(())
 }
 
 /// Content that nobody can open comes back as it is stored.

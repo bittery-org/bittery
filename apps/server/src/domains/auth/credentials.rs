@@ -8,7 +8,6 @@ use super::{
     CredentialsInput, EncryptedVaultKeyInput, StoreRecoveryKeyInput, UpdateEmailInput,
 };
 use bittery_crypto_core::normalize_email;
-use serde_json::{json, Value};
 use sqlx::{query, query_as, query_scalar, PgPool, Postgres, Transaction};
 
 use crate::{
@@ -181,7 +180,7 @@ pub(crate) async fn change_password(
     .fetch_one(transaction.as_mut())
     .await
     .map_err(|error| database_error(error, "Failed to date the password"))?;
-    log_change(&mut transaction, session, "password_changed", None).await?;
+    log_change(&mut transaction, session, "password_changed").await?;
     commit_change(transaction).await?;
     let new = NewCredential::MasterPassword;
     deliver_new_credential_notice(&app_state.config, &email, new, language);
@@ -211,7 +210,7 @@ pub(crate) async fn regenerate_secret_key(
             .fetch_one(transaction.as_mut())
             .await
             .map_err(|error| database_error(error, "Failed to update the Secret Key hint"))?;
-    log_change(&mut transaction, session, "secret_key_regenerated", None).await?;
+    log_change(&mut transaction, session, "secret_key_regenerated").await?;
     commit_change(transaction).await?;
     deliver_new_credential_notice(
         &app_state.config,
@@ -336,7 +335,6 @@ async fn log_change(
     transaction: &mut Transaction<'_, Postgres>,
     session: &VerifiedSession,
     action: &str,
-    metadata: Option<Value>,
 ) -> Result<(), AppError> {
     insert_audit_event(
         &mut **transaction,
@@ -344,7 +342,7 @@ async fn log_change(
         action,
         "user",
         &session.user_id,
-        metadata,
+        None,
     )
     .await
 }
@@ -426,8 +424,8 @@ async fn update_user_email_data(
         .await
         .map_err(|error| database_error(error, "Failed to update email"))?;
     announce_changed_member(&mut transaction, &session.user_id).await?;
-    let metadata = json!({ "newEmail": new_email });
-    log_change(&mut transaction, session, "email_changed", Some(metadata)).await?;
+    // Without the address, because the entry stays when the person leaves the Team.
+    log_change(&mut transaction, session, "email_changed").await?;
     commit_change(transaction).await?;
     Ok(old_email)
 }
@@ -459,7 +457,7 @@ async fn store_recovery_key_data(
     } else {
         "recovery_key_setup"
     };
-    log_change(&mut transaction, session, action, None).await?;
+    log_change(&mut transaction, session, action).await?;
     commit_change(transaction).await?;
     Ok(email)
 }

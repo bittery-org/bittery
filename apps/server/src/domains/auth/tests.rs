@@ -4539,13 +4539,22 @@ pub(super) async fn prove_login(
     email: &str,
     crypto: &AuthCryptoFixture,
 ) -> (String, serde_json::Value) {
+    prove_login_with(app, email, crypto, unauthenticated_json_headers()).await
+}
+
+async fn prove_login_with(
+    app: &ApiTestApp,
+    email: &str,
+    crypto: &AuthCryptoFixture,
+    headers: HeaderMap,
+) -> (String, serde_json::Value) {
     let ephemeral = build_login_ephemeral_fixture();
     let started = app
         .api_json(
             Method::POST,
             "/api/v1/auth/login-attempts",
             Some(json!({ "email": email, "clientPublicKey": ephemeral.public_key, "serverName": TEST_SERVER_NAME })),
-            unauthenticated_json_headers(),
+            headers,
         )
         .await;
     assert_eq!(started.status, StatusCode::CREATED, "{}", started.body);
@@ -4998,6 +5007,46 @@ async fn change_password_rolls_back_credentials_and_vault_keys_after_late_failur
         .await
         .expect("vault key should reload");
         assert_eq!(vault_key, "original-vault-key");
+    })
+    .await;
+}
+
+/// The computer that somebody sits at has the same name for everybody, so a program there could pass a sign-in on.
+#[tokio::test]
+async fn a_server_elsewhere_takes_no_sign_in_for_this_computer() {
+    with_api_test_app("sign_in_for_localhost", |app| async move {
+        let (person, _) = seed_sign_in(&app, "sign_in_for_localhost").await;
+        let ephemeral = bittery_crypto_core::SrpClient::default().generate_ephemeral();
+        let start = json!({ "email": person.email, "clientPublicKey": ephemeral.public, "serverName": "origin:http://localhost:9999" });
+        let path = "/api/v1/auth/login-attempts";
+        let answer = app.api_json(Method::POST, path, Some(start), headers_with_ip("203.0.113.10")).await;
+        assert_eq!(answer.status, StatusCode::FORBIDDEN);
+        assert_eq!(answer.body["code"], "SERVER_NAME_UNKNOWN");
+    })
+    .await;
+}
+
+/// Everybody in an office may share one address, and so may everybody behind a proxy.
+#[tokio::test]
+async fn a_neighbour_does_not_keep_a_signed_in_device_from_unlocking() {
+    let few = &[("RATE_LIMIT_LOGIN_IP", "2")];
+    with_rate_limit_test_app("neighbour", few, |app| async move {
+        let (person, crypto) = seed_sign_in(&app, "neighbour").await;
+        let own = app.issue_session(&person.user_id).await.token;
+        let home = "198.51.100.7";
+        for index in 0..25 {
+            let email = format!("nobody-{index}@example.com");
+            try_sign_in(&app, &email, home, WRONG_PROOF).await;
+        }
+        let mut headers = headers_with_ip(home);
+        headers.insert(AUTHORIZATION, format!("Bearer {own}").parse().unwrap());
+        let (attempt, proof) =
+            prove_login_with(&app, &person.email, &crypto, headers.clone()).await;
+        let path = format!("/api/v1/auth/login-attempts/{attempt}/finish");
+        let answer = app
+            .api_json(Method::POST, &path, Some(proof), headers)
+            .await;
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
     })
     .await;
 }

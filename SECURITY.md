@@ -284,7 +284,7 @@ Only refused sign-ins count, so nobody runs into a limit by signing in. The numb
 - **One address**: 20 refused sign-ins in 15 minutes, for all emails together, and 200 that are only started
 - **One email from everywhere**: 100 refused sign-ins in an hour
 
-The last number is high on purpose. Everybody who knows your email address can use it up, and until the hour is over the server refuses a new device of yours too. A device that is still signed in is not affected: it shows its session when you unlock it, and then only the first two numbers count. A browser has a session only as long as its tab is open. Guessing gains nothing from all this, because every try needs the Secret Key as well.
+The last number is high on purpose. Everybody who knows your email address can use it up, and until the hour is over the server refuses a new device of yours too. A device that is still signed in is not affected by any of these: it shows its session when you unlock it, and then only its own refused tries count, ten in 15 minutes. A browser has a session only as long as its tab is open. Guessing gains nothing from all this, because every try needs the Secret Key as well.
 
 A sign-in counts as refused before the server looks at it, and is taken back if it was right. So many tries at the same moment are no more than one after the other. An IPv6 address counts together with all others of its /64 network. The server stores the email address as a SHA-256 hash for this, and the IP address as it is. It deletes both two days after the last try.
 
@@ -292,7 +292,7 @@ A sign-in counts as refused before the server looks at it, and is taken back if 
 
 **Codes from an email** take five tries. The server counts each before it compares the code. A share link for one email address gets five codes in its life. Everything that somebody does with share links without an account is limited to 300 requests in 15 minutes for each address.
 
-**Whether an email address has an account** is not told. The first segment of the Secret Key, which a sign-in shows as a hint, exists for every address: where there is no account, the server makes one up that looks real and stays the same.
+**Whether an email address has an account** is not told. The first segment of the Secret Key, which a sign-in shows as a hint, exists for every address: where there is no account, the server makes one up that looks real and stays the same. There is one exception: on a server that sends no email, somebody who is signed in and wants to change their own address to one that is taken hears that it was not changed.
 
 ## Encryption Layers
 

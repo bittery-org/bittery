@@ -114,8 +114,8 @@ impl ServerConfig {
     }
 
     /// Whether a client that calls the Server like this means this one: by the key that a Device was paired with, by
-    /// the address that people open, or by another one that the operator has named. On its own computer the Server
-    /// goes by every name, because nobody else can be there.
+    /// the address that people open, or by another one that the operator has named. A Server that is only for its own
+    /// computer goes by every name of that, because nobody else can be there.
     pub(crate) fn is_called(&self, name: &str) -> bool {
         if let Some(key) = name.strip_prefix("key:") {
             return self.tls_spki_sha256.as_deref() == Some(key);
@@ -132,7 +132,9 @@ impl ServerConfig {
         };
         let others = self.cors_origin.iter().flat_map(|all| all.split(','));
         let mut own = others.chain([self.web_app_url.as_str()]);
-        is_here || own.any(|address| origin_of(address).is_some_and(|(own, _)| own == called))
+        let is_only_here = origin_of(&self.web_app_url).is_some_and(|(_, is_here)| is_here);
+        is_here && is_only_here
+            || own.any(|address| origin_of(address).is_some_and(|(own, _)| own == called))
     }
 
     pub(crate) fn bind_address_on(&self, port: u16) -> String {
@@ -1051,8 +1053,6 @@ mod tests {
             "origin:https://bittery.example.com",
             "origin:https://10.0.0.7:3000",
             "origin:https://vault.lan",
-            "origin:http://localhost:3000",
-            "origin:http://127.0.0.1:0",
         ] {
             assert!(server.is_called(own), "{own}");
         }
@@ -1065,6 +1065,9 @@ mod tests {
             "origin:https://BITTERY.example.com",
             "origin:https://localhost.evil.example",
             "origin:null",
+            // Others can be on the computer that somebody sits at, and this Server is somewhere else.
+            "origin:http://localhost:3000",
+            "origin:http://127.0.0.1:0",
             "bittery.example.com",
             "key:",
             &format!("key:{key}"),
@@ -1074,6 +1077,12 @@ mod tests {
         server.tls_spki_sha256 = Some(key.clone());
         assert!(server.is_called(&format!("key:{key}")));
         assert!(!server.is_called(&format!("key:{}", "cd".repeat(32))));
+
+        // One that nobody else reaches. Desktop calls its own Server by an address without a port.
+        server.web_app_url = ADDRESS_ON_THIS_COMPUTER.to_owned();
+        for here in ["http://localhost:3000", "http://127.0.0.1:0"] {
+            assert!(server.is_called(&format!("origin:{here}")), "{here}");
+        }
     }
 
     #[test]

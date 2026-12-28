@@ -141,7 +141,7 @@ async fn load_share_access_events(
     result_filter: &str,
 ) -> Result<Vec<ShareAccessEventRow>, AppError> {
     query_as::<_, ShareAccessEventRow>(
-		"SELECT sal.id, sal.share_link_id, sl.created_by_id, maker.name AS created_by_name, CASE WHEN maker.team_id = $1 THEN maker.email END AS created_by_email, sal.accessed_by_email, sal.success, sal.failure_reason, sal.tries, sal.accessed_at
+		"SELECT sal.id, sal.share_link_id, sl.created_by_id, COALESCE((SELECT made.user_name FROM audit_log made WHERE made.entity_id = sl.id AND made.action = 'share_created' LIMIT 1), CASE WHEN maker.team_id = $1 THEN maker.name END) AS created_by_name, CASE WHEN maker.team_id = $1 THEN maker.email END AS created_by_email, sal.accessed_by_email, sal.success, sal.failure_reason, sal.tries, sal.accessed_at
 		 FROM share_access_log sal
 		 INNER JOIN share_link sl ON sal.share_link_id = sl.id
 		 INNER JOIN item i ON i.id = sl.item_id
