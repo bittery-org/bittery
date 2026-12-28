@@ -90,7 +90,7 @@ Existing Emergency Kits still show the old address. The keys on them remain vali
 
 - Pass the `Bittery-Door` header and cookies through unchanged. The proxy must never add the header itself.
 - Keep request headers and cookies out of your logs. The bundled Caddy configuration filters out the secret header and the key in image URLs. Caddy omits cookies by default.
-- With `TRUST_PROXY_MODE=forwarded`, the proxy must write the visitor’s address into `X-Forwarded-For` on every request. If there are several in it, the last one counts. Only the proxy should be able to reach the server directly. See [Rate limits](/docs/self-hosting/configuration#rate-limits).
+- With `TRUST_PROXY_MODE=forwarded`, the proxy must write the visitor’s address into `X-Forwarded-For` on every request, either on its own or at the end. If there are several in it, the last one counts. Only the proxy should be able to reach the server directly. See [Rate limits](/docs/self-hosting/configuration#rate-limits).
 
 You don’t need proxy rules to allow or block individual paths. The server decides which requests to allow. A proxy may interpret the same path differently.
 

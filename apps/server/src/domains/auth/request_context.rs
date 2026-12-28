@@ -7,7 +7,7 @@ use axum::{
 };
 use std::{
     collections::HashMap,
-    net::SocketAddr,
+    net::{IpAddr, SocketAddr},
     sync::{Arc, Mutex},
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
@@ -134,41 +134,43 @@ fn id_header(request: &Request<axum::body::Body>, name: &str) -> Option<String> 
 
 /// Resolves the client address the per-IP rate limits key on.
 ///
-/// The forwarded-for headers are only consulted when `TRUST_PROXY_MODE` says the
-/// server sits behind a proxy that overwrites them; otherwise they are
-/// caller-controlled and a spoofed value would hand out a fresh limiter budget
-/// per request. Without that opt-in we use the TCP peer address, which the
-/// caller cannot forge.
+/// A header counts only when `TRUST_PROXY_MODE` says that a proxy writes it. Everybody could name themselves as they
+/// like there otherwise, and would get a new counter for each name. Whatever is no IP address is no name either, and then
+/// the other end of the connection counts, which nobody can make up.
 pub(crate) fn client_ip_address(
     mode: TrustProxyMode,
     request: &Request<axum::body::Body>,
 ) -> Option<String> {
-    if mode == TrustProxyMode::Cloudflare {
-        if let Some(connecting_ip) = header_value(request, "cf-connecting-ip") {
-            return Some(connecting_ip);
+    let from_the_proxy = match mode {
+        TrustProxyMode::None => None,
+        TrustProxyMode::Cloudflare => last_address(request, "cf-connecting-ip"),
+        // Where there is this header, a visitor may have written the other one.
+        TrustProxyMode::Forwarded if request.headers().contains_key("x-forwarded-for") => {
+            last_address(request, "x-forwarded-for")
         }
-    }
+        TrustProxyMode::Forwarded => last_address(request, "x-real-ip"),
+    };
+    let peer = || {
+        let peer = request.extensions().get::<ConnectInfo<SocketAddr>>();
+        peer.map(|ConnectInfo(address)| address.ip())
+    };
+    from_the_proxy
+        .or_else(peer)
+        .map(|address| address.to_string())
+}
 
-    if mode != TrustProxyMode::None {
-        // Many proxies add the address they see to what they were sent. So only the last one is from the proxy.
-        let forwarded = request.headers().get_all("x-forwarded-for");
-        if let Some(forwarded) = forwarded
-            .iter()
-            .next_back()
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.rsplit(',').next())
-            .map(|value| value.trim().to_owned())
-            .filter(|value| !value.is_empty())
-            .or_else(|| header_value(request, "x-real-ip"))
-        {
-            return Some(forwarded);
-        }
-    }
-
-    request
-        .extensions()
-        .get::<ConnectInfo<SocketAddr>>()
-        .map(|ConnectInfo(addr)| addr.ip().to_string())
+/// Many proxies add the address they see to what they were sent. So only the last one is from the proxy, whatever
+/// bytes stand before it. Some write a port as well, which is another one for each connection.
+fn last_address(request: &Request<axum::body::Body>, name: &str) -> Option<IpAddr> {
+    let last = request.headers().get_all(name).iter().next_back()?;
+    let last = last.as_bytes().rsplit(|byte| *byte == b',').next()?;
+    let last = std::str::from_utf8(last).ok()?.trim();
+    let without_brackets = || last.strip_prefix('[')?.strip_suffix(']')?.parse().ok();
+    let with_port = || last.parse::<SocketAddr>().ok().map(|address| address.ip());
+    last.parse()
+        .ok()
+        .or_else(with_port)
+        .or_else(without_brackets)
 }
 
 fn session_expiry_header_name() -> HeaderName {
@@ -179,13 +181,15 @@ fn session_expiry_header_name() -> HeaderName {
 mod tests {
     use axum::{
         body::{to_bytes, Body},
-        http::{Request, StatusCode},
+        extract::ConnectInfo,
+        http::{HeaderValue, Request, StatusCode},
         middleware,
         routing::get,
         Router,
     };
     use serde_json::Value;
     use sqlx::postgres::PgPoolOptions;
+    use std::net::SocketAddr;
     use tower::ServiceExt;
 
     use crate::AppState;
@@ -216,6 +220,47 @@ mod tests {
             assert_eq!(address(TrustProxyMode::Forwarded, headers), seen);
             assert_eq!(address(TrustProxyMode::None, headers), None);
         }
+    }
+
+    /// A counter that somebody can start anew by writing something else is none.
+    #[test]
+    fn only_an_ip_address_that_the_proxy_wrote_counts() {
+        let address = |mode, headers: &[(&str, &[u8])]| {
+            let peer: SocketAddr = "192.0.2.200:4711".parse().unwrap();
+            let mut request = Request::builder().extension(ConnectInfo(peer));
+            for (name, value) in headers {
+                request = request.header(*name, HeaderValue::from_bytes(value).unwrap());
+            }
+            client_ip_address(mode, &request.body(Body::empty()).unwrap()).unwrap()
+        };
+        let (forwarded, cloudflare) = (TrustProxyMode::Forwarded, TrustProxyMode::Cloudflare);
+        for (last, seen) in [
+            (&b"\xff, 203.0.113.7"[..], "203.0.113.7"),
+            (b"192.0.2.1, 203.0.113.7:50123", "203.0.113.7"),
+            (b"2001:db8::7", "2001:db8::7"),
+            (b"[2001:db8::7]", "2001:db8::7"),
+            (b"[2001:db8::7]:50123", "2001:db8::7"),
+        ] {
+            assert_eq!(address(forwarded, &[("x-forwarded-for", last)]), seen);
+            assert_eq!(address(cloudflare, &[("cf-connecting-ip", last)]), seen);
+        }
+        // Without one it is the other end of the connection, and never what the visitor may have written.
+        for last in [
+            &b"203.0.113.7, \xff"[..],
+            b"203.0.113.7, unknown",
+            b"203.0.113.7,",
+            b" ",
+        ] {
+            let headers = [
+                ("x-real-ip", &b"203.0.113.9"[..]),
+                ("x-forwarded-for", last),
+            ];
+            assert_eq!(address(forwarded, &headers), "192.0.2.200");
+        }
+        assert_eq!(
+            address(forwarded, &[("x-real-ip", b"nobody")]),
+            "192.0.2.200"
+        );
     }
 
     #[tokio::test]

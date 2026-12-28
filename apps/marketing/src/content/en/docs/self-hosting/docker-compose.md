@@ -155,7 +155,7 @@ Caddy accepts requests for your domain and routes them by path.
 | `/healthz` | Server health check |
 | All other paths | Web app |
 
-> **Important:** Docker Compose sets `TRUST_PROXY_MODE=forwarded`. The bundled Caddy configuration overwrites `X-Forwarded-For` on every request. If you run [your own proxy](/docs/self-hosting/address#your-proxy), it must do the same. Otherwise, people can bypass sign-in limits.
+> **Important:** Docker Compose sets `TRUST_PROXY_MODE=forwarded`. The bundled Caddy configuration overwrites `X-Forwarded-For` on every request. If you run [your own proxy](/docs/self-hosting/address#your-proxy), it must write the visitor’s address there too, either on its own or at the end. Otherwise, people can bypass sign-in limits.
 
 Public services need HTTPS. Caddy, the server, and storage can use HTTP to talk to each other on the private Docker network.
 
