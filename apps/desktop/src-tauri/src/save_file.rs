@@ -10,9 +10,6 @@ use tauri_plugin_dialog::DialogExt;
 /// The name of the file, percent-encoded because a header holds only Western letters.
 const NAME: &str = "file-name";
 
-/// There for a file that Bittery itself has made. Everything else comes from an Attachment.
-const IS_OWN: &str = "is-own";
-
 /// Answers `false` when the person changed their mind. The bytes are the body of the request.
 #[tauri::command]
 pub(crate) async fn save_file(window: WebviewWindow, request: Request<'_>) -> Result<bool, String> {
@@ -33,8 +30,7 @@ pub(crate) async fn save_file(window: WebviewWindow, request: Request<'_>) -> Re
         return Ok(false);
     };
     let path = path.into_path().map_err(|_| not_saved())?;
-    let is_own = request.headers().contains_key(IS_OWN);
-    write(&path, content, is_own).map_err(|_| not_saved())?;
+    write(&path, content).map_err(|_| not_saved())?;
     Ok(true)
 }
 
@@ -46,22 +42,33 @@ fn not_saved() -> String {
 fn plain_name(encoded: &str) -> String {
     let name = percent_encoding::percent_decode_str(encoded).decode_utf8_lossy();
     let is_unusable = |sign: char| sign.is_control() || "/\\:*?\"<>|".contains(sign);
-    let name = name.replace(is_unusable, " ");
+    let name = name.replace(is_invisible, "").replace(is_unusable, " ");
     match name.trim_start_matches(['.', ' ']).trim_end() {
         "" => "bittery".into(),
         name => name.into(),
     }
 }
 
+/// Nobody sees these signs. Some turn the order of the others around, so that the name seems to end in
+/// another way than it does. They are the `Default_Ignorable_Code_Point` of Unicode, the ends of lines and
+/// paragraphs, the marks of annotations and the empty Braille pattern.
+fn is_invisible(sign: char) -> bool {
+    matches!(sign,
+        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}'..='\u{1160}' | '\u{17b4}'..='\u{17b5}'
+        | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+        | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}'
+        | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}' | '\u{1bca0}'..='\u{1bca3}'
+        | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
+}
+
 /// The person sees the file only when it is complete, and what was there stays until then.
-fn write(path: &Path, content: &[u8], is_own: bool) -> std::io::Result<()> {
+fn write(path: &Path, content: &[u8]) -> std::io::Result<()> {
     let folder = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
     let mut file = tempfile::NamedTempFile::new_in(folder)?;
     file.write_all(content)?;
-    if !is_own {
-        // Not every disk can keep the mark, and the file is wanted there too.
-        let _ = mark_as_download(&file);
-    }
+    // Every file, because the page that hands it over cannot prove that Bittery has made it. Not every disk
+    // can keep the mark, and the file is wanted there too.
+    let _ = mark_as_download(&file);
     file.as_file().sync_all()?;
     file.persist(path)?;
     Ok(())
@@ -112,11 +119,11 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("scan.pdf");
         for content in [&b"before"[..], b"now"] {
-            write(&path, content, true).unwrap();
+            write(&path, content).unwrap();
             assert_eq!(std::fs::read(&path).unwrap(), content);
         }
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
-        assert!(write(&folder.path().join("missing/scan.pdf"), b"", true).is_err());
+        assert!(write(&folder.path().join("missing/scan.pdf"), b"").is_err());
     }
 
     #[cfg(target_os = "macos")]
@@ -146,10 +153,10 @@ mod tests {
 
     #[cfg(any(target_os = "macos", windows))]
     #[test]
-    fn only_a_file_from_an_attachment_is_marked_as_a_download() {
+    fn every_file_is_marked_as_a_download() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("invoice.command");
-        write(&path, b"from Tom", false).unwrap();
+        write(&path, b"from Tom").unwrap();
         let written = mark(&path).unwrap();
         let expected = if cfg!(windows) {
             "ZoneId=3"
@@ -157,8 +164,6 @@ mod tests {
             ";Bittery;"
         };
         assert!(written.contains(expected), "{written}");
-        write(&path, b"own", true).unwrap();
-        assert_eq!(mark(&path), None);
     }
 
     #[test]
@@ -172,6 +177,15 @@ mod tests {
             (".hidden", "hidden"),
             ("%0A", "bittery"),
             ("", "bittery"),
+            // Shown as "invoice-exe.pdf" by whoever follows the turn.
+            ("invoice-%E2%80%AEfdp.exe", "invoice-fdp.exe"),
+            ("in%E2%81%A6voice%E2%81%A9.command", "invoice.command"),
+            ("pass%E2%80%8B%EF%BB%BFport%C2%AD.pdf", "passport.pdf"),
+            ("%E2%80%8B.hidden", "hidden"),
+            ("%E2%80%AE", "bittery"),
+            // Letters of every script stay.
+            ("%D8%AA%D9%82%D8%B1%D9%8A%D8%B1.pdf", "تقرير.pdf"),
+            ("%E5%A0%B1%E5%91%8A%20%F0%9F%93%84.pdf", "報告 📄.pdf"),
         ] {
             assert_eq!(plain_name(encoded), name);
         }
