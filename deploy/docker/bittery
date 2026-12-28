@@ -494,6 +494,8 @@ check_restore_destination() {
       sed '1,2d' "$WORK/before" >&2
       fail "Compose project $name already has resources. Restore in the original installation or choose an unused project for this directory."
     fi
+    # A different installation could have claimed the project during the failed attempt.
+    check_restore_owner
   fi
 }
 
@@ -539,7 +541,8 @@ check_restore_owner() {
   owners=$(docker container ls --all --filter "label=com.docker.compose.project=$name" \
     --format 'dir={{.Label "com.docker.compose.project.working_dir"}}') || fail "Could not check the Compose project."
   if [[ -z "$owners" ]]; then
-    confirm_retained_volumes "$1"
+    # A fresh retry already matched the volume record above.
+    if [[ -f .env ]]; then confirm_retained_volumes "$1"; fi
     return
   fi
   while IFS= read -r owner; do

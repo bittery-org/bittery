@@ -146,6 +146,7 @@ case "$*" in
   *"$DOCKER_FAILS_AT"*) touch "$DOCKER_LOG.failed"; exit 1 ;;
   "context inspect"*) echo "$ENDPOINT" ;;
   "container ls --no-trunc "*"label=org.bittery.install=$MARKER"*) echo "$INSTALLED_ID" ;;
+  "container ls"*"project.working_dir"*) if [ "$CONTAINERS" = postgres ]; then echo "dir=\${OWNER:-$PWD}"; else echo "$CONTAINERS"; fi ;;
   "container ls"*) if [ -e "$DOCKER_LOG.occupied" ]; then echo another; else echo "$CONTAINERS"; fi ;;
   "compose "*" pull"|"compose pull") if [ "$OCCUPIED_DURING_PULL" = yes ]; then touch "$DOCKER_LOG.occupied"; fi ;;
   "volume ls"*) echo "$VOLUMES" ;;
@@ -1613,6 +1614,9 @@ for (const partial of ["volume", "container"]) {
 				CONTAINERS: partial === "container" ? "postgres" : "",
 			};
 			for (const other of [
+				...(partial === "container"
+					? [{ OWNER: "/another/installation" }]
+					: []),
 				{ CONTAINERS: "someone-else" },
 				{ CREATED: "today" },
 				{ NETWORKS: "another" },
