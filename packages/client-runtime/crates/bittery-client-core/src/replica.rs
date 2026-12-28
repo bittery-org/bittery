@@ -171,6 +171,7 @@ impl Replica {
                     revision: stored.revision + 1,
                     incarnation: incarnation.clone(),
                     lock_epoch: 0,
+                    is_signed_out: false,
                     opened_with: None,
                     needs_refresh: true,
                     ..AccountState::clone(stored)

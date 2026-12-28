@@ -293,6 +293,9 @@ impl Runtime {
         }
         self.until_lock(account_id).map_err(local_failure)?;
         let state = self.require_snapshot(account_id).map_err(local_failure)?;
+        if state.is_signed_out {
+            return Err(BiometricFailure::PasswordRequired);
+        }
         let storage = &self.platform_storage;
         let quick_unlock = storage
             .load_quick_unlock(account_id, &state.incarnation)
@@ -309,7 +312,8 @@ impl Runtime {
             .await
             .map_err(local_failure)?
             .ok_or(BiometricFailure::PasswordRequired)?;
-        let now_ms = self.clock.now_ms().map_err(local_failure)?;
+        let now_ms = self.time_that_counts().await.map_err(local_failure)?;
+        let now_ms = now_ms.ok_or(BiometricFailure::PasswordRequired)?;
         require_password_in_time(&quick_unlock, &session, period, now_ms)?;
         Ok((state, session, document))
     }

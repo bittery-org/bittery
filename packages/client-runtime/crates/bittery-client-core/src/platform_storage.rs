@@ -224,6 +224,7 @@ pub(crate) enum PlatformStorageValue {
     DeviceCatalog,
     LocalSecurity,
     LastActivity,
+    LatestTime,
     AccountLocalSecurity(AccountId),
     WrongPasswords(AccountId),
     AccountMetadata(AccountId, Incarnation),
@@ -242,6 +243,7 @@ impl PlatformStorageValue {
             Self::DeviceCatalog
             | Self::LocalSecurity
             | Self::LastActivity
+            | Self::LatestTime
             | Self::AccountLocalSecurity(..)
             | Self::WrongPasswords(..)
             | Self::KnownKeys(..)
@@ -262,6 +264,7 @@ impl PlatformStorageValue {
             Self::DeviceCatalog => Ok(format!("{KEY_PREFIX}:device-catalog")),
             Self::LocalSecurity => Ok(format!("{KEY_PREFIX}:local-security")),
             Self::LastActivity => Ok(format!("{KEY_PREFIX}:last-activity")),
+            Self::LatestTime => Ok(format!("{KEY_PREFIX}:latest-time")),
             Self::AccountLocalSecurity(account_id) => {
                 Ok(format!("{}local-security", account_prefix(account_id)?))
             }
@@ -467,6 +470,14 @@ impl AccountLocalSecurityDocument {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct LastActivityDocument {
+    version: u32,
+    at_ms: u64,
+}
+
+/// The latest time that this Device has seen since somebody typed the master password.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct LatestTimeDocument {
     version: u32,
     at_ms: u64,
 }
@@ -775,6 +786,7 @@ map_only_serde!(
     AccountLocalSecurityDocument,
     LocalSecurityDocument,
     LastActivityDocument,
+    LatestTimeDocument,
     WrongPasswordsDocument,
     AccountMetadataDocument,
     BiometricUnlockDocument,
@@ -1243,6 +1255,26 @@ impl PlatformStorage {
         self.store_document(
             PlatformStorageValue::LastActivity,
             &LastActivityDocument {
+                version: DOCUMENT_VERSION,
+                at_ms,
+            },
+        )
+        .await
+    }
+
+    pub(crate) async fn load_latest_time(&self) -> Result<Option<u64>, RuntimeError> {
+        self.load_document(
+            PlatformStorageValue::LatestTime,
+            |value: &LatestTimeDocument| require_version(value.version, "Latest time"),
+        )
+        .await
+        .map(|document| document.map(|value| value.at_ms))
+    }
+
+    pub(crate) async fn store_latest_time(&self, at_ms: u64) -> Result<(), RuntimeError> {
+        self.store_document(
+            PlatformStorageValue::LatestTime,
+            &LatestTimeDocument {
                 version: DOCUMENT_VERSION,
                 at_ms,
             },

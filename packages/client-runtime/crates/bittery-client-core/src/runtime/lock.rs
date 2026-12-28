@@ -109,7 +109,8 @@ impl Runtime {
         };
         let _sign_in = self.sign_in_of(account_id).await?;
         let state = self.require_snapshot(account_id)?;
-        // First, so that no other tab stays open when this one is interrupted.
+        // First, so that no other tab stays open when this one is interrupted. It leaves the mark that the next
+        // start needs to delete what opens the Account.
         self.raise_lock_number(account_id, held_number, AccountState::forget_everything)
             .await?;
         if is_gone {

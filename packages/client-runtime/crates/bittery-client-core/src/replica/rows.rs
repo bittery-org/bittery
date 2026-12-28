@@ -128,6 +128,8 @@ struct Head {
     revision: u64,
     #[serde(with = "decimal_u64")]
     lock_epoch: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    is_signed_out: bool,
     opened_with: Option<String>,
     cursor: SyncCursor,
     needs_refresh: bool,
@@ -168,6 +170,7 @@ pub(super) fn difference(
                 incarnation: after.incarnation.clone(),
                 revision: after.revision,
                 lock_epoch: after.lock_epoch,
+                is_signed_out: after.is_signed_out,
                 opened_with: after.opened_with.clone(),
                 cursor: after.cursor.clone(),
                 needs_refresh: after.needs_refresh,
@@ -234,6 +237,7 @@ pub(super) fn read_head(account_id: &AccountId, stored: &StoredHead) -> Option<A
     let state = AccountState {
         revision: head.revision,
         lock_epoch: head.lock_epoch,
+        is_signed_out: head.is_signed_out,
         opened_with: head.opened_with,
         cursor: head.cursor,
         needs_refresh: head.needs_refresh,

@@ -24,3 +24,11 @@ master password and checks it in the same way, whether there is a connection or 
   password was changed elsewhere. That is the price of opening without a connection.
 - **Five wrong tries** bring a pause of 30 seconds. It slows down somebody at the keyboard and is no
   protection against a copy of the Device.
+
+## Amended 2026-12-28: the clock cannot be set back
+
+The periodic master password and the end of the Session go by the clock of the Device. So Core stores the
+latest time that it has seen there. While the clock is more than five minutes behind it, biometrics open
+nothing and the master password is needed. Whoever types it has shown that they may correct the clock, and
+the time of that moment counts from then on. A Device whose app nobody has started since does not know that
+time has passed.

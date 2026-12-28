@@ -54,6 +54,9 @@ impl Runtime {
             .run(cancellation, self.begin_signing_in(&account_id))
             .await?;
         let state = self.require_snapshot(&account_id)?;
+        if state.is_signed_out {
+            return Err(sign_in_required());
+        }
         let scope = AccountScope::from(&state);
         let checked = async {
             // With bad reception nobody waits long for what is here anyway.
@@ -234,7 +237,7 @@ impl Runtime {
             &*self.clock,
         )?;
         storage.store_account_metadata(&prepared.metadata).await?;
-        storage.store_quick_unlock(&prepared.quick_unlock).await?;
+        self.store_password_entry(&prepared.quick_unlock).await?;
         if let Some(biometric_unlock) = &prepared.biometric_unlock {
             self.keep_biometric_unlock(biometric_unlock).await?;
         }

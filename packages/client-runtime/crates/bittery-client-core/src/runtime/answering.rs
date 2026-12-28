@@ -68,7 +68,7 @@ impl Runtime {
             return Ok(());
         }
         let entered = stored.record_master_password_entry(self.clock.now_ms()?)?;
-        self.platform_storage.store_quick_unlock(&entered).await
+        self.store_password_entry(&entered).await
     }
 
     /// Opens an Account with the master password, which is checked here and never sent. Then the Server says
@@ -83,6 +83,9 @@ impl Runtime {
         self.ensure_open()?;
         let alive = self.until_lock(&account_id)?;
         let before = self.require_snapshot(&account_id)?;
+        if before.is_signed_out {
+            return Err(sign_in_required());
+        }
         let (scope, incarnation) = (AccountScope::from(&before), &before.incarnation);
         let session = self.stored_session(&account_id, incarnation).await?;
         let session = session.ok_or_else(sign_in_required)?;

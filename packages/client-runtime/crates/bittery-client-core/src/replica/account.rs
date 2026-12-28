@@ -21,6 +21,9 @@ pub(crate) struct AccountState {
     pub revision: u64,
     /// Raised by every Lock, so a tab that missed one can no longer write.
     pub lock_epoch: u64,
+    /// The person signed out, or had to. What opens the Account goes after this is stored, and a start finishes
+    /// that if it was interrupted. The next sign-in takes it back.
+    pub is_signed_out: bool,
     /// Which private key the last unlock got. Another one means new credentials, and whoever still
     /// works with the old ones has to lock.
     pub opened_with: Option<String>,
@@ -370,6 +373,7 @@ impl AccountState {
             incarnation,
             revision: 0,
             lock_epoch: 0,
+            is_signed_out: false,
             opened_with: None,
             cursor: SyncCursor::Cold,
             needs_refresh: true,
@@ -1133,6 +1137,7 @@ impl AccountState {
     /// What a Sign out leaves of an Account: its name, the settings of this Device, which Vault keys it
     /// trusts, and the IDs of whom it knows in them. After the next sign-in everything is fetched again.
     pub(crate) fn forget_everything(&mut self) {
+        self.is_signed_out = true;
         self.made_passwords = None;
         self.quiet_websites = None;
         self.shown_forms = None;

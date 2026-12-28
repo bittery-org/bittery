@@ -36,9 +36,14 @@ impl Runtime {
                 return Err(crate::replica::unreadable_local_data());
             }
             let mut restored_as = AccountAccess::default();
-            restored_as.closed_as = self
-                .restored_access_state(account_id, &state.incarnation)
-                .await?;
+            if state.is_signed_out {
+                // Whatever is left opens nothing here, and the next start tries again.
+                let _ = self.forget_sign_in(account_id, &state.incarnation).await;
+            } else {
+                restored_as.closed_as = self
+                    .restored_access_state(account_id, &state.incarnation)
+                    .await?;
+            }
             restored_as.describe(&metadata);
             // An interrupted removal keeps its Account listed, but only to be removed again.
             restored_as.is_leaving = account.removal_pending;
