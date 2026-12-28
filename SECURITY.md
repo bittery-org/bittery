@@ -544,6 +544,13 @@ The app has two halves. The page in its window shows what you see. The process b
 - **A link from a website** (`bittery-app:open`) can only name a server. The app shows its host and sends and changes nothing before you agree.
 - **Before you sign in**, the page has a few questions for a server, for example whether it is there at all. They go through the process as well, to the address you typed and nowhere else, and never carry anything of an account.
 - **Its content security policy** allows no script but its own and no connection but the one to the process. Pictures may come from any address, because every server has its own.
+- **A file that you save** gets the mark of a download on macOS and Windows, so that the system asks before it runs one. Its suggested name has no signs that nobody sees or that turn the order of the letters around.
+
+### New Releases of the Desktop App
+
+The app does not update itself and asks nobody whether there is a newer one. It only compares itself with your server and says so when the server is newer. **If the app hosts its own server, both always have the same version, so it never tells you about a release, not even one that closes a security hole.** Look at the [releases](https://github.com/bittery-org/bittery/releases) yourself, or let GitHub tell you: choose **Watch**, **Custom** and **Releases** there.
+
+Every file of a release is in its `SHA256SUMS` and has a signed proof that the release workflow of this repository has built it. Check it with the [GitHub CLI](https://cli.github.com) before you install, for example `gh attestation verify Bittery.dmg --repo bittery-org/bittery`. The other installers are `Bittery-setup.exe`, `Bittery.AppImage` and `Bittery.deb`. The notes of a release say whether its files for macOS and Windows are signed as well.
 
 ### The Browser Extension
 
@@ -579,11 +586,11 @@ Where an app offers biometric unlock, a wrapped copy of the Master Unlock Key an
 
 ### What the Desktop App Stores on Your Device
 
-- in a local database: your email address, the server address with its secret part, and your vaults and items as the server stores them, encrypted
-- in a file beside it, sealed with AES-256-GCM: your **full Secret Key**, the session token, and, while biometric unlock is on, what your finger or face opens
+- in local databases: your vaults and items as the server stores them. Titles, user names, addresses and everything secret in an item are encrypted. **Not encrypted** are your email address and name, the server address with its secret part, the first segment of your Secret Key, the name of your team, the names of vaults and of the people in them with their email addresses, the kind of each item, IDs and times
+- in a file beside them, sealed with AES-256-GCM: your **full Secret Key**, the session token, and, while biometric unlock is on, what your finger or face opens
 - in the password store of the system: the random key that opens this file. That is the Keychain on macOS, the Credential Manager on Windows, and the Secret Service on Linux, such as GNOME Keyring or KWallet
 
-Somebody with a copy of the files alone reads none of this. Without the key in the password store, the app counts as signed out.
+Somebody with a copy of the files alone reads what is not encrypted, and nothing of the rest. With the secret part of the address they also reach the sign-in of your server, where they still need your master password and your Secret Key. Encrypt the disk of the computer if these names matter to you. Without the key in the password store, the app counts as signed out.
 
 Wiping the device deletes the key in the password store as well, and so does removing the last account. The next secret gets a new one, so an older copy of the file stays closed. On Windows the files and the key stay on this computer, also if your company lets your profile follow you to others.
 
