@@ -682,8 +682,12 @@ impl TestRuntime {
 
     /// The same person with a phone, whose system names a page without its port.
     pub(super) async fn on_a_phone(server: &Arc<TestServer>) -> Self {
+        Self::phone_at(server, HOME_SERVER).await
+    }
+
+    pub(super) async fn phone_at(server: &Arc<TestServer>, origin: &str) -> Self {
         let rows = PlainReplica::new(InMemoryReplica::default());
-        let disk = installed_disk(rows, &[(account(), HOME_SERVER)], &server.steps).await;
+        let disk = installed_disk(rows, &[(account(), origin)], &server.steps).await;
         let mut config = auth_config();
         config.platform = crate::ClientPlatform::Mobile;
         // A phone keeps its Session, and there is no tab.

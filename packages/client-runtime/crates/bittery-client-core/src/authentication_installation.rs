@@ -245,7 +245,7 @@ pub(crate) fn prepare_authenticated_installation(
         if known.door == metadata.door {
             metadata.routes.clone_from(&known.routes);
         }
-        if known.routes.contains(&metadata.normalized_server_url) {
+        if known.normalized_server_url != metadata.normalized_server_url {
             // Keep the first origin for the Replica and key observations.
             // After a key change keep only the route just authenticated.
             if known.door != metadata.door {

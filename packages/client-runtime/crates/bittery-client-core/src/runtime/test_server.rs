@@ -24,6 +24,8 @@ use std::collections::BTreeMap;
 
 pub(super) const USER: &str = "user-1";
 pub(super) const SAVED_ROUTE: &str = "https://vpn.example.test";
+pub(super) const DHCP_FIRST: &str = "https://192.168.0.4:48220";
+pub(super) const DHCP_NEXT: &str = "https://192.168.0.5:48220";
 /// Somebody else, whom a test does not name.
 const NEIGHBOUR_USER: &str = "user-2";
 pub(super) const CREATED_AT: &str = "2026-08-23T00:00:00Z";
@@ -1315,12 +1317,11 @@ impl ServerState {
             return network_failure();
         }
         if request.path == "/api/meta" {
+            if request.header("authorization").is_none() && request.header("bittery-door").is_none()
+            {
+                self.bare_probes += 1;
+            }
             if self.desktop {
-                if request.header("authorization").is_none()
-                    && request.header("bittery-door").is_none()
-                {
-                    self.bare_probes += 1;
-                }
                 return completed(
                     200,
                     &super::find_server_tests::metadata_with(&["desktop-server"]),
@@ -1971,7 +1972,10 @@ impl SerializedHttpExecutor for TestServer {
         let url = request["url"].as_str().unwrap_or_default();
         let opening = request.get("request").unwrap_or(&request);
         if opening["url"].as_str().is_some_and(|url| {
-            url.starts_with("https://vault.example.test/") || url.starts_with(SAVED_ROUTE)
+            url.starts_with("https://vault.example.test/")
+                || url.starts_with(SAVED_ROUTE)
+                || url.starts_with(DHCP_FIRST)
+                || url.starts_with(DHCP_NEXT)
         }) {
             if let Some(key) = self.state().tls_key {
                 if opening["tlsPin"] != json!(key) {
@@ -1987,7 +1991,9 @@ impl SerializedHttpExecutor for TestServer {
             assert!(
                 url.starts_with("https://vault.example.test/")
                     || url.starts_with(NEIGHBOUR)
-                    || url.starts_with(SAVED_ROUTE),
+                    || url.starts_with(SAVED_ROUTE)
+                    || url.starts_with(DHCP_FIRST)
+                    || url.starts_with(DHCP_NEXT),
                 "the secret goes to {url}"
             );
         }

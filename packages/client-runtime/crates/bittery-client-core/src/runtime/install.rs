@@ -19,12 +19,6 @@ use crate::{
 use bittery_crypto_core::{generate_uuid, normalize_email, validate_secret_key, KdfProfile};
 use sha2::{Digest, Sha256};
 
-// Discovery alone never associates a new address with an Account.
-fn at_server(metadata: &AccountMetadataDocument, address: &str) -> bool {
-    metadata.normalized_server_url == address
-        || metadata.routes.iter().any(|route| route == address)
-}
-
 /// What is stored of a new sign-in.
 pub(super) struct Installation {
     /// `None` until the Server has said it.
@@ -36,6 +30,20 @@ pub(super) struct Installation {
 }
 
 impl Runtime {
+    // Match the same verified routes as the replacement confirmation, including
+    // addresses which actually answered with the paired key after DHCP.
+    fn at_server(&self, metadata: &AccountMetadataDocument, address: &str) -> bool {
+        metadata.normalized_server_url == address
+            || metadata.routes.iter().any(|route| route == address)
+            || self
+                .access()
+                .accounts
+                .get(&metadata.account_id)
+                .is_some_and(|account| {
+                    account.door == metadata.door && account.routes.contains(&address.to_owned())
+                })
+    }
+
     pub(super) async fn sign_in(
         &self,
         request: RuntimeRequest,
@@ -217,7 +225,7 @@ impl Runtime {
         let address = &verified.normalized_server_url;
         for account in catalog.iter().flat_map(|catalog| &catalog.accounts) {
             let metadata = self.metadata_of(account).await?;
-            if !at_server(&metadata, address) || metadata.user_id != verified.user.id {
+            if !self.at_server(&metadata, address) || metadata.user_id != verified.user.id {
                 continue;
             }
             let state = self.require_snapshot(&account.account_id)?;
@@ -237,15 +245,27 @@ impl Runtime {
                     .as_ref()
                     .unwrap_or(&verified.user.encrypted_private_key);
                 let fingerprint = hex::encode(Sha256::digest(known));
-                if verified.door.as_ref().and_then(|door| door.pin).is_none()
-                    || state.opened_with.as_ref() != Some(&fingerprint)
-                    || crate::account_keys::open_private_key(
-                        &verified.user.encrypted_private_key,
-                        &verified.master_unlock_key,
-                    )
-                    .is_err()
-                {
+                if verified.door.as_ref().and_then(|door| door.pin).is_none() {
                     return Err(credentials_rejected());
+                }
+                let private = crate::account_keys::open_private_key(
+                    &verified.user.encrypted_private_key,
+                    &verified.master_unlock_key,
+                )
+                .map_err(|_| credentials_rejected())?;
+                if state.opened_with.as_ref() != Some(&fingerprint) {
+                    // Recovery can reseal the private key before a lost reply.
+                    // Never learn an identity from the candidate Server.
+                    let public = bittery_crypto_core::public_key_from_private(&private)
+                        .map_err(|_| credentials_rejected())?;
+                    let observed = self.platform_storage.load_known_keys(&metadata).await?;
+                    let key = bittery_crypto_core::public_key_fingerprint(&public)
+                        .map_err(|_| credentials_rejected())?;
+                    if !metadata.routes.contains(address)
+                        || observed.fingerprint_of(&metadata.user_id) != Some(&key)
+                    {
+                        return Err(credentials_rejected());
+                    }
                 }
                 let whole = crate::server_address::whole_address(address, verified.door.as_ref());
                 self.setup_address(&whole)?;
@@ -398,7 +418,7 @@ impl Runtime {
         let mut known = None;
         for account in catalog.iter().flat_map(|catalog| &catalog.accounts) {
             let metadata = self.metadata_of(account).await?;
-            if at_server(&metadata, normalized_server_url)
+            if self.at_server(&metadata, normalized_server_url)
                 && normalize_email(&metadata.email) == normalized_email
                 && known.replace(metadata.pinned_kdf_profile).is_some()
             {

@@ -686,11 +686,20 @@ async fn a_discovered_ip_pins_signed_files_and_stores_only_stable_team_and_vault
 
 #[tokio::test]
 async fn a_locked_phone_can_resume_after_the_genuine_desktop_returns() {
+    resume_paired(true).await;
+}
+
+#[tokio::test]
+async fn a_locked_phone_can_resume_after_the_paired_container_returns() {
+    resume_paired(false).await;
+}
+
+async fn resume_paired(desktop: bool) {
     let server = TestServer::new();
     server.add_vault(VAULT, Holds::AsOwner);
     server.add_item(VAULT, "bank", &login("Bank"));
     let phone = TestRuntime::on_a_phone(&server).await;
-    server.state().desktop = true;
+    server.state().desktop = desktop;
     server.state().tls_key = Some([0xab; 32]);
     phone
         .request(sign_in_with(&format!("{DOOR}?pin={}", "ab".repeat(32))))
@@ -699,7 +708,7 @@ async fn a_locked_phone_can_resume_after_the_genuine_desktop_returns() {
     phone.settle().await;
     assert_eq!(
         phone.status().display_identity.unwrap().uses_desktop_server,
-        Some(true)
+        desktop.then_some(true)
     );
     server.state().tls_key = Some([0xcd; 32]);
     phone.accept(phone.edit("bank", "Waiting")).await;
@@ -729,23 +738,45 @@ async fn a_locked_phone_can_resume_after_the_genuine_desktop_returns() {
 
 #[tokio::test]
 async fn alternate_replacement_keeps_the_original_account_and_pending_work() {
+    repair_at(HOME_SERVER, SAVED_ROUTE).await;
+}
+
+#[tokio::test]
+async fn a_confirmed_key_replacement_after_dhcp_keeps_pending_work() {
+    repair_at(DHCP_FIRST, DHCP_NEXT).await;
+}
+
+async fn repair_at(primary: &str, alternate: &str) {
     let server = TestServer::new();
     server.add_vault(VAULT, Holds::AsOwner);
     server.add_item(VAULT, "bank", &login("Bank"));
-    let phone = TestRuntime::on_a_phone(&server).await;
+    let phone = TestRuntime::phone_at(&server, primary).await;
+    server.state().desktop = primary == DHCP_FIRST;
     server.state().tls_key = Some([0xab; 32]);
     let first = format!("{DOOR}?pin={}", "ab".repeat(32));
-    phone.request(sign_in_with(&first)).await.unwrap();
-    phone
-        .request(RuntimeRequest::ChangeServerRoute {
-            account_id: account(),
-            address: SAVED_ROUTE.into(),
-            remove: false,
-        })
-        .await
-        .unwrap();
+    let mut initial = sign_in_with(&first);
+    let RuntimeRequest::SignIn { server_url, .. } = &mut initial else {
+        unreachable!()
+    };
+    *server_url = format!("{primary}/open#{first}");
+    phone.request(initial).await.unwrap();
+    if primary == DHCP_FIRST {
+        let routes = phone.runtime.access().account(&account()).routes.clone();
+        let initial = primary.parse().unwrap();
+        assert!(routes.discover(&initial));
+        routes.answered(&initial, &alternate.parse().unwrap());
+    } else {
+        phone
+            .request(RuntimeRequest::ChangeServerRoute {
+                account_id: account(),
+                address: alternate.into(),
+                remove: false,
+            })
+            .await
+            .unwrap();
+    }
     let before = phone.runtime.require_snapshot(&account()).unwrap();
-    let original = phone.runtime.known_address(HOME_SERVER);
+    let original = phone.runtime.known_address(primary);
     let metadata = async |incarnation: &crate::Incarnation| {
         phone
             .runtime
@@ -770,7 +801,7 @@ async fn alternate_replacement_keeps_the_original_account_and_pending_work() {
     phone.advance(60_000).await;
     assert_eq!(phone.status().unsent_changes, 1);
     let next = format!("{DOOR}?pin={}", "cd".repeat(32));
-    let address = format!("{SAVED_ROUTE}/open#{next}");
+    let address = format!("{alternate}/open#{next}");
     let sign_in = || {
         let mut sign_in = sign_in_with(&next);
         let RuntimeRequest::SignIn { server_url, .. } = &mut sign_in else {
@@ -802,7 +833,7 @@ async fn alternate_replacement_keeps_the_original_account_and_pending_work() {
             answer: crate::protocol::ServerSearch::Found { .. }
         }
     ));
-    assert!(phone.runtime.known_address(HOME_SERVER) == original);
+    assert!(phone.runtime.known_address(primary) == original);
     // A reassigned origin with a matching user ID and login cannot inherit
     // this Device's pending edits or key observations from a different Account.
     let encrypted = server.state().credentials.encrypted_private_key.clone();
@@ -815,7 +846,7 @@ async fn alternate_replacement_keeps_the_original_account_and_pending_work() {
     assert!(phone.request(sign_in()).await.is_err());
     assert_eq!(phone.runtime.replica.snapshots().len(), 1);
     assert_eq!(phone.status().unsent_changes, 1);
-    assert!(phone.runtime.known_address(HOME_SERVER) == original);
+    assert!(phone.runtime.known_address(primary) == original);
     server.state().credentials.encrypted_private_key = encrypted;
     let RuntimeResponse::SignedIn { account_id, .. } = phone.request(sign_in()).await.unwrap()
     else {
@@ -827,7 +858,7 @@ async fn alternate_replacement_keeps_the_original_account_and_pending_work() {
     assert_eq!(phone.status().unsent_changes, 0);
     assert_eq!(phone.titles()[0].0, "Waiting");
     assert_eq!(server.state().effects.len(), 1);
-    assert!(phone.runtime.known_address(HOME_SERVER) == format!("{HOME_SERVER}/open#{next}"));
+    assert!(phone.runtime.known_address(primary) == format!("{primary}/open#{next}"));
     let after = phone.runtime.require_snapshot(&account()).unwrap();
     assert!(before.trusted_keys().eq(after.trusted_keys()));
     let known = phone
@@ -844,6 +875,6 @@ async fn alternate_replacement_keeps_the_original_account_and_pending_work() {
         .await
         .unwrap();
     assert!(
-        matches!(routes,RuntimeResponse::ServerRoutes { origins: Some(routes) } if routes == [SAVED_ROUTE])
+        matches!(routes,RuntimeResponse::ServerRoutes { origins: Some(routes) } if routes == [alternate])
     );
 }

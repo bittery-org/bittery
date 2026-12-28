@@ -50,6 +50,16 @@ pub struct FolderStorage {
     signing_key: Vec<u8>,
 }
 
+// Cancelling a connection drops the upload future without returning an
+// error to its caller. The file stays temporary until the atomic rename.
+struct Incoming(PathBuf);
+
+impl Drop for Incoming {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 struct Arriving<'a>(&'a FolderStorage, String);
 
 impl Drop for Arriving<'_> {
@@ -185,10 +195,8 @@ impl FolderStorage {
             .ok_or(UploadError::NotWhole)?;
         let checksum = header(headers, CHECKSUM_HEADER).map(str::to_owned);
         let left = (until - OffsetDateTime::now_utc()).max(time::Duration::ZERO);
-        let incoming = self.incoming();
-
         let received = async {
-            let mut file = File::create_new(&incoming).await?;
+            let (incoming, mut file) = self.incoming().await?;
             let mut hash = Sha256::new();
             let mut size = 0;
             let mut parts = body.into_data_stream();
@@ -208,23 +216,13 @@ impl FolderStorage {
             // Without this, an error of the last part would not come up.
             file.flush().await?;
             file.sync_all().await?;
-            Ok(())
+            Ok::<_, UploadError>(incoming)
         };
-        let result = match tokio::time::timeout(left.unsigned_abs(), received).await {
-            Ok(result) => result,
-            Err(_) => Err(UploadError::NotWhole),
-        };
-        let result = match result {
-            Ok(()) => self
-                .move_into_place(&incoming, &target)
-                .await
-                .map_err(Into::into),
-            failed => failed,
-        };
-        if result.is_err() {
-            let _ = fs::remove_file(&incoming).await;
-        }
-        result
+        let incoming = tokio::time::timeout(left.unsigned_abs(), received)
+            .await
+            .map_err(|_| UploadError::NotWhole)??;
+        self.move_into_place(&incoming.0, &target).await?;
+        Ok(())
     }
 
     fn announce(&self, key: &str) -> Option<Arriving<'_>> {
@@ -234,26 +232,26 @@ impl FolderStorage {
             .then(|| Arriving(self, key.to_owned()))
     }
 
-    fn incoming(&self) -> PathBuf {
-        self.unfinished
-            .join(format!("{:032x}", rand::random::<u128>()))
+    async fn incoming(&self) -> io::Result<(Incoming, File)> {
+        let path = self
+            .unfinished
+            .join(format!("{:032x}", rand::random::<u128>()));
+        // Create the guard with the file, even if the caller leaves during creation.
+        tokio::task::spawn_blocking(move || {
+            let file = std::fs::File::create_new(&path)?;
+            Ok((Incoming(path), File::from_std(file)))
+        })
+        .await?
     }
 
     async fn write(&self, key: &str, bytes: &[u8]) -> io::Result<()> {
         let target = self.known_place(key)?;
-        let incoming = self.incoming();
-        let write = async {
-            let mut file = File::create_new(&incoming).await?;
-            file.write_all(bytes).await?;
-            file.flush().await?;
-            file.sync_all().await?;
-            self.move_into_place(&incoming, &target).await
-        };
-        let result = write.await;
-        if result.is_err() {
-            let _ = fs::remove_file(&incoming).await;
-        }
-        result
+        let (incoming, mut file) = self.incoming().await?;
+        file.write_all(bytes).await?;
+        file.flush().await?;
+        file.sync_all().await?;
+        drop(file);
+        self.move_into_place(&incoming.0, &target).await
     }
 
     /// After this a loss of power does not take the file away again.

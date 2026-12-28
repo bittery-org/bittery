@@ -101,6 +101,19 @@ impl Runtime {
             if current.routes.len() >= MOST_ROUTES {
                 return Err(invalid());
             }
+            // The Account's own key survives a password reset, including one
+            // whose reply never arrived. Remember it before trusting this route.
+            let session = self.session(&id)?;
+            let keys = &session.keys;
+            let private = crate::account_keys::open_private_key(
+                &keys.encrypted_private_key,
+                &keys.master_unlock_key,
+            )?;
+            let public = bittery_crypto_core::public_key_from_private(&private)
+                .map_err(|_| credentials_rejected())?;
+            let mut known = storage.load_known_keys(&current).await?;
+            known.accept(&current.user_id, &public)?;
+            storage.store_known_keys(&known).await?;
             current.routes.insert(0, route);
         }
         storage.store_account_metadata(&current).await?;

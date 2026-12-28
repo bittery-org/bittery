@@ -417,19 +417,15 @@ impl Runtime {
                 }
                 continue;
             }
-            // A DHCP lease can first point to somebody else. While the key warning
-            // stays visible, only re-check the already paired Desktop, without
-            // a Session or a password. Wake or a successful match resumes Sync.
+            // A temporary wrong peer can affect any paired Server. Only Desktop
+            // routes support discovery. This check carries no credentials.
             let repair = self
                 .access()
                 .accounts
                 .get(&account_id)
                 .is_some_and(|account| {
                     account.waiting_reason == Some(AccountWaitingReason::ServerKeyMismatch)
-                        && account
-                            .identity
-                            .as_ref()
-                            .is_some_and(|identity| identity.uses_desktop_server == Some(true))
+                        && account.door.as_ref().and_then(|door| door.pin).is_some()
                 });
             if repair && !self.work.is_paused(&account_id) && !self.is_leaving(&account_id) {
                 // A caller can have queued a refresh just before the warning.
@@ -445,8 +441,8 @@ impl Runtime {
                         .await?
                         .ok_or_else(session_required)?;
                     let http = self.account_http(&stored)?;
-                    if !http.paired_desktop(RequestCancellation::new()).await?
-                        || self.require_snapshot(&account_id)?.incarnation != state.incarnation
+                    http.paired_metadata(RequestCancellation::new()).await?;
+                    if self.require_snapshot(&account_id)?.incarnation != state.incarnation
                         || http.routes.withdrawn.is_cancelled()
                     {
                         return Err(key_mismatch());
