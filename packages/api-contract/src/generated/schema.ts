@@ -212,6 +212,23 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/backups": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** @description Last verified backup and coverage, for Server administrators only. */
+        readonly get: operations["getBackupStatus"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/door": {
         readonly parameters: {
             readonly query?: never;
@@ -1424,6 +1441,16 @@ export interface components {
             readonly vaultImageUrl?: string | null;
             readonly vaultName: string;
             readonly vaultType: components["schemas"]["VaultType"];
+        };
+        /** @description No file paths, keys or underlying I/O errors leave the Server. */
+        readonly BackupStatus: {
+            readonly enabled: boolean;
+            readonly externalDatabase: boolean;
+            readonly externalSecrets: boolean;
+            readonly externalStorage: boolean;
+            readonly failed: boolean;
+            readonly lastBackup?: string | null;
+            readonly stale: boolean;
         };
         readonly BootstrapItemResponse: {
             readonly attachments: readonly components["schemas"]["VaultAttachmentResponse"][];
@@ -3063,6 +3090,35 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["SuccessResponse"];
+                };
+            };
+            /** @description Refused. `code` says why, and `Retry-After` when it works again, if that is known */
+            readonly default: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    readonly getBackupStatus: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description OK */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["BackupStatus"];
                 };
             };
             /** @description Refused. `code` says why, and `Retry-After` when it works again, if that is known */

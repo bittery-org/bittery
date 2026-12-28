@@ -155,7 +155,7 @@ The decision, the formats and what speaks against it are in [ADR 0019](docs/adr/
 
 ### All Crypto in Rust
 
-All cryptographic operations are implemented in a single Rust codebase (`packages/crypto/core/`) and compiled to platform-specific bindings:
+All Account and Vault cryptographic operations are implemented in a single Rust codebase (`packages/crypto/core/`) and compiled to platform-specific bindings:
 
 | Platform | Binding |
 |----------|---------|
@@ -446,16 +446,29 @@ for a pinned key. Web needs a certificate the browser trusts.
 
 A different key stops requests before any HTTP data leaves the device. Verify a planned change
 through a separate trusted channel before accepting a new code and signing in again. Without a pin
-at first setup, the operating system decides which issuers to trust. Protect the server's private
-`tls-key.der` separately from the built-in backup archive. For a terminating proxy, protect and
-rotate its key there. See [the pairing decision](docs/adr/0018-the-address-opens-the-server.md).
+at first setup, the operating system decides which issuers to trust. Only a planned move carries the Server's private
+`tls-key.der`. For a terminating proxy, protect and rotate its key there. See [the pairing decision](docs/adr/0018-the-address-opens-the-server.md).
+
+## Server backups and recovery
+
+Desktop and the single container write the same encrypted file. See the [backup and move guide](apps/marketing/src/content/en/docs/self-hosting/one-container.md#backups). The Server saves what reached it. Devices can still have pending work. External databases, S3 files, proxy credentials and settings supplied through the environment need their own backups. Never give a synced folder the Server data directory, private update folders or restore staging area. They contain plaintext metadata and Server secrets.
+
+**File alone.** The filename, size, timing and the presence of backups are visible. A copy alone gives no way to read a Vault, sign in, open the door or impersonate the Server. A storage provider can still delete, replace or withhold files, including by replaying an older valid file. Keep an independent copy. Check the date and source before restoring.
+
+**Backup key.** The trusted terminal or native dialog shows a randomly generated hybrid age identity (ML-KEM-768 and X25519) during setup. Keep the paper key offline, apart from the files. It is independent of every Account key. Desktop takes the paper key for setup, move or restore in a native secure field. The renderer and its command arguments never receive this key. Never put it in a command argument, environment variable, terminal recording, log or support request. The Server retains the public recipient and a separate authentication key derived with HMAC-SHA256. Neither decrypts a backup. This extra authentication matters because knowing a public recipient alone would otherwise let somebody supply a database dump of their own.
+
+The age library encrypts the archive and its authentication tag with authenticated streaming encryption. A second, fresh in-memory recipient lets the writer decrypt the completed file and check its contents before publication. It is discarded after the check. Setup and the final move also open the file with the actual paper key. Automatic runs check the saved recipient and authentication material against the checksum recorded at setup. This detects accidental damage. A compromised Server can change its settings and must be isolated. Restore verifies the full stream and HMAC before unpacking, then checks the manifest and hashes before the database transaction. A backup from an untrusted or compromised Server can still contain malicious SQL. Use a known good copy from before the incident. A lost paper key cannot be recovered from the Server. If the Server still runs, choose a new key and create a fresh backup immediately.
+
+**File and key together.** They reveal database metadata, encrypted Vault data and stored files. Session tokens are random and stored as digests. Only a final move carries `secrets.env` and the direct HTTPS private key when present. Its door key reaches sign-in and `JWT_SECRET` can authorize access to local files. These secrets alone do not open Vaults. Whoever has it and its paper key can impersonate that endpoint. A planned move must be a one-time transfer between trusted computers. The source records the verified digest and retires before publication. Desktop keeps existing local Accounts locked, including for browsers. A move checks the marked file against the exact ciphertext it authenticated. A failed import stays staged and leaves the Server offline. If ordinary recovery cannot finish, leave that installation offline and restore an older good copy into a new volume or a separate Desktop user profile. Preserve a staged move and its receipt together. Retry delivery on another drive only if no earlier copy was used. Copies made independently cannot be detected offline. Never restart a cloned volume or trust a new address just because a computer says it is the replacement.
+
+**Loss or suspected compromise.** Isolate the old computer. Recover with an ordinary backup. Bittery changes the direct HTTPS key, door key and file signing secret, clears Sessions, login attempts and outstanding verification codes, and closes pending Invitations and active share links. Remove environment overrides first and rotate external secrets, proxy keys, storage and mail credentials separately. Verify a new pairing code through a trusted channel on each device. Never accept a key mismatch automatically. Set up a fresh backup key. Review people and Vault access restored from the old database before reopening the Server. Older master passwords, Secret Keys and Recovery Keys can work again. Replace exposed Account credentials and Emergency Kits and rotate affected shared Vault keys. A private update rollback keeps the current Server secrets and revokes the same grants as recovery. Recovery cannot recall copies already read, sign out a device on an isolated old Server or erase a lost device.
 
 ## Desktop App
 
 The app has two halves. The page in its window shows what you see. The process behind it, written in Rust, owns the accounts, the keys, the local database and every request to the server.
 
-- **The page never holds a key or a session token.** It sends typed requests and gets back what it shows. Only the page that came with the app can send them, and it cannot load anything from another address into its window.
-- **What the page may do is a closed list** (`capabilities/default.json`): ask the runtime, copy, save a file where you choose, connect the browsers of this computer, configure the separate share listener, start the app again when it cannot open its data, and move the window. A web link opens in the browser.
+- **The page never receives a live Vault key or a session token.** It sends typed requests and gets back what it shows. Only the page that came with the app can send them, and it cannot load anything from another address into its window.
+- **What the page may do is a closed list** (`capabilities/default.json`): ask the runtime, copy, save a file where you choose, choose a backup folder or file, confirm a Server move, configure the separate share listener, connect the browsers of this computer, start the app again when it cannot open its data, and move the window. A web link opens in the browser.
 - **A link from a website** (`bittery-app:open`) can only name a server. The app shows its host and sends and changes nothing before you agree.
 - **Before you sign in**, the page has a few questions for a server, for example whether it is there at all. They go through the process as well, to the address you typed and nowhere else, and never carry anything of an account.
 - **Its content security policy** allows no script but its own and no connection but the one to the process. Pictures may come from any address, because every server has its own.

@@ -612,9 +612,11 @@ jobs:
 
           ## Your own server
 
-          New: \`curl -fsSL https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/install.sh | bash\`
+          For a new Linux server with Docker on your private network, run \`curl -fsSL https://github.com/${GITHUB_REPOSITORY}/releases/download/v${VERSION}/install.sh | bash -s -- --release ${VERSION}\` in a trusted terminal.
 
-          From another release, in the folder of your installation: \`./bittery update ${VERSION}\`
+          To update one container, keep your data volume and settings and [recreate the container](https://github.com/${GITHUB_REPOSITORY}/blob/v${VERSION}/apps/marketing/src/content/en/docs/self-hosting/one-container.md#update) with \`ghcr.io/${GITHUB_REPOSITORY_OWNER}/bittery:${VERSION}\`.
+
+          For Docker Compose, install Python 3 before updating. Rollback uses it to check the restore destination, and older installers do not check for it. Then run \`./bittery update ${VERSION}\` in the installation directory.
 
           The images \`ghcr.io/${GITHUB_REPOSITORY_OWNER}/bittery-server:${VERSION}\` and \`bittery-web:${VERSION}\` are for computers with an Intel or AMD processor and for those with ARM.
 

@@ -7,6 +7,11 @@ import {
 	vault,
 } from "../testing/open-account";
 
+const platform = await import("../platform");
+mock.module("../platform", () => ({
+	...platform,
+	usePlatform: () => ({ serverUrl: "https://home.test" }),
+}));
 mock.module("../door/who-gets-in", () => ({ WhoGetsIn: () => null }));
 mock.module("./mail-row", () => ({ MailRow: () => null }));
 const { ItemsProvider } = await import("../items/items-provider");
@@ -38,8 +43,18 @@ async function open(people: ReturnType<typeof person>[]) {
 	const queries: { actorUserId: string | null; result: string }[] = [];
 	const answers: ((names: string[]) => void)[] = [];
 	const team = { people };
+	const backups = {
+		enabled: true,
+		failed: false,
+		stale: false,
+		lastBackup: new Date().toISOString(),
+		externalStorage: false,
+		externalDatabase: false,
+		externalSecrets: false,
+	};
 	Object.assign(account.runtime, {
 		readTeamAdmin: async () => ({ members: team.people }),
+		readBackupStatus: async () => ({ ...backups }),
 		readAuditLog: ({ query }: { query: (typeof queries)[number] }) => {
 			queries.push(query);
 			return new Promise((resolve) =>
@@ -70,6 +85,7 @@ async function open(people: ReturnType<typeof person>[]) {
 	return {
 		...account,
 		team,
+		backups,
 		queries,
 		wait,
 		answer: async (...names: string[]) => {
@@ -122,4 +138,27 @@ test("somebody who has left the Team is no filter any more", async () => {
 	screen.getByRole("button", { name: "Everybody" });
 	expect(rows()[0]).toContain("Ada");
 	await runtime.close();
+});
+
+test("the administrator sees the last verified backup, stale checks and external coverage", async () => {
+	const { backups, wait } = await open([]);
+	await screen.findByText(/Last backup today/);
+	const refresh = async () => {
+		fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+		await wait();
+	};
+	backups.stale = true;
+	await refresh();
+	await screen.findByText(/No successful check/);
+	backups.failed = true;
+	backups.externalStorage = true;
+	await refresh();
+	await screen.findByText(/Backup failed or unavailable/);
+	expect(
+		screen.getByText(/Back up attachments and pictures in S3/),
+	).toBeTruthy();
+	backups.externalDatabase = true;
+	await refresh();
+	await screen.findByText(/Save your external database/);
+	expect(screen.queryByText(/Last backup today/)).toBeNull();
 });

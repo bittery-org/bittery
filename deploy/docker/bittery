@@ -10,13 +10,17 @@ REPO_BASE_URL="https://raw.githubusercontent.com/bittery-org/bittery"
 FILES=(docker-compose.yml Caddyfile bittery)
 # Reads and writes the database and the files. The same as in docker-compose.yml.
 TOOLS="postgres:18-alpine"
-cd "$(dirname "${BASH_SOURCE[0]}")"
+# Compose uses the directory name in PWD, including through a symlink.
+unset CDPATH
+cd -- "$(dirname "${BASH_SOURCE[0]}")"
 
 # The files that the next step works with, on the same disk, so that each takes its place in one move.
 WORK=""
 # What to say, and maybe to do, when something fails from here on.
 ON_FAILURE=""
 BACKUP=""
+FRESH_RESTORE=""
+FILES_BESIDE=""
 APART=()
 COMPOSE=(docker compose)
 
@@ -31,6 +35,7 @@ finish() {
     # Docker would end itself at its first word to somebody who is gone.
     echo "  Stopped before the end. One moment." >&2 2>/dev/null || exec &>/dev/null
     "$ON_FAILURE"
+    if [[ -n "$FRESH_RESTORE" && ! -f .env ]]; then remember_restore; fi
   fi
   [[ -z "$WORK" ]] || rm -rf "$WORK"
   exit "$status"
@@ -182,7 +187,13 @@ runs() {
   [[ $'\n'"$services"$'\n' == *$'\n'"$1"$'\n'* ]]
 }
 
-project() { "${COMPOSE[@]}" config | sed -n 's/^name: *//p'; }
+# Compose quotes some names (for example 2026) in its YAML output.
+project() {
+  local name
+  name=$("${COMPOSE[@]}" config | sed -n 's/^name: *//p' | tr -d "\"'") || return 1
+  [[ "$name" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || fail "Could not determine the Compose project."
+  printf '%s\n' "$name"
+}
 
 storage_volume() {
   docker volume ls -q --filter "label=com.docker.compose.project=$(project)" \
@@ -338,6 +349,11 @@ replace_files() {
   for name in "${FILES[@]}" .env; do mv -f "${WORK}/${name}" "$name"; done
 }
 
+check_restore_tools() {
+  python3 -IS -c 'import json' >/dev/null 2>&1 ||
+    fail "Install Python 3 to verify the restore destination before updating or restoring Compose."
+}
+
 update() {
   local new="${1#v}" old name caddyfile
   [[ "$new" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Name the release, for example: ./bittery update 0.6.0"
@@ -348,6 +364,8 @@ update() {
 Go back with a backup from before: ./bittery restore backups/…"
   fi
 
+  # A rollback compares the new settings with those in the backup.
+  check_restore_tools
   begin_work
   ON_FAILURE=nothing_has_changed
   mkdir "${WORK}/beside"
@@ -393,7 +411,13 @@ use_prepared_files() {
 
 # ── Restore ────────────────────────────────────────────────
 
-nothing_is_restored() { echo "  ✗ The backup was not restored, and nothing has changed." >&2; }
+nothing_is_restored() {
+  if [[ -n "$FRESH_RESTORE" ]]; then
+    echo "  ✗ The backup was not restored. Docker may have created resources here." >&2
+  else
+    echo "  ✗ The backup was not restored, and nothing has changed." >&2
+  fi
+}
 
 nothing_is_restored_and_start() {
   if [[ -n "${FILES_BESIDE:-}" ]]; then
@@ -435,8 +459,173 @@ restore_database() {
     'exec psql "$url" --no-psqlrc --quiet --set ON_ERROR_STOP=1 --output /dev/null --file -'
 }
 
+# A failed first restore can leave a network, volumes or PostgreSQL before
+# installing .env. Record exactly what it left here. A normalized project
+# name alone can refer to an entirely different installation.
+restore_resources() {
+  local name=$1 volumes volume
+  docker container ls --all --no-trunc --filter "label=com.docker.compose.project=$name" --format 'Container {{.Names}} {{.ID}}' || return 1
+  docker network ls --no-trunc --filter "name=^${name}_default$" --format 'Network {{.Name}} {{.ID}}' || return 1
+  volumes=$(docker volume ls --quiet --filter "name=^${name}_(postgres_data|storage_data|caddy_data|caddy_config)$") || return 1
+  while IFS= read -r volume; do
+    [[ -z "$volume" ]] || docker volume inspect --format 'Volume {{.Name}} {{.CreatedAt}}' "$volume" || return 1
+  done <<< "$volumes"
+}
+
+restore_record() {
+  local resources
+  resources=$(restore_resources "$1" | LC_ALL=C sort | sed '/^$/d') || return 1
+  [[ -z "$resources" ]] || printf '%s\n' "$PWD" "$1" "$resources"
+}
+
+remember_restore() {
+  if restore_record "$FRESH_RESTORE" > "$WORK/left" && mv -f "$WORK/left" .bittery-restore; then
+    echo "  Keep this directory and repeat the restore after fixing the error." >&2
+  else
+    echo "  Could not record Docker resources. Keep them intact and retry in a new directory with an unused project." >&2
+  fi
+}
+
+check_restore_destination() {
+  local name=$1
+  restore_record "$name" > "$WORK/before" || fail "Could not check the restore destination."
+  if [[ -s "$WORK/before" ]]; then
+    if [[ ! -f .bittery-restore || -L .bittery-restore ]] || ! cmp -s .bittery-restore "$WORK/before"; then
+      sed '1,2d' "$WORK/before" >&2
+      fail "Compose project $name already has resources. Restore in the original installation or choose an unused project for this directory."
+    fi
+    # A different installation could have claimed the project during the failed attempt.
+    check_restore_owner
+  fi
+}
+
+# After compose down the volume names survive, but the containers with the
+# working-directory labels do not. Include writable host paths as well.
+confirm_retained_volumes() {
+  local retained answer=""
+  check_restore_tools
+  retained=$({
+    "${COMPOSE[@]}" config --format json && printf '\0' && docker volume ls --quiet
+  } | python3 -IS -c '
+import json, os, sys
+model, existing = sys.stdin.buffer.read().split(b"\0", 1)
+config = json.loads(model)
+names = set(existing.decode().splitlines())
+# Driver options can point at data that survives removal of the volume.
+retained = {v["name"] for v in config.get("volumes", {}).values()
+            if v["name"] in names or v.get("driver_opts")}
+for service in config["services"].values():
+    for mount in service.get("volumes", []):
+        if mount["type"] == "bind" and not mount.get("read_only") and os.path.lexists(mount["source"]):
+            retained.add(mount["source"])
+print(" ".join(sorted(retained)))
+') || fail "Could not check the volumes for this restore."
+  if [[ -f "$WORK/confirmed-volumes" ]]; then
+    [[ "$retained" == "$(< "$WORK/confirmed-volumes")" ]] || fail "The volumes changed. Check the destination again."
+    return
+  fi
+  if [[ -n "$retained" ]]; then
+    echo "No containers identify this installation. The restore would reuse these volumes or paths: $retained" >&2
+    [[ "$1" != --yes ]] || fail "Verify the destinations, then repeat without --yes to confirm their names."
+    read -rp "Type the names and paths as shown, separated by spaces: " answer || true
+    [[ "$answer" == "$retained" ]] || fail "Stopped. The names or paths did not match."
+  fi
+  printf '%s\n' "$retained" > "$WORK/confirmed-volumes"
+}
+
+# A copied .env does not make an existing Compose project in another
+# directory ours. Check stopped containers as well as running ones.
+check_restore_owner() {
+  local name owners owner
+  name=$(project)
+  owners=$(docker container ls --all --filter "label=com.docker.compose.project=$name" \
+    --format 'dir={{.Label "com.docker.compose.project.working_dir"}}') || fail "Could not check the Compose project."
+  if [[ -z "$owners" ]]; then
+    # A fresh retry already matched the volume record above.
+    if [[ -f .env ]]; then confirm_retained_volumes "$1"; fi
+    return
+  fi
+  while IFS= read -r owner; do
+    [[ "$owner" == dir=/* && "${owner#dir=}" -ef . ]] ||
+      fail "Compose project $name belongs to another directory. Check the restore destination."
+  done <<< "$owners"
+}
+
+# Both the main file and an override can refer to an existing volume. Use
+# Compose's resolved model without printing it (it contains secrets).
+check_restore_layout() {
+  local original=(docker compose) mode=existing
+  if [[ ! -f .env ]]; then
+    mode=fresh
+    original+=(--project-directory "$PWD" --env-file "$WORK/.env" --file "$WORK/docker-compose.yml")
+  fi
+  check_restore_tools
+  {
+    "${original[@]}" config --format json &&
+      printf '\0' && "${COMPOSE[@]}" config --format json
+  } | python3 -IS -c '
+import json, sys
+
+def external_database(services):
+    database = services["server"]["environment"].get("DATABASE_URL")
+    if "postgres" in services:
+        password = services["postgres"]["environment"]["POSTGRES_PASSWORD"]
+        if database == "postgresql://bittery:" + password + "@postgres:5432/bittery":
+            return None
+    return database
+
+# The database tools run on the project default network.
+def database_networks(services):
+    return {name: services[name].get("networks") or {}
+            for name in ("server", "postgres") if name in services}
+
+def destination(config):
+    services = config["services"]
+    volumes = dict(config.get("volumes", {}))
+    mounts = [(name, m) for name, service in sorted(services.items())
+              for m in service.get("volumes", []) if not m.get("read_only")]
+    environment = services["server"]["environment"]
+    storage = environment.get("BITTERY_STORAGE_ENDPOINT", ""), environment.get("BITTERY_STORAGE_BUCKET", "")
+    # A backup can predate enabling the bundled storage profile. Ignore only
+    # its own standard volume and endpoint. Custom storage must still match.
+    if (volumes.get("storage_data") == {"name": config["name"] + "_storage_data"}
+            and storage == (environment.get("WEB_APP_URL"), "bittery-storage")
+            and "storage" in services):
+        del volumes["storage_data"]
+        mounts = [(name, m) for name, m in mounts
+                  if not (name == "storage" and m["type"] == "volume"
+                          and m["source"] == "storage_data" and m["target"] == "/data")]
+        storage = "", ""
+    attached = database_networks(services)
+    names = {"default"}.union(*attached.values())
+    networks = {key: config.get("networks", {}).get(key) for key in names}
+    return config["name"], volumes, attached, networks, mounts, external_database(services), storage
+
+def project_storage(config):
+    project = config["name"]
+    allowed = {"postgres_data", "storage_data", "caddy_data", "caddy_config"}
+    for key, volume in config.get("volumes", {}).items():
+        if key not in allowed or volume != {"name": project + "_" + key}:
+            return False
+    network = config.get("networks", {}).get("default", {})
+    if network.get("name") != project + "_default" or network.get("external"):
+        return False
+    services = config["services"]
+    if any(set(networks) != {"default"} for networks in database_networks(services).values()):
+        return False
+    for service in services.values():
+        for mount in service.get("volumes", []):
+            if not mount.get("read_only") and (mount["type"] != "volume" or mount["source"] not in allowed):
+                return False
+    return "postgres" not in services or external_database(services) is None
+
+original, changed = map(json.loads, sys.stdin.buffer.read().split(b"\0"))
+sys.exit(destination(original) != destination(changed) or (sys.argv[1] == "fresh" and not project_storage(changed)))
+' "$mode" || fail "Cannot verify the restore destination. Check the database, volumes and network. For custom storage, prepare the matching destination first."
+}
+
 restore() {
-  local file="${1:-}" answer release name changes here
+  local file="${1:-}" answer release name changes here destination=""
   [[ -f "$file" ]] || fail "Name the backup, for example: ./bittery restore backups/bittery-0.6.0-2027-01-31-120000.tar"
   begin_work
   ON_FAILURE=nothing_is_restored
@@ -468,7 +657,22 @@ afterwards and run: docker compose up -d"
     [[ "$answer" == yes ]] || fail "Stopped."
   fi
   use_prepared_files "$changes"
+  if [[ ! -f .env || -n "$changes" ]] || ! cmp -s docker-compose.yml "$WORK/docker-compose.yml" || ! cmp -s .env "$WORK/.env"; then
+    check_restore_layout
+  fi
+  if [[ ! -f .env ]]; then
+    destination=$(project)
+    check_restore_destination "$destination"
+  else
+    check_restore_owner "${2:-}"
+  fi
   "${COMPOSE[@]}" pull
+  if [[ -n "$destination" ]]; then
+    check_restore_destination "$destination"
+    FRESH_RESTORE="$destination"
+  else
+    check_restore_owner "${2:-}"
+  fi
   ON_FAILURE=nothing_is_restored_and_start
   # What runs now can have other services than the backup.
   [[ ! -f .env ]] || docker compose stop
@@ -493,6 +697,7 @@ afterwards and run: docker compose up -d"
   chmod +x "${WORK}/bittery"
   for name in "${FILES[@]}" .env; do mv -f "${WORK}/${name}" "$name"; done
   [[ -z "$changes" ]] || mv -f "$changes" .
+  if [[ -n "$FRESH_RESTORE" ]]; then rm -f .bittery-restore; fi
   ON_FAILURE=restored_and_start
   docker compose up -d
   docker compose restart caddy
@@ -507,6 +712,15 @@ afterwards and run: docker compose up -d"
 
 # In a function, so that the shell has read all of it before an update replaces this file.
 main() {
+  local name
+  # Compose prefers the caller's exported settings to the installation's
+  # .env, even when restoring from an archive with --env-file.
+  for name in COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE COMPOSE_PROFILES \
+    DOMAIN BITTERY_RELEASE DATABASE_URL DB_PASSWORD JWT_SECRET BITTERY_DOOR_KEY BITTERY_TLS_SPKI_SHA256 \
+    BITTERY_ALLOW_INSECURE_HTTP TRUST_PROXY_MODE CORS_ORIGIN SHARE_LINK_DAILY_LIMIT \
+    "${!RATE_LIMIT_@}" "${!BITTERY_STORAGE_@}" "${!SMTP_@}" MAIL_FROM; do
+    [[ -z "${!name+x}" ]] || fail "Run unset $name first. Keep the installation settings in .env."
+  done
   # A new computer has nothing yet. The backup brings it along.
   [[ -f .env || "${1:-}" == restore ]] || fail ".env is missing beside this script"
   case "${1:-}" in

@@ -147,7 +147,7 @@ const WHOLE: [(&str, &str); 4] = [
 fn as_file(folder: &DataFolder, parts: &Path) -> PathBuf {
     let file = folder.path().join("some.tar");
     let _ = fs::remove_file(&file);
-    backup::pack(parts, &file).unwrap();
+    backup::pack(parts, &file, fs4::available_space(parts).unwrap()).unwrap();
     file
 }
 
@@ -157,6 +157,16 @@ fn refused(folder: &DataFolder, backup: &Path) -> String {
     assert!(!folder.restore().exists());
     assert_eq!(fs::read_dir(folder.unfinished()).unwrap().count(), 0);
     why.to_string()
+}
+
+#[test]
+fn a_backup_needs_room_for_the_archive_and_the_encrypted_copy() {
+    let folder = TestFolder::ready();
+    let parts = sealed(&folder, PRESENT, true, &WHOLE);
+    let tar = folder.unfinished().join("whole.tar");
+    let one_copy = WHOLE.iter().map(|(_, text)| text.len() as u64).sum();
+    assert!(backup::pack(&parts, &tar, one_copy).is_err());
+    assert!(!tar.exists());
 }
 
 #[test]
@@ -261,10 +271,8 @@ fn a_backup_of_a_newer_release_or_with_its_files_elsewhere_does_not_fit() {
         assert!(backup::assert_fits(&about, has_files).is_ok());
         let why = backup::assert_fits(&about, !has_files).unwrap_err();
         assert!(why.to_string().contains("BITTERY_STORAGE_"), "{why}");
-        let about = backup::About {
-            database: 20_991_231_000_000,
-            ..about
-        };
+        let mut about = about;
+        about.database = 20_991_231_000_000;
         assert!(backup::assert_fits(&about, has_files).is_err());
     }
 }

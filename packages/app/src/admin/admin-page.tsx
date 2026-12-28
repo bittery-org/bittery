@@ -31,6 +31,7 @@ import { useOpenCard } from "../frame/open-card";
 import { AsideLead, AsideTitle } from "../pages/aside-page";
 import { ServerProblem } from "../pages/server-problem";
 import { firstNameOf } from "../vaults/people";
+import { BackupRow } from "./backup-row";
 import { Events } from "./events";
 import { MailRow } from "./mail-row";
 
@@ -93,6 +94,7 @@ export function AdminPage() {
 			<div className="grid gap-3">
 				<WhoGetsIn />
 				<MailRow />
+				<BackupRow />
 			</div>
 			<div className="mt-5 -mb-10 relative z-5 flex h-10 items-center justify-end gap-1 pointer-events-none *:pointer-events-auto phone:mb-0">
 				<Chooser

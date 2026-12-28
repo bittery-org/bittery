@@ -63,6 +63,12 @@ impl Access {
 }
 
 impl Runtime {
+    /// Desktop checks retirement before enabling either host and after opening
+    /// a restored Server. The Accounts and their Operations stay on the Device.
+    pub fn set_local_server_retired(&self, retired: bool) {
+        self.access().local_server_retired = retired;
+    }
+
     /// Opening a setup page is not a lasting choice. Only an Account here needs a Server at startup.
     pub fn has_local_account(&self) -> bool {
         self.access().local_accounts().next().is_some()
@@ -122,6 +128,64 @@ impl Runtime {
             .alive
             .run(&cancel, async { Ok(publish.await) })
             .await
+    }
+
+    /// Every local Account, including locked Accounts and rejected Operations. Unknown means stop.
+    fn local_accounts_for_move(access: &Access) -> Vec<AccountId> {
+        access
+            .accounts
+            .iter()
+            .filter(|(_, account)| {
+                account
+                    .identity
+                    .as_ref()
+                    .is_some_and(|identity| identity.server_url == crate::LOCAL_ORIGIN)
+            })
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    fn changes_before_move(&self, accounts: &[AccountId]) -> Option<u32> {
+        if accounts.is_empty() {
+            return None;
+        }
+        accounts.iter().try_fold(0_u32, |total, id| {
+            let state = self.replica.snapshot(id)?;
+            // Availability must not reveal whether a hidden Vault has pending work.
+            if state.is_travelling() {
+                return None;
+            }
+            let unresolved = state
+                .operations
+                .values()
+                .filter(|op| !op.applied || op.rejected.is_some())
+                .count();
+            Some(
+                total
+                    .saturating_add(u32::try_from(unresolved).ok()?)
+                    .saturating_add(state.lost_changes),
+            )
+        })
+    }
+
+    pub fn is_local_account(&self, id: &AccountId) -> bool {
+        Self::local_accounts_for_move(&self.access()).contains(id)
+    }
+
+    pub fn pending_local_changes(&self) -> Option<u32> {
+        self.pending_local_changes_in(&self.access())
+    }
+
+    pub(super) fn pending_local_changes_in(&self, access: &Access) -> Option<u32> {
+        self.changes_before_move(&Self::local_accounts_for_move(access))
+    }
+
+    /// The final check happens *after* the same barrier as Quit. An accepted edit from a
+    /// second window or the browser cannot slip between this check and the last dump.
+    pub async fn close_for_server_move(&self) -> bool {
+        let accounts = Self::local_accounts_for_move(&self.access());
+        self.close().await;
+        self.changes_before_move(&accounts) == Some(0)
     }
 
     pub async fn lock_everything(&self) -> Result<(), RuntimeError> {
@@ -282,6 +346,9 @@ impl Runtime {
         };
         for state in self.replica.snapshots() {
             let id = &state.account_id;
+            if self.access().retired_local_account(id) {
+                continue;
+            }
             let _guard = self.storage_of(id).await?;
             let list = self
                 .platform_storage

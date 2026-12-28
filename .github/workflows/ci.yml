@@ -791,6 +791,18 @@ jobs:
           elapsed="$(( $(date +%s) - start ))"
           echo "server test: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+
+      - name: Protected Server backup, interrupted move and compromise recovery
+        run: |
+          node apps/desktop/scripts/prepare-postgres.mjs
+          cargo build --locked --manifest-path apps/server/Cargo.toml --bin bittery-server
+          python3 scripts/self-hosting/protected-backups.py apps/server/target/debug/bittery-server \
+            apps/desktop/src-tauri/target/bundle-resources/postgresql/bin
+
       - name: Server lint
         shell: bash
         run: |
@@ -920,6 +932,9 @@ jobs:
             --build-arg SERVER=ghcr.io/bittery-org/bittery-server:0.0.0 \
             --build-arg WEB=ghcr.io/bittery-org/bittery-web:0.0.0 .
           scripts/self-hosting/one-container.sh bittery-one:ci
+
+      - name: Install from a pipe and verify the private pairing code
+        run: scripts/self-hosting/installer.sh bittery-one:ci
 
   # `docker` is the required status check, but a matrix job reports one context
   # per leg (`docker (server, ., apps/server/Dockerfile)`), so the bare name was

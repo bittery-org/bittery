@@ -391,6 +391,9 @@ address: string
 shareLinksOpen: boolean
 type: "serverAddress"
 } | {
+status: BackupStatus
+type: "backupStatus"
+} | {
 type: "shareLinksOpenSet"
 } | {
 outcome: TestMailOutcome
@@ -1060,6 +1063,9 @@ role: VaultRole
 type: "updateVaultMemberRole"
 userId: string
 vaultId: string
+} | {
+accountId: string
+type: "readBackupStatus"
 } | {
 accountId: string
 type: "readServerAddress"
@@ -2561,6 +2567,15 @@ fullUserAgent: (string | null)
 maskedIp: (string | null)
 maskedUserAgent: (string | null)
 }
+export interface BackupStatus {
+enabled: boolean
+externalDatabase: boolean
+externalSecrets: boolean
+externalStorage: boolean
+failed: boolean
+lastBackup: (string | null)
+stale: boolean
+}
 /**
  * Everything in some Vaults in the clear.
  */
@@ -3302,6 +3317,11 @@ export interface RuntimeStatusProjection {
 accountId: (string | null)
 accounts: AccountStatus[]
 closed: boolean
+/**
+ * Device-wide readiness for a local Server move. Only an explicit zero permits moving.
+ * Omit the count if an Account cannot be checked or Travel mode is on.
+ */
+pendingLocalChanges?: (number | null)
 revision: string
 }
 export interface AccountStatus {

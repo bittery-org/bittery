@@ -21,6 +21,7 @@ export { type Knocked, type Platform, PlatformProvider } from "./platform";
 export { useAnswerInvitation } from "./runtime/use-answer-invitation";
 export { useServerSendsMail } from "./runtime/use-server-meta";
 export { SecurityPage } from "./security/security-page";
+export { BackupSetting } from "./settings/backup-setting";
 export { SettingLine } from "./settings/setting-line";
 export {
 	SettingForm,

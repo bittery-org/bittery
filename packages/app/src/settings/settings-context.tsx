@@ -21,6 +21,7 @@ export type SettingId =
 	| "devices"
 	| "outside-links"
 	| "import"
+	| "backups"
 	| "export"
 	| "travel"
 	| "delete";

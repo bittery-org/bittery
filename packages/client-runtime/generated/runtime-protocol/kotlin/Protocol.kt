@@ -3859,6 +3859,7 @@ data class RuntimeStatusProjection(
 	val accountId: String?,
 	val accounts: List<AccountStatus>,
 	val closed: Boolean,
+	val pendingLocalChanges: Long? = null,
 	val revision: String,
 ) {
 	override fun toString() = "RuntimeStatusProjection"

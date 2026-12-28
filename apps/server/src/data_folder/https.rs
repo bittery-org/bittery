@@ -18,7 +18,7 @@ use tokio_rustls::{
     TlsAcceptor,
 };
 
-const KEY: &str = "tls-key.der";
+pub(super) const KEY: &str = "tls-key.der";
 
 pub(crate) struct Identity {
     key: KeyPair,
@@ -70,7 +70,7 @@ impl Identity {
     }
 }
 
-fn read_key(folder: &DataFolder) -> Result<KeyPair, Failure> {
+pub(super) fn read_key(folder: &DataFolder) -> Result<KeyPair, Failure> {
     let path = folder.path().join(KEY);
     let meta = fs::symlink_metadata(&path)?;
     if !meta.is_file() {

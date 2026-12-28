@@ -35,9 +35,11 @@ fn server(root: &Path) -> LocalServer {
 async fn open(server: &LocalServer, path: &Path) -> Arc<NativeRuntime> {
     std::fs::create_dir_all(path).unwrap();
     let key = TestStore::new(path).key().unwrap();
-    runtime_host::open_in(path.into(), key, server.client.clone())
+    let runtime = runtime_host::open_in(path.into(), key, server.client.clone())
         .await
-        .unwrap()
+        .unwrap();
+    server.guard_retired(&runtime);
+    runtime
 }
 
 async fn ask(runtime: &NativeRuntime, request: RuntimeRequest) -> RuntimeResponse {
@@ -455,6 +457,273 @@ async fn abandoned_local_setup_stops_and_does_not_resume() {
     assert!(!local.resume(&device).await.unwrap());
     assert!(!pid.exists());
     device.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the PostgreSQL prepared for Desktop"]
+async fn protected_backup_recovers_a_laptop_and_only_a_final_move_keeps_access() {
+    let source = tempfile::tempdir().unwrap();
+    let local = server(source.path());
+    let device = open(&local, source.path()).await;
+    let address = local.start(&device).await.unwrap();
+    let RuntimeResponse::SignupPrepared { secret_key, .. } =
+        ask(&device, RuntimeRequest::PrepareSignup).await
+    else {
+        panic!()
+    };
+    let RuntimeResponse::SignupCompleted {
+        account_id: Some(id),
+    } = ask(
+        &device,
+        RuntimeRequest::CompleteSignup {
+            server_url: address.clone(),
+            email: EMAIL.into(),
+            name: "Alice".into(),
+            master_password: PASSWORD.into(),
+            vault_name: "Personal".into(),
+            invitation_token: None,
+            insecure_transport_confirmed: false,
+        },
+    )
+    .await
+    else {
+        panic!()
+    };
+    let vault = items(&device, &id).vaults[0].vault_id.clone();
+    let save = |title: &str| RuntimeRequest::CreateItem {
+        account_id: id.clone(),
+        vault_id: vault.clone(),
+        draft: login(title.into()),
+    };
+    ask(&device, save("Before the loss")).await;
+    applied(&device, &id, 1).await;
+    let usb = tempfile::tempdir().unwrap();
+    let key = bittery_server::new_backup_key();
+    let backup = local
+        .backups()
+        .await
+        .unwrap()
+        .configure(usb.path(), &key)
+        .await
+        .unwrap();
+    let RuntimeResponse::BackupStatus { status } = ask(
+        &device,
+        RuntimeRequest::ReadBackupStatus {
+            account_id: id.clone(),
+        },
+    )
+    .await
+    else {
+        panic!()
+    };
+    assert!(status.enabled && status.last_backup.is_some() && !status.failed);
+
+    // Cut the actual in-process connection. A local save cannot disappear into the handoff.
+    local.client.set_local_server(None);
+    ask(&device, save("At the move")).await;
+    assert_eq!(device.core().pending_local_changes(), Some(1));
+    device.shutdown().await.unwrap();
+    local.stop().await;
+    drop(device);
+    let local = server(source.path());
+    let device = open(&local, source.path()).await;
+    assert!(local.resume(&device).await.unwrap());
+    ask(
+        &device,
+        RuntimeRequest::QuickUnlock {
+            account_id: id.clone(),
+            master_password: PASSWORD.into(),
+        },
+    )
+    .await;
+    applied(&device, &id, 2).await;
+    assert_eq!(device.core().pending_local_changes(), Some(0));
+    let profile = device
+        .core()
+        .connect_browser(
+            device
+                .core()
+                .approve_browser(
+                    std::slice::from_ref(&id),
+                    PersonProof::MasterPassword(PASSWORD.into()),
+                )
+                .await
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    // The person locks Desktop while a move confirmation is open.
+    device.core().lock_everything().await.unwrap();
+    assert!(local
+        .retire(&device, id.as_str().to_owned(), &key)
+        .await
+        .is_err());
+    assert!(!bittery_server::is_retired(&local.folder));
+    ask(
+        &device,
+        RuntimeRequest::QuickUnlock {
+            account_id: id.clone(),
+            master_password: PASSWORD.into(),
+        },
+    )
+    .await;
+    assert!(local
+        .retire(
+            &device,
+            id.as_str().to_owned(),
+            &bittery_server::new_backup_key()
+        )
+        .await
+        .is_err());
+    let handoff = local
+        .retire(&device, id.as_str().to_owned(), &key)
+        .await
+        .unwrap();
+    device.shutdown().await.unwrap();
+    drop(device);
+    let restarted = server(source.path());
+    let device = open(&restarted, source.path()).await;
+    assert!(device.core().has_local_account());
+    assert!(!restarted.resume(&device).await.unwrap());
+    assert!(restarted.start(&device).await.is_err());
+    let ask_retired = |request| device.core().request(request, RequestCancellation::new());
+    let unlock = ask_retired(RuntimeRequest::QuickUnlock {
+        account_id: id.clone(),
+        master_password: PASSWORD.into(),
+    })
+    .await;
+    let write = ask_retired(save("After retirement")).await;
+    let scope = device.core().browser_access(&profile).await.unwrap();
+    let page = BrowserPage {
+        tab_id: 7,
+        frame_id: 0,
+        document_id: "current".into(),
+        origin: "https://example.test".into(),
+    };
+    let browser = device
+        .core()
+        .browser_action(
+            &scope,
+            id.clone(),
+            page,
+            BrowserAction::SetQuietWebsite {
+                address: "https://example.test".into(),
+                is_quiet: true,
+            },
+            None,
+            RequestCancellation::new(),
+        )
+        .await;
+    assert!(unlock.is_err() && write.is_err() && browser.is_err() && !scope.approved());
+    assert_eq!(device.core().pending_local_changes(), Some(0));
+
+    // An explicit recovery after removing the old Account replaces this installation.
+    // The person must be able to sign in on the same Desktop process.
+    ask(&device, RuntimeRequest::RemoveAccount { account_id: id }).await;
+    assert!(!device.core().has_local_account());
+    let recovered = restarted
+        .restore(&device, backup.clone(), key.clone(), false)
+        .await
+        .unwrap();
+    assert_ne!(recovered, address);
+    let response = ask(
+        &device,
+        RuntimeRequest::SignIn {
+            server_url: recovered,
+            email: EMAIL.into(),
+            master_password: PASSWORD.into(),
+            secret_key: secret_key.to_string(),
+            insecure_transport_confirmed: false,
+        },
+    )
+    .await;
+    let RuntimeResponse::SignedIn { account_id, .. } = response else {
+        panic!()
+    };
+    assert_eq!(items(&device, &account_id).items.len(), 1);
+    restarted.stop().await;
+    device.shutdown().await.unwrap();
+    drop(device);
+
+    for (moving, file, count) in [(false, backup, 1), (true, handoff, 2)] {
+        let target = tempfile::tempdir().unwrap();
+        let other = server(target.path());
+        let fresh = open(&other, target.path()).await;
+        // The person chose On this computer and went Back before creating an Account.
+        other.start(&fresh).await.unwrap();
+        if moving {
+            other.end().await;
+        }
+        assert!(other
+            .restore(
+                &fresh,
+                file.clone(),
+                bittery_server::new_backup_key(),
+                moving
+            )
+            .await
+            .is_err());
+        assert!(!other.folder.join("restore").exists());
+        // A failed SQL transaction must keep the staged restore and the previous
+        // installation off, even after the only move file has been consumed.
+        #[cfg(unix)]
+        let other_address = {
+            use std::{
+                fs,
+                os::unix::fs::{symlink, PermissionsExt},
+            };
+            let bin = target.path().join("commands");
+            fs::create_dir(&bin).unwrap();
+            for name in ["postgres", "pg_ctl", "initdb", "pg_controldata"] {
+                symlink(bundled().join(name), bin.join(name)).unwrap();
+            }
+            let psql = bin.join("psql");
+            symlink(bundled().join("psql"), bin.join("real-psql")).unwrap();
+            fs::write(
+                &psql,
+                "#!/bin/sh\nexec \"$(dirname \"$0\")/real-psql\" \"$@\" --command 'SELECT 1 / 0'\n",
+            )
+            .unwrap();
+            fs::set_permissions(&psql, fs::Permissions::from_mode(0o700)).unwrap();
+            let failing = LocalServer::new(other.folder.clone(), bin, other.client.clone());
+            assert!(failing
+                .restore(&fresh, file.clone(), key.clone(), moving)
+                .await
+                .is_err());
+            assert!(other.folder.join("restore/database.sql").is_file());
+            assert_eq!(file.exists(), !moving);
+            other.start_for_setup(&fresh).await.unwrap()
+        };
+        #[cfg(not(unix))]
+        let other_address = other
+            .restore(&fresh, file, key.clone(), moving)
+            .await
+            .unwrap();
+        assert_eq!(address == other_address, moving);
+        let RuntimeResponse::SignedIn { account_id, .. } = ask(
+            &fresh,
+            RuntimeRequest::SignIn {
+                server_url: other_address,
+                email: EMAIL.into(),
+                master_password: PASSWORD.into(),
+                secret_key: secret_key.to_string(),
+                insecure_transport_confirmed: false,
+            },
+        )
+        .await
+        else {
+            panic!()
+        };
+        let shown = items(&fresh, &account_id);
+        assert_eq!(shown.items.len(), count);
+        assert!(shown
+            .items
+            .iter()
+            .all(|row| matches!(&row.data,PublicItemDraft::Login(login)
+            if login.password.as_deref()==Some("a test password"))));
+        fresh.shutdown().await.unwrap();
+        other.stop().await;
+    }
 }
 
 async fn new_local_account(

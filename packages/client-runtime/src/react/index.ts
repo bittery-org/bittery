@@ -52,6 +52,7 @@ export {
 } from "./presentation/use-runtime-server-read";
 export {
 	useRuntimeAuditLog,
+	useRuntimeBackupStatus,
 	useRuntimeRemoveTeamMember,
 	useRuntimeRemoveVaultMember,
 	useRuntimeServerAddress,
