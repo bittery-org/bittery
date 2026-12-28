@@ -103,7 +103,7 @@ test("only explicit opt-in enables the share listener and a failed save stays of
 		accountId: "alice",
 		masterPassword: "test proof",
 	});
-	await screen.findByText("On · https://share.example");
+	await screen.findByRole("heading", { name: "On · https://share.example" });
 	expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true");
 	fireEvent.click(screen.getByRole("switch"));
 	await waitFor(() =>
@@ -141,5 +141,7 @@ test("a failed withdrawal reports the closed listener and lets the person retry 
 	await act(async () => {
 		fireEvent.click(retry);
 	});
-	await screen.findByText("Off · Set up an HTTPS address to create links");
+	await screen.findByRole("heading", {
+		name: "Off · Set up an HTTPS address to create links",
+	});
 });

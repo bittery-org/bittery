@@ -107,8 +107,10 @@ mock.module("../frame/leaving", () => ({
 	useLeave: () => (go: () => void) => go(),
 }));
 mock.module("./share-preview", () => ({
-	SharePreview: ({ item }: { item: Item }) => (
-		<span data-testid="preview">{item.password}</span>
+	SharePreview: ({ item, origin }: { item: Item; origin: string }) => (
+		<span data-testid="preview" data-origin={origin}>
+			{item.password}
+		</span>
 	),
 }));
 const { CreatedLinkProvider } = await import("./created-link");
@@ -504,11 +506,14 @@ test("on this computer the explanation replaces creation until a share address i
 	).toBeNull();
 	expect(screen.getByTestId("share-create-button")).toBeTruthy();
 	createShare.mockImplementationOnce(async () =>
-		link("https://share.example/share/synthetic"),
+		link("https://share.example:8443/share/synthetic#key"),
 	);
 	submit();
 	await act(async () => {});
-	expect(shownLink()).toBe("https://share.example/share/synthetic");
+	expect(shownLink()).toBe("https://share.example:8443/share/synthetic#key");
+	expect(screen.getByTestId("preview").dataset.origin).toBe(
+		"https://share.example:8443",
+	);
 });
 
 test("an administrator can turn off creation without hiding link history", () => {

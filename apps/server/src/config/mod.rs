@@ -110,7 +110,11 @@ pub struct ServerConfig {
 
 impl ServerConfig {
     pub fn bind_address(&self) -> String {
-        format!("{}:{}", self.host, self.port)
+        self.bind_address_on(self.port)
+    }
+
+    pub(crate) fn bind_address_on(&self, port: u16) -> String {
+        format!("{}:{port}", self.host)
     }
 }
 

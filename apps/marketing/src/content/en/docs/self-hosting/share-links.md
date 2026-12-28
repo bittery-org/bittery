@@ -44,7 +44,7 @@ By default the [one container](/docs/self-hosting/one-container) uses the privat
 
 Set up the same HTTPS proxy on the laptop, forwarding only to `127.0.0.1:3031`. Desktop listens there only when you enter the HTTPS address in **Settings → Links for people outside** and confirm with the master password of an unlocked local account. The proxy must replace forwarding headers. Keep other local processes you run trustworthy. The switch tells you the local listener is on. Check outside access yourself.
 
-Until then you cannot create links. Keep the computer awake, connected and running Bittery. Locking your Vaults leaves links available. Quitting stops them. Removing the account that turned links on or wiping the Device ends that approval. Signing in again requires a new approval. Bittery runs no relay and hosts no copy. Links for a specific email address need a mail server. Desktop’s local server sends no mail.
+Until then you cannot create links. Keep the computer awake, connected and running Bittery. Locking your Vaults or signing out leaves links available. Quitting stops them until Bittery starts again. Removing or deleting the account that turned links on or wiping the Device ends that approval. To turn links back on after that, confirm again with your master password. Bittery runs no relay and hosts no copy. Links for a specific email address need a mail server. Desktop’s local server sends no mail.
 
 ## Turn off access
 

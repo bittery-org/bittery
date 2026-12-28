@@ -402,6 +402,7 @@ function NewLinks({ share, item }: { share: CreatedShare; item: Item }) {
 				</Button>
 				<SharePreview
 					item={share.item}
+					origin={new URL(made.url).origin}
 					terms={terms}
 					isForOne={first.email !== null}
 					endsAt={made.endsAt}

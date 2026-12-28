@@ -95,7 +95,7 @@ impl ShareService {
             ShareLinks::Proxy { port, proxy, .. } => {
                 let folder = config.web_dir.as_ref().ok_or("Missing share page")?;
                 let routes = recipient::router(state, &folder.join("recipient"), *proxy)?;
-                let socket = TcpListener::bind((config.host.as_str(), *port)).await?;
+                let socket = TcpListener::bind(config.bind_address_on(*port)).await?;
                 Some(Listener::serve(socket, routes))
             }
         };
@@ -227,9 +227,9 @@ impl DesktopShareLinks {
 
     fn remove(&self) -> io::Result<()> {
         match fs::remove_file(self.setting()) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error),
-            Ok(()) => sync_folder(self.folder.path()),
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            // A previous attempt may have unlinked the file but failed to sync the directory.
+            _ => sync_folder(self.folder.path()),
         }
     }
 
@@ -311,16 +311,22 @@ mod tests {
     async fn recipient_listener_is_optional_and_stops_with_its_server() {
         let state = AppState::database_free_test();
         assert!(ShareService::start(&state).await.unwrap().is_none());
+        for host in ["127.0.0.1", "[::1]"] {
+            check_recipient_port(&state, host).await;
+        }
+    }
+
+    async fn check_recipient_port(state: &AppState, host: &str) {
         let folder = recipient::fixture();
-        let other = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let other = TcpListener::bind(format!("{host}:0")).await.unwrap();
         let address = other.local_addr().unwrap();
         let config = Config::for_test_with(&[
-            ("HOST", "127.0.0.1"),
+            ("HOST", host),
             ("BITTERY_WEB_DIR", folder.path().to_str().unwrap()),
             ("SHARE_LINK_URL", "https://share.example"),
             ("SHARE_LINK_PORT", &address.port().to_string()),
         ]);
-        let configured = with_test_config_value(state, config);
+        let configured = with_test_config_value(state.clone(), config);
         assert!(ShareService::start(&configured).await.is_err());
         drop(other);
         let service = ShareService::start(&configured).await.unwrap().unwrap();
@@ -459,9 +465,13 @@ mod tests {
         handle.enable("local", approved).await.unwrap();
         mode(0o300);
         let off = handle.disable().await;
+        let retry = handle.disable().await;
         mode(0o700);
         assert!(off.is_err());
+        assert!(retry.is_err(), "the directory still cannot be synced");
         assert!(!handle.status().await.unwrap().1);
+        handle.disable().await.unwrap();
+        assert_eq!(handle.status().await.unwrap(), (None, false));
         service.shutdown().await;
         let (service, handle) = start().await;
         assert_eq!(handle.status().await.unwrap(), (None, false));

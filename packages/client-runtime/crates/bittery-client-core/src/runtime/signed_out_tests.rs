@@ -58,15 +58,38 @@ async fn a_device_that_was_signed_out_while_it_was_locked_and_offline_keeps_noth
 
 #[tokio::test]
 async fn an_open_device_closes_at_once() {
+    #[derive(Default)]
+    struct Publication(Mutex<Vec<Option<AccountId>>>);
+
+    #[async_trait::async_trait]
+    impl DesktopPublication for Publication {
+        async fn resume(&self, _: &[AccountId]) {}
+        async fn withdraw(&self, removed: Option<&AccountId>) {
+            self.0.lock().unwrap().push(removed.cloned());
+        }
+    }
+
     for (code, reason) in [
         ("DEVICE_SIGNED_OUT", AccountWaitingReason::DeviceSignedOut),
         ("REMOVED_FROM_TEAM", AccountWaitingReason::RemovedFromTeam),
         ("ACCOUNT_DELETED", AccountWaitingReason::AccountDeleted),
     ] {
         let device = device().await;
+        let publication = Arc::new(Publication::default());
+        device
+            .runtime
+            .install_desktop_publication(publication.clone())
+            .await
+            .unwrap();
         device.server.end_sessions(Some(code));
         device.server.hint();
         device.settle().await;
+        let withdrawn = publication.0.lock().unwrap().clone();
+        if reason == AccountWaitingReason::AccountDeleted {
+            assert_eq!(withdrawn, [Some(account())]);
+        } else {
+            assert!(withdrawn.is_empty());
+        }
         assert_nothing_is_left(&device, reason).await;
     }
 }

@@ -23,7 +23,6 @@ export { useServerSendsMail } from "./runtime/use-server-meta";
 export { SecurityPage } from "./security/security-page";
 export { SettingLine } from "./settings/setting-line";
 export {
-	SettingEnd,
 	SettingForm,
 	SettingRow,
 	SettingText,
