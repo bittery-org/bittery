@@ -284,3 +284,21 @@ Session is ([SECURITY.md](../SECURITY.md#session-management)). Core sends the pr
 - POST /api/v1/users/me/password-changes added the new required request property `proof`
 - POST /api/v1/users/me/secret-key-rotations added the new required request property `proof`
 - PUT /api/v1/users/me/recovery-key added the new required request property `proof`
+
+## A Vault and a person have limits
+
+An Operation can be refused with `limit_reached`. Each Client is generated from the contract of its own Server.
+
+- DELETE /api/v1/items/{itemId} added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #9, subschema #12` to the response body `oneOf` list for the response status `200`
+- PATCH /api/v1/items/{itemId} added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #9, subschema #12` to the response body `oneOf` list for the response status `200`
+- PATCH /api/v1/items/{itemId}/favorite added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #9, subschema #12` to the response body `oneOf` list for the response status `200`
+- POST /api/v1/items/{itemId}/moves added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #9, subschema #12` to the response body `oneOf` list for the response status `200`
+- DELETE /api/v1/items/{itemId}/permanent added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #9, subschema #12` to the response body `oneOf` list for the response status `200`
+- POST /api/v1/items/{itemId}/restore added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #9, subschema #12` to the response body `oneOf` list for the response status `200`
+- POST /api/v1/items/{itemId}/share-links added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #9, subschema #12` to the response body `oneOf` list for the response status `200`
+- GET /api/v1/operations/{operationId} added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #9, subschema #12` to the response body `oneOf` list for the response status `200`
+- PUT /api/v1/vaults/{vaultId} added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #9, subschema #12` to the response body `oneOf` list for the response status `200`
+- POST /api/v1/vaults/{vaultId}/deletions added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #9, subschema #12` to the response body `oneOf` list for the response status `200`
+- POST /api/v1/vaults/{vaultId}/item-imports added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #9, subschema #12` to the response body `oneOf` list for the response status `200`
+- PUT /api/v1/vaults/{vaultId}/items/{itemId} added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #9, subschema #12` to the response body `oneOf` list for the response status `200`
+- POST /api/v1/vaults/{vaultId}/metadata-updates added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #9, subschema #12` to the response body `oneOf` list for the response status `200`
