@@ -96,13 +96,11 @@ impl Runtime {
         let entered = quick_unlock.record_master_password_entry(self.clock.now_ms()?)?;
         self.platform_storage.store_quick_unlock(&entered).await?;
         let keys = VaultKeyMaterial::new(key, private_key);
-        self.open_session(alive.clone(), &self.require_snapshot(account_id)?, keys)?;
         if silence.code == RuntimeErrorCode::ServerKeyMismatch {
             self.access().account(account_id).waiting_reason =
                 Some(AccountWaitingReason::ServerKeyMismatch);
-            self.publish_change();
         }
-        Ok(())
+        self.open_session(alive.clone(), &self.require_snapshot(account_id)?, keys)
     }
 
     /// Whatever asks for the master password of an open Account without the Server asks here, so that

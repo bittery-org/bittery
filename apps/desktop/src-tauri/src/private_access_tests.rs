@@ -317,16 +317,8 @@ async fn private_routes_offline_work_and_revoke() {
         reqwest::Method::GET,
         bittery_client_native::exact_http_url(&picture).unwrap(),
     );
-    let response = other
-        .client
-        .send_picture(request, pin)
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        response.bytes().await.unwrap().as_ref(),
-        b"\x89PNG\r\n\x1a\nfixture"
-    );
+    let (_, bytes) = other.client.send_picture(request, pin).await.unwrap();
+    assert_eq!(bytes, b"\x89PNG\r\n\x1a\nfixture");
 
     // Sign out still has one chance to end the Session while only the
     // alternate address is reachable. The owner's Devices list is authoritative.

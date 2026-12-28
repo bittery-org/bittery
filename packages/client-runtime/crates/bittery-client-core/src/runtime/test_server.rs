@@ -23,6 +23,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 pub(super) const USER: &str = "user-1";
+pub(super) const SAVED_ROUTE: &str = "https://vpn.example.test";
 /// Somebody else, whom a test does not name.
 const NEIGHBOUR_USER: &str = "user-2";
 pub(super) const CREATED_AT: &str = "2026-08-23T00:00:00Z";
@@ -1950,6 +1951,17 @@ fn received(request: &Value) -> Received {
 
 #[async_trait]
 impl SerializedHttpExecutor for TestServer {
+    async fn verify_route(&self, origin: &str, pin: crate::TlsPin) -> Result<(), RuntimeError> {
+        if origin == SAVED_ROUTE && self.state().tls_key == Some(pin) {
+            Ok(())
+        } else {
+            Err(RuntimeError::new(
+                crate::RuntimeErrorCode::ServerKeyMismatch,
+                "unverified route",
+            ))
+        }
+    }
+
     async fn invoke(&self, request: zeroize::Zeroizing<String>) -> Result<String, RuntimeError> {
         if let Some(other) = self.neighbour().filter(|_| request.contains(NEIGHBOUR)) {
             return other.invoke(request).await;
@@ -1958,10 +1970,9 @@ impl SerializedHttpExecutor for TestServer {
         let request: Value = serde_json::from_str(&request).unwrap();
         let url = request["url"].as_str().unwrap_or_default();
         let opening = request.get("request").unwrap_or(&request);
-        if opening["url"]
-            .as_str()
-            .is_some_and(|url| url.starts_with("https://vault.example.test/"))
-        {
+        if opening["url"].as_str().is_some_and(|url| {
+            url.starts_with("https://vault.example.test/") || url.starts_with(SAVED_ROUTE)
+        }) {
             if let Some(key) = self.state().tls_key {
                 if opening["tlsPin"] != json!(key) {
                     return Err(RuntimeError::new(
@@ -1974,7 +1985,9 @@ impl SerializedHttpExecutor for TestServer {
         let has_door = request.to_string().to_lowercase().contains("bittery-door");
         if has_door && request["type"].is_null() {
             assert!(
-                url.starts_with("https://vault.example.test/") || url.starts_with(NEIGHBOUR),
+                url.starts_with("https://vault.example.test/")
+                    || url.starts_with(NEIGHBOUR)
+                    || url.starts_with(SAVED_ROUTE),
                 "the secret goes to {url}"
             );
         }

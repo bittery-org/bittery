@@ -17,6 +17,13 @@ use crate::{
     Incarnation,
 };
 use bittery_crypto_core::{generate_uuid, normalize_email, validate_secret_key, KdfProfile};
+use sha2::{Digest, Sha256};
+
+// Discovery alone never associates a new address with an Account.
+fn at_server(metadata: &AccountMetadataDocument, address: &str) -> bool {
+    metadata.normalized_server_url == address
+        || metadata.routes.iter().any(|route| route == address)
+}
 
 /// What is stored of a new sign-in.
 pub(super) struct Installation {
@@ -95,8 +102,9 @@ impl Runtime {
             let _catalog = self.catalog().await;
             self.ensure_open()?;
             let catalog = self.installed_accounts().await?;
-            let who = (&*verified.normalized_server_url, &*verified.user.id);
-            let previous = self.installed_before(catalog.as_ref(), who).await?;
+            let previous = self
+                .installed_before(catalog.as_ref(), &verified, &evidence)
+                .await?;
             let previous_metadata = previous.as_ref().map(|(_, metadata)| metadata);
             let account_id = previous.as_ref().map(|(state, _)| state.account_id.clone());
             let account_id = account_id.unwrap_or_else(|| AccountId::from(generate_uuid()));
@@ -192,6 +200,7 @@ impl Runtime {
         let account = access.account(account_id);
         account.closed_as = AccountAccessState::Locked;
         account.describe(metadata);
+        account.waiting_reason = None;
         access.touch();
         drop(access);
         Ok(state)
@@ -201,23 +210,49 @@ impl Runtime {
     async fn installed_before(
         &self,
         catalog: Option<&DeviceCatalogDocument>,
-        (normalized_server_url, user_id): (&str, &str),
+        verified: &VerifiedAuthentication,
+        evidence: &AuthenticationInstallationEvidence,
     ) -> Result<Option<(Arc<AccountState>, AccountMetadataDocument)>, RuntimeError> {
+        let mut previous = None;
+        let address = &verified.normalized_server_url;
         for account in catalog.iter().flat_map(|catalog| &catalog.accounts) {
             let metadata = self.metadata_of(account).await?;
-            if metadata.normalized_server_url == normalized_server_url
-                && metadata.user_id == user_id
-            {
-                let state = self.require_snapshot(&account.account_id)?;
-                if state.incarnation != metadata.incarnation || state.user_id != metadata.user_id {
-                    return Err(RuntimeError::invariant(
-                        "the list of Accounts and the stored Account disagree",
-                    ));
-                }
-                return Ok(Some((state, metadata)));
+            if !at_server(&metadata, address) || metadata.user_id != verified.user.id {
+                continue;
             }
+            let state = self.require_snapshot(&account.account_id)?;
+            if state.incarnation != metadata.incarnation || state.user_id != metadata.user_id {
+                return Err(RuntimeError::invariant(
+                    "the list of Accounts and the stored Account disagree",
+                ));
+            }
+            if previous.is_some() {
+                return Err(credentials_rejected());
+            }
+            if metadata.normalized_server_url != *address {
+                // A saved route could have changed hands. Require the previous
+                // Account key as well as a verified login at this exact route.
+                let known = evidence
+                    .recovered_from
+                    .as_ref()
+                    .unwrap_or(&verified.user.encrypted_private_key);
+                let fingerprint = hex::encode(Sha256::digest(known));
+                if verified.door.as_ref().and_then(|door| door.pin).is_none()
+                    || state.opened_with.as_ref() != Some(&fingerprint)
+                    || crate::account_keys::open_private_key(
+                        &verified.user.encrypted_private_key,
+                        &verified.master_unlock_key,
+                    )
+                    .is_err()
+                {
+                    return Err(credentials_rejected());
+                }
+                let whole = crate::server_address::whole_address(address, verified.door.as_ref());
+                self.setup_address(&whole)?;
+            }
+            previous = Some((state, metadata));
         }
-        Ok(None)
+        Ok(previous)
     }
 
     async fn metadata_of(
@@ -363,7 +398,7 @@ impl Runtime {
         let mut known = None;
         for account in catalog.iter().flat_map(|catalog| &catalog.accounts) {
             let metadata = self.metadata_of(account).await?;
-            if metadata.normalized_server_url == normalized_server_url
+            if at_server(&metadata, normalized_server_url)
                 && normalize_email(&metadata.email) == normalized_email
                 && known.replace(metadata.pinned_kdf_profile).is_some()
             {

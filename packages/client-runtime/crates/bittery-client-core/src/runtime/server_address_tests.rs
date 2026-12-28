@@ -566,6 +566,17 @@ async fn a_reassigned_address_does_not_lock_a_phone_out_of_its_pending_work() {
         phone.status().waiting_reason,
         Some(AccountWaitingReason::ServerKeyMismatch)
     );
+    phone.lock().await;
+    server.state().offline = true;
+    server.state().tls_key = None;
+    phone.enter_password(PASSWORD).await.unwrap();
+    phone.settle().await;
+    assert_eq!(phone.status().access, AccountAccessState::Unlocked);
+    assert_eq!(
+        phone.status().waiting_reason,
+        Some(AccountWaitingReason::ServerKeyMismatch),
+        "offline unlock must not clear the warning"
+    );
     assert!(matches!(
         phone
             .request(RuntimeRequest::ReadServerRoutes {
@@ -656,6 +667,9 @@ async fn a_discovered_ip_pins_signed_files_and_stores_only_stable_team_and_vault
     assert!(http.routes.discover(&original));
     assert!(!http
         .routes
+        .discover(&url::Url::parse("https://100.64.0.4:48220").unwrap()));
+    assert!(!http
+        .routes
         .discover(&url::Url::parse("https://vault.example.test").unwrap()));
     http.routes.answered(&original, &new);
     assert_eq!(http.routes.candidates(&original)[0], new);
@@ -711,4 +725,125 @@ async fn a_locked_phone_can_resume_after_the_genuine_desktop_returns() {
     assert_eq!(phone.status().unsent_changes, 0);
     assert_eq!(phone.status().access, AccountAccessState::Locked);
     assert_eq!(server.state().effects.len(), 1);
+}
+
+#[tokio::test]
+async fn alternate_replacement_keeps_the_original_account_and_pending_work() {
+    let server = TestServer::new();
+    server.add_vault(VAULT, Holds::AsOwner);
+    server.add_item(VAULT, "bank", &login("Bank"));
+    let phone = TestRuntime::on_a_phone(&server).await;
+    server.state().tls_key = Some([0xab; 32]);
+    let first = format!("{DOOR}?pin={}", "ab".repeat(32));
+    phone.request(sign_in_with(&first)).await.unwrap();
+    phone
+        .request(RuntimeRequest::ChangeServerRoute {
+            account_id: account(),
+            address: SAVED_ROUTE.into(),
+            remove: false,
+        })
+        .await
+        .unwrap();
+    let before = phone.runtime.require_snapshot(&account()).unwrap();
+    let original = phone.runtime.known_address(HOME_SERVER);
+    let metadata = async |incarnation: &crate::Incarnation| {
+        phone
+            .runtime
+            .platform_storage
+            .load_account_metadata(&account(), incarnation)
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    let other = crate::test_fixtures::other_key_pair();
+    let seen = phone
+        .runtime
+        .keys_to_use(
+            &metadata(&before.incarnation).await,
+            [("friend".into(), other.public_key.clone())],
+        )
+        .await
+        .unwrap();
+    assert!(seen["friend"].is_ok());
+    server.state().tls_key = Some([0xcd; 32]);
+    phone.accept(phone.edit("bank", "Waiting")).await;
+    phone.advance(60_000).await;
+    assert_eq!(phone.status().unsent_changes, 1);
+    let next = format!("{DOOR}?pin={}", "cd".repeat(32));
+    let address = format!("{SAVED_ROUTE}/open#{next}");
+    let sign_in = || {
+        let mut sign_in = sign_in_with(&next);
+        let RuntimeRequest::SignIn { server_url, .. } = &mut sign_in else {
+            unreachable!()
+        };
+        server_url.clone_from(&address);
+        sign_in
+    };
+    assert_eq!(
+        phone.request(sign_in()).await.unwrap_err().code,
+        RuntimeErrorCode::ServerKeyMismatch
+    );
+    let find = RuntimeRequest::FindServer {
+        address: address.clone(),
+        insecure_transport_confirmed: false,
+    };
+    assert!(matches!(
+        phone.request(find).await.unwrap(),
+        RuntimeResponse::ServerSearched {
+            answer: crate::protocol::ServerSearch::KeyChanged
+        }
+    ));
+    let confirm = RuntimeRequest::ConfirmServerKey {
+        address: address.clone().into(),
+    };
+    assert!(matches!(
+        phone.request(confirm).await.unwrap(),
+        RuntimeResponse::ServerSearched {
+            answer: crate::protocol::ServerSearch::Found { .. }
+        }
+    ));
+    assert!(phone.runtime.known_address(HOME_SERVER) == original);
+    // A reassigned origin with a matching user ID and login cannot inherit
+    // this Device's pending edits or key observations from a different Account.
+    let encrypted = server.state().credentials.encrypted_private_key.clone();
+    let unrelated = bittery_crypto_core::encrypt(
+        &other.private_key,
+        &server.state().credentials.master_unlock_key,
+    )
+    .unwrap();
+    server.state().credentials.encrypted_private_key = serde_json::to_string(&unrelated).unwrap();
+    assert!(phone.request(sign_in()).await.is_err());
+    assert_eq!(phone.runtime.replica.snapshots().len(), 1);
+    assert_eq!(phone.status().unsent_changes, 1);
+    assert!(phone.runtime.known_address(HOME_SERVER) == original);
+    server.state().credentials.encrypted_private_key = encrypted;
+    let RuntimeResponse::SignedIn { account_id, .. } = phone.request(sign_in()).await.unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(account_id, account());
+    phone.deliver().await;
+    assert_eq!(phone.runtime.replica.snapshots().len(), 1);
+    assert_eq!(phone.status().unsent_changes, 0);
+    assert_eq!(phone.titles()[0].0, "Waiting");
+    assert_eq!(server.state().effects.len(), 1);
+    assert!(phone.runtime.known_address(HOME_SERVER) == format!("{HOME_SERVER}/open#{next}"));
+    let after = phone.runtime.require_snapshot(&account()).unwrap();
+    assert!(before.trusted_keys().eq(after.trusted_keys()));
+    let known = phone
+        .runtime
+        .platform_storage
+        .load_known_keys(&metadata(&after.incarnation).await)
+        .await
+        .unwrap();
+    assert!(known.fingerprint_of("friend").is_some());
+    let routes = phone
+        .request(RuntimeRequest::ReadServerRoutes {
+            account_id: account(),
+        })
+        .await
+        .unwrap();
+    assert!(
+        matches!(routes,RuntimeResponse::ServerRoutes { origins: Some(routes) } if routes == [SAVED_ROUTE])
+    );
 }

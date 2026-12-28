@@ -127,30 +127,15 @@ impl NativeHttpExecutor {
         max_response_bytes: u32,
         routes: Option<&bittery_client_core::DirectRoutes>,
     ) -> Result<HttpResponse, RuntimeError> {
-        let Some(mut response) = self.client.execute(prepared, pin, routes).await? else {
+        let Some(response) = self.client.execute(prepared, pin, routes).await? else {
             return Ok(HttpResponse::NetworkFailure);
         };
         let status = response.status().as_u16();
         let headers = response_headers(&response)?;
-        if response
-            .content_length()
-            .is_some_and(|length| length > u64::from(max_response_bytes))
-        {
-            return Ok(HttpResponse::ResponseTooLarge);
-        }
-        let mut body = Vec::new();
-        loop {
-            match response.chunk().await {
-                Ok(Some(chunk)) => {
-                    if chunk.len() > max_response_bytes as usize - body.len() {
-                        return Ok(HttpResponse::ResponseTooLarge);
-                    }
-                    body.extend_from_slice(&chunk);
-                }
-                Ok(None) => break,
-                Err(_) => return Ok(HttpResponse::NetworkFailure),
-            }
-        }
+        let body = match read_body(response, max_response_bytes, routes).await {
+            Ok(body) => body,
+            Err(failure) => return Ok(failure),
+        };
         Ok(HttpResponse::Completed {
             status,
             headers,
@@ -258,6 +243,43 @@ pub(super) fn invocation_error() -> RuntimeError {
         code: RuntimeErrorCode::InvariantViolation,
         message: "native HTTP capability invocation failed".into(),
         team_page_problem: None,
+    }
+}
+
+/// The same route decision covers headers and every byte of a foreground
+/// reply or picture. A withdrawal after sending leaves the outcome uncertain.
+pub(crate) async fn read_body(
+    mut response: reqwest::Response,
+    limit: u32,
+    routes: Option<&bittery_client_core::DirectRoutes>,
+) -> Result<Vec<u8>, HttpResponse> {
+    if response
+        .content_length()
+        .is_some_and(|length| length > u64::from(limit))
+    {
+        return Err(HttpResponse::ResponseTooLarge);
+    }
+    let read = async {
+        let mut body = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|_| HttpResponse::NetworkFailure)?
+        {
+            if chunk.len() > limit as usize - body.len() {
+                return Err(HttpResponse::ResponseTooLarge);
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok(body)
+    };
+    let Some(routes) = routes else {
+        return read.await;
+    };
+    tokio::select! {
+        biased;
+        () = routes.ended() => Err(HttpResponse::NetworkFailure),
+        result = read => result,
     }
 }
 
@@ -423,6 +445,61 @@ mod tests {
             http.execute(local()).await.unwrap(),
             HttpResponse::NetworkFailure
         );
+    }
+
+    #[tokio::test]
+    async fn a_stalled_response_body_ends_when_the_account_withdraws_its_route() {
+        use bittery_client_core::DirectRoutes;
+        use rcgen::{CertificateParams, KeyPair, PublicKeyData};
+        use rustls::{pki_types::PrivatePkcs8KeyDer, ServerConfig};
+        use sha2::{Digest, Sha256};
+        let key = KeyPair::generate().unwrap();
+        let server = CertificateParams::new(vec!["127.0.0.1".into()])
+            .unwrap()
+            .self_signed(&key)
+            .unwrap();
+        let tls = ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![server.der().clone()],
+            PrivatePkcs8KeyDer::from(key.serialize_der()).into(),
+        )
+        .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut post = request(
+            format!("https://{}/api/test", listener.local_addr().unwrap()),
+            128,
+        );
+        post.tls_pin = Some(Sha256::digest(key.subject_public_key_info()).into());
+        let client = NativeHttpExecutor::new().unwrap();
+        let routes = DirectRoutes::default();
+        let body = client.execute(post, Some(&routes));
+        let peer = async {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_rustls::TlsAcceptor::from(Arc::new(tls))
+                .accept(socket)
+                .await
+                .unwrap();
+            read_fixture_request(&mut socket).await;
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 16\r\n\r\na")
+                .await
+                .unwrap();
+            // Wait until reqwest handed the headers to the reader.
+            while !routes.withdraw_after_headers_for_test() {
+                tokio::task::yield_now().await;
+            }
+            let _ = socket.read_u8().await;
+        };
+        let within = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            tokio::join!(body, peer)
+        });
+        let (reply, ()) = within.await.expect("body remained active after withdrawal");
+        assert_eq!(reply.unwrap(), HttpResponse::NetworkFailure);
     }
 
     /// A private issuer with no installation on this Device. The same listener presents two

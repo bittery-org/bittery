@@ -377,9 +377,13 @@ impl Runtime {
         let (Some(keys), Some(recovery_token)) = (&recovery.keys, &recovery.recovery_token) else {
             return Err(setup_missing());
         };
-        let http = self.setup_http(&recovery.server_url, recovery.insecure_transport_confirmed)?;
-        let desktop = alive
-            .run(&cancellation, http.paired_desktop(cancellation.clone()))
+        let (http, desktop) = self
+            .ask_for_recovery(&alive, &recovery, &cancellation, async {
+                let http =
+                    self.setup_http(&recovery.server_url, recovery.insecure_transport_confirmed)?;
+                let desktop = http.paired_desktop(cancellation.clone()).await?;
+                Ok((http, desktop))
+            })
             .await?;
         let email = &recovery.email;
         let open = || async {
@@ -446,8 +450,15 @@ impl Runtime {
         )
         .with_own_keys(std::mem::take(&mut request.encrypted_vault_keys));
         evidence.uses_desktop_server = desktop;
+        let verified = verified?;
+        if verified
+            .as_ref()
+            .is_some_and(|it| it.user.encrypted_private_key == request.encrypted_private_key)
+        {
+            evidence.recovered_from = Some(data.encrypted_private_key);
+        }
         Ok(RuntimeResponse::AccountRecovered {
-            account_id: self.open_account(alive, verified?, evidence).await,
+            account_id: self.open_account(alive, verified, evidence).await,
         })
     }
 

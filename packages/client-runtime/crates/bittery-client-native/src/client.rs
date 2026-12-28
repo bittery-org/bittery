@@ -86,11 +86,19 @@ impl NativeHttpClient {
         &self,
         request: RequestBuilder,
         pin: Option<TlsPin>,
-    ) -> Result<Option<Response>, RuntimeError> {
-        let request = request.build().map_err(|_| invocation_error())?;
+    ) -> Option<(reqwest::header::HeaderValue, Vec<u8>)> {
+        let request = request.build().ok()?;
         let runtime = self.routes.lock().expect("route lock poisoned").upgrade();
         let routes = pin.and_then(|key| runtime?.picture_routes(request.url(), key));
-        self.execute(request, pin, routes.as_ref()).await
+        let answer = self.execute(request, pin, routes.as_ref()).await.ok()??;
+        let kind = answer.headers().get(reqwest::header::CONTENT_TYPE)?.clone();
+        if answer.status() != 200 || !kind.to_str().ok()?.starts_with("image/") {
+            return None;
+        }
+        let bytes = crate::http::read_body(answer, 512 * 1024, routes.as_ref())
+            .await
+            .ok()?;
+        Some((kind, bytes))
     }
 
     pub(crate) async fn execute(
@@ -106,12 +114,7 @@ impl NativeHttpClient {
             }
             return Ok(self.local_response(request).await);
         }
-        let local = request.url().port() == Some(48220)
-            && request
-                .url()
-                .host_str()
-                .and_then(|host| host.parse::<std::net::Ipv4Addr>().ok())
-                .is_some_and(|ip| ip.is_private());
+        let local = bittery_client_core::DirectRoutes::private_address(request.url());
         let client = self
             .network
             .client(pin, local || routes.is_some_and(|it| it.private()))?;
@@ -178,7 +181,7 @@ async fn try_routes(
             Err(error) if crate::tls::is_key_mismatch(&error) => mismatch = true,
             Err(error) if error.is_connect() => {}
             // Even a lost reply may have committed. Core owns the next attempt.
-            Err(_) => break,
+            Err(_) => return Ok(None),
         }
     }
     if mismatch {
@@ -363,6 +366,26 @@ mod tests {
     }
 
     #[test]
+    fn shared_address_space_uses_direct_https_without_multicast_discovery() {
+        for (ip, local) in [
+            ("100.63.255.255", false),
+            ("100.64.0.1", true),
+            ("100.127.255.254", true),
+            ("100.128.0.1", false),
+        ] {
+            let url = reqwest::Url::parse(&format!("https://{ip}:48220/api/meta")).unwrap();
+            assert_eq!(
+                bittery_client_core::DirectRoutes::private_address(&url),
+                local
+            );
+            assert!(
+                discovery_answers(&url, [format!("{ip}:48220").parse().unwrap()].into_iter())
+                    .is_empty()
+            );
+        }
+    }
+
+    #[test]
     fn discovery_keeps_distinct_private_answers_and_the_requested_path() {
         assert!(bittery_client_core::DirectRoutes::local_name([1; 32]).ends_with(".local"));
         let url = reqwest::Url::parse("https://192.168.1.1:48220/api/meta").unwrap();
@@ -453,19 +476,22 @@ mod tests {
                 sent.contains("bittery-door: fixture")
                     && sent.contains("authorization: bearer fixture")
             );
-            let (result, sent) = tokio::join!(
+            // The first host had a different key. The next one got the POST
+            // but closed before replying. Its effect is uncertain.
+            let (result, bad, sent) = tokio::join!(
                 try_routes(
                     &client,
                     &request,
-                    vec![home.url(), wrong_key.url()],
+                    vec![wrong_key.url(), home.url(), wrong_name.url()],
                     async { panic!("a lost reply must not cause discovery") }
                 ),
+                wrong_key.received(false),
                 home.received(false)
             );
-            assert!(!sent.is_empty());
+            assert!(bad.is_empty() && !sent.is_empty());
             assert!(result.unwrap().is_none());
             assert!(
-                tokio::time::timeout(Duration::from_millis(100), wrong_key.listener.accept())
+                tokio::time::timeout(Duration::from_millis(100), wrong_name.listener.accept())
                     .await
                     .is_err()
             );

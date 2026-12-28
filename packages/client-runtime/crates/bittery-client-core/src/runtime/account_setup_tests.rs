@@ -529,11 +529,20 @@ fn problem(status: u16, detail: &str) -> Value {
 
 #[async_trait]
 impl SerializedHttpExecutor for SetupServer {
+    async fn verify_route(&self, origin: &str, pin: crate::TlsPin) -> Result<(), RuntimeError> {
+        assert_eq!(origin, super::test_server::SAVED_ROUTE);
+        assert_eq!(pin, [0xab; 32]);
+        Ok(())
+    }
+
     async fn invoke(&self, request_json: Zeroizing<String>) -> Result<String, RuntimeError> {
         let lost = || Ok(json!({ "type": "networkFailure" }).to_string());
         let request: Value = serde_json::from_str(&request_json).unwrap();
         let url = request["url"].as_str().unwrap();
         if url.ends_with("/api/meta") {
+            if self.state.lock().unwrap().offline {
+                return lost();
+            }
             assert_eq!(request["tlsPin"], json!([0xab; 32].to_vec()));
             return Ok(super::test_server::completed(
                 200,
@@ -1576,13 +1585,47 @@ async fn a_recovery_goes_on_after_a_look_into_another_app() {
 
 #[tokio::test]
 async fn a_recovered_account_remembers_the_paired_desktop_after_restart() {
+    use super::test_server::SAVED_ROUTE;
     let server = SetupServer::new();
-    let (_, kit, _) = Device::signed_up(&server).await;
     server.state.lock().unwrap().sends_no_mail = true;
     let replica = new_replica();
     let disk = MemoryPlatform::new();
-    let device = Device::tab(&server, &replica, &disk).await;
-    let link = format!("{WHOLE_ADDRESS}?pin={}", "ab".repeat(32));
+    let open_phone = async || {
+        let runtime = Runtime::with_configured_serialized_executors(
+            replica.clone(),
+            disk.clone(),
+            server.clone(),
+            AuthClientConfig::new("phone".into(), ClientPlatform::Mobile, "0.5.2-test".into())
+                .unwrap(),
+        );
+        runtime.open().await.unwrap();
+        Device {
+            runtime,
+            platform: disk.clone(),
+        }
+    };
+    let device = open_phone().await;
+    let kit = device.prepare().await;
+    let mut create = signup();
+    let RuntimeRequest::CompleteSignup { server_url, .. } = &mut create else {
+        unreachable!()
+    };
+    *server_url = format!("{WHOLE_ADDRESS}?pin={}", "ab".repeat(32));
+    let link = server_url.replace("https://vault.example.com", SAVED_ROUTE);
+    let RuntimeResponse::SignupCompleted {
+        account_id: Some(original),
+    } = device.request(create).await.unwrap()
+    else {
+        panic!("signup")
+    };
+    device
+        .request(RuntimeRequest::ChangeServerRoute {
+            account_id: original.clone(),
+            address: SAVED_ROUTE.into(),
+            remove: false,
+        })
+        .await
+        .unwrap();
     device
         .request(RuntimeRequest::SendRecoveryCode {
             server_url: link.clone(),
@@ -1597,12 +1640,19 @@ async fn a_recovered_account_remembers_the_paired_desktop_after_restart() {
         panic!("kit")
     };
     assert!(kit.server_url.as_str() == link);
+    server.set_offline(true);
+    assert_eq!(
+        device.recover().await.unwrap_err().code,
+        RuntimeErrorCode::ConnectionRequired
+    );
+    server.set_offline(false);
     let RuntimeResponse::AccountRecovered {
-        account_id: Some(_),
+        account_id: Some(recovered),
     } = device.recover().await.unwrap()
     else {
         panic!("recovered")
     };
+    assert_eq!(original, recovered);
     assert_eq!(
         runtime_status(&device.runtime).accounts[0]
             .display_identity
@@ -1612,7 +1662,8 @@ async fn a_recovered_account_remembers_the_paired_desktop_after_restart() {
         Some(true)
     );
     device.runtime.close().await;
-    let again = Device::tab(&server, &replica, &disk).await;
+    let again = open_phone().await;
+    assert_eq!(runtime_status(&again.runtime).accounts.len(), 1);
     assert_eq!(
         runtime_status(&again.runtime).accounts[0]
             .display_identity

@@ -83,15 +83,14 @@ process used 39.3 MiB idle and the database processes together reported 83.8 MiB
 the import in 0.14 s and the Server confirmed it in 0.49 s from the start. First starts ranged
 from 4.32 to 7.27 s.
 
-### Debug measurements on CI
+### Release measurements on CI
 
-The [Linux run](https://github.com/bittery-org/bittery/actions/runs/52179115736/job/161352076591)
-and [Windows run](https://github.com/bittery-org/bittery/actions/runs/52179115736/job/161352076642)
-each measured one debug run of `local_first_password` with the bundled PostgreSQL. These times
-include the 5,000-Login import described above. The release measurements on Apple silicon use a
-different build profile.
+The [Linux run](https://github.com/bittery-org/bittery/actions/runs/52193351793/job/161398025942)
+and [Windows run](https://github.com/bittery-org/bittery/actions/runs/52193351793/job/161398026104)
+each built unsigned x64 installers and ran `local_first_password` once with the bundled PostgreSQL
+at `1a3dc1a3d`. Both import times are measured from the start of the 5,000-Login import.
 
-| Runner | First start | Second start | Native idle (bytes) | Database idle (bytes) | Accepted | Confirmed |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Linux | 1.970 s | 0.399 s | 47,550,464 | 184,602,624 | 3.268 s | 5.486 s |
-| Windows | 0.757 s | 0.188 s | 86,020,096 | 177,250,304 | 1.583 s | 5.175 s |
+| Runner | Installer | First start | Second start | Native idle (bytes) | Database idle (bytes) | Accepted | Confirmed |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Linux | 50.84 MiB deb, 134.61 MiB AppImage | 0.696 s | 0.127 s | 54,145,024 | 164,188,160 | 0.085 s | 0.552 s |
+| Windows | 30.30 MiB EXE | 2.518 s | 0.234 s | 33,497,088 | 165,462,016 | 2.136 s | 3.053 s |

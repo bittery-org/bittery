@@ -194,8 +194,6 @@ jobs:
           package-manager-cache: false
 
       - name: Fresh Desktop with its own PostgreSQL
-        env:
-          BITTERY_MEASURE_IMPORT: "1"
         run: |
           node apps/desktop/scripts/prepare-postgres.mjs
           cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --lib local_server::tests -- --ignored --nocapture --test-threads=1
@@ -247,8 +245,6 @@ jobs:
           package-manager-cache: false
 
       - name: Desktop and its own PostgreSQL (Windows)
-        env:
-          BITTERY_MEASURE_IMPORT: "1"
         run: |
           node apps/desktop/scripts/prepare-postgres.mjs
           cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --lib private_access::
@@ -1037,62 +1033,3 @@ jobs:
           newest="$(gh api repos/pgsty/silo/releases/latest --jq .tag_name)"
           echo "The newest Silo is $newest"
           grep -F "image: pgsty/silo:$newest" deploy/docker/docker-compose.yml
-
-  measure-desktop:
-    if: github.event_name == 'pull_request' && github.event.number == 265
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: windows-latest
-            target: x86_64-pc-windows-msvc
-          - platform: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-    runs-on: ${{ matrix.platform }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-          package-manager-cache: false
-
-      - name: Install Linux dependencies
-        if: matrix.platform == 'ubuntu-22.04'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            build-essential \
-            curl \
-            wget \
-            file \
-            libxdo-dev \
-            libssl-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            patchelf
-
-      - run: rustup toolchain install
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Build unsigned installers and measure downloads
-        shell: bash
-        run: |
-          pnpm --filter desktop run build:app --target ${{ matrix.target }}
-          cd apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle
-          case "$RUNNER_OS" in
-            Windows) wc -c nsis/*-setup.exe ;;
-            Linux) wc -c deb/*.deb appimage/*.AppImage ;;
-          esac
-
-      - name: Measure first password and import
-        env:
-          BITTERY_MEASURE_IMPORT: "1"
-        run: cargo test --locked --release --target ${{ matrix.target }} --manifest-path apps/desktop/src-tauri/Cargo.toml --lib local_first_password -- --ignored --nocapture

@@ -32,8 +32,8 @@ import {
 } from "@bittery/ui/icons";
 import { useState } from "react";
 import { useToast } from "../frame/messages";
-import { isLocalServer } from "../local-server";
-import { usePlatform } from "../platform";
+import { useDesktopServer } from "../platform";
+import { useTeamPeople } from "../team/use-team";
 import { DeleteVaultQuestion } from "./delete-vault-question";
 import { DownloadVaultDialog } from "./download-vault-dialog";
 import { EditVaultDialog } from "./edit-vault-dialog";
@@ -60,8 +60,9 @@ export function VaultHead({
 	const isOwner = vault.role === "owner";
 	const canManage = isOwner || vault.role === "admin";
 	const isShared = vault.type === "team";
-	const local = isLocalServer(usePlatform().serverUrl);
-	const canShare = isOwner && !isShared && !local;
+	const desktop = useDesktopServer();
+	const teammates = useTeamPeople();
+	const canShare = isOwner && !isShared && (!desktop || teammates.length > 0);
 	const people = peopleCount(vault);
 	const close = () => setLayer(null);
 	const showMembers = () => setLayer("members");

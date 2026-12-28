@@ -450,9 +450,15 @@ must both match before HTTP. A resolver that cannot use multicast DNS, a firewal
 system DNS listener may make discovery unavailable. The owner can still scan a fresh code.
 
 The pairing code contains the door secret and TLS pin. A manually added address must first pass
-a credential-free HTTPS check. Each Account owns its routes. A route change cancels pending
-attempts, event streams and file transfers, including moves between Accounts. Store Server pictures under the original origin and check the same
-pin when transferring Server files. Do not retry on another route after HTTP may have been sent.
+a credential-free HTTPS check. To pair again through a saved address, confirm any new Server
+key and sign in. Core checks the User ID and the Account key envelope from the previous unlock
+before using the existing Replica and key history. A changed envelope from a separate credential
+change requires the original address. Recovery can verify the envelope it just opened and resealed.
+
+Each Account owns its routes. A route change cancels pending requests, response bodies, pictures,
+event streams and file transfers, including moves between Accounts. Store Server pictures under
+the original origin and check the same pin when transferring Server files. Do not retry on another
+route after HTTP may have been sent.
 A reassigned address does not prevent local master-password verification. A locked Device may
 check public metadata with the existing pin, without identifying itself or sending the door secret
 or Session. A silent route cannot clear a key warning. Only a verified route can. A different key still

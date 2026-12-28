@@ -87,6 +87,8 @@ impl Runtime {
             // fall back to another address. Never accept a key from the candidate itself.
             self.http_transport.verify_route(&route, pin).await?;
         }
+        // An installation cannot carry an old copy of the routes past removal.
+        let _catalog = self.catalog().await;
         let _turn = self.sign_in_of(&id).await?;
         let mut current = load().await?.ok_or_else(worker::session_required)?;
         if metadata.door != current.door
@@ -148,6 +150,22 @@ struct Reachable {
 }
 
 impl DirectRoutes {
+    #[doc(hidden)]
+    #[cfg(feature = "binding-test-harness")]
+    pub fn withdraw_after_headers_for_test(&self) -> bool {
+        if self
+            .known
+            .lock()
+            .expect("route lock poisoned")
+            .last
+            .is_none()
+        {
+            return false;
+        }
+        self.withdrawn.cancel();
+        true
+    }
+
     pub(crate) fn replace(&mut self, saved: &[String], desktop: bool) {
         self.withdrawn.cancel();
         *self = Self {
@@ -182,6 +200,15 @@ impl DirectRoutes {
         format!("bittery-{}.local", hex::encode(&pin[..12]))
     }
 
+    /// Match the addresses Desktop can offer for direct HTTPS, including
+    /// shared address space on private tunnels.
+    pub fn private_address(url: &Url) -> bool {
+        url.port() == Some(48220)
+            && matches!(url.host(), Some(url::Host::Ipv4(ip))
+            if ip.is_private() || matches!(ip.octets(), [100, 64..=127, _, _]))
+    }
+
+    /// Multicast lookup stays on private LAN addresses.
     pub fn discover(&self, url: &Url) -> bool {
         self.desktop
             && url.port() == Some(48220)

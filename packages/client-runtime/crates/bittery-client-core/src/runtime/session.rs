@@ -606,7 +606,10 @@ impl Runtime {
             return Err(ended_meanwhile());
         }
         let account = access.account(account_id);
-        account.waiting_reason = None;
+        // Local password and biometric checks say nothing about the Server key.
+        if account.waiting_reason != Some(AccountWaitingReason::ServerKeyMismatch) {
+            account.waiting_reason = None;
+        }
         account.has_other_password = false;
         account.closed_as = AccountAccessState::Locked;
         // Somebody whose Session at the Server ended enters the password while the Account is open.

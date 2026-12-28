@@ -245,9 +245,12 @@ impl Runtime {
         );
         let (on_server, policy) = (&prepared.keys_on_server, &prepared.travel_policy);
         self.adopt_sign_in(scope, &keys, on_server, policy).await?;
-        self.access()
-            .account(account_id)
-            .describe(&prepared.metadata);
+        {
+            let mut access = self.access();
+            let account = access.account(account_id);
+            account.describe(&prepared.metadata);
+            account.waiting_reason = None;
+        }
         self.open_session(alive.clone(), &self.require_snapshot(account_id)?, keys)
     }
 
