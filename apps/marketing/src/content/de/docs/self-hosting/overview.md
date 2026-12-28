@@ -1,29 +1,29 @@
 ---
 title: Bittery selbst betreiben
-description: Wähle zwischen einem Container, Docker Compose und Railway und prüfe, was dein Server braucht.
+description: Vergleiche die Einrichtung mit einem Container, mit Docker Compose und direkt auf deinem Computer.
 order: 1
 ---
 
-Auf deinem Server legst du das erste Konto an und lädst dein Team ein. Ihr könnt Tresore teilen, Freigabelinks verschicken und Anhänge speichern. Bittery ist Open Source. Alle Funktionen stehen allen zur Verfügung. Du brauchst weder eine Lizenzdatei noch ein Abo.
+Du entscheidest, wo deine Tresore liegen und welche Geräte sich mit deinem Server verbinden. Bittery ist Open Source. Alle Funktionen sind ohne Abo verfügbar.
 
 ## Wie möchtest du Bittery betreiben?
 
-- **Auf deinem Laptop.** [Nutze die Desktop-App als Server](/de/docs/self-hosting/desktop) und verbinde weitere Geräte in deinem WLAN.
-- **Du hast ein NAS oder einen kleinen Server zu Hause.** [Mit einem Container](/de/docs/self-hosting/one-container) startest du alles mit einem Befehl. Deine Daten liegen in einem Volume.
-- **Du hast einen Linux-Server mit Domain.** [Server mit Docker Compose einrichten](/de/docs/self-hosting/docker-compose) führt dich von einem Installationsbefehl bis zum ersten Konto.
-- **Bei einem Anbieter.** Die [Railway-Vorlage](/de/docs/self-hosting/railway) ist in Vorbereitung. Findest du bei einem Dienst wie PikaPods ein Angebot zur Installation mit einem Klick, prüfe, wer es pflegt, welches Image und welche Version es nutzt und wie du deine Daten exportierst. Für einen Container brauchst du dauerhaften lokalen Speicher unter `/data`, HTTPS und einen privaten Zugang für `bittery address`. Du wählst und bezahlst den Anbieter selbst. Bittery stellt kein Hosting bereit und verwaltet kein DNS.
-- **Du verwaltest die Container selbst.** Binde die Images zum Beispiel in Kubernetes oder Nomad ein. Unter [Server konfigurieren](/de/docs/self-hosting/configuration) findest du die Umgebungsvariablen.
+- **Auf einem Heimserver oder NAS.** [Ein Container](/de/docs/self-hosting/one-container) hält deine Geräte auch dann auf dem gleichen Stand, wenn dein Laptop schläft. Die Daten liegen in einem Volume.
+- **Unter deiner eigenen Domain.** [Docker Compose](/de/docs/self-hosting/docker-compose) richtet auf einem Linux-Server die Web-App und HTTPS ein. Du kannst dein Team über Einladungslinks hinzufügen.
+- **Auf deinem Computer.** Wähle in der Desktop-App **Auf diesem Computer**. Bittery startet einen [privaten Server](/de/docs/self-hosting/desktop) samt Datenbank. Das geht offline und ohne Docker. Weitere Geräte kannst du später im WLAN verbinden. Beendest du die App, stoppt auch der Server.
 
-## Was du brauchst
+Hast du schon einen Server? Wähle in der Desktop-App **Ich habe eine Adresse** und füge den ganzen Link ein, einschließlich des geheimen Teils hinter dem `#`.
+
+## Was du für einen separaten Server brauchst
 
 - Mindestens 1 vCPU und 1 GB Arbeitsspeicher. Wir empfehlen 2 vCPUs und 2 GB.
 - Für Desktop und Telefon im privaten Netz reicht eine erreichbare IP-Adresse. Für eine öffentliche Website brauchst du eine Domain, die auf den Server zeigt.
 - PostgreSQL ab Version 15, mitgeliefert oder extern. Der eine Container bringt es mit.
 - Für einen Container brauchst du Docker. Nur für mehrere Container brauchst du zusätzlich Docker Compose v2.
 
-## Was auf dem Server läuft
+Für eigene Container findest du alle Umgebungsvariablen unter [Server konfigurieren](/de/docs/self-hosting/configuration). Die [Railway-Vorlage](/de/docs/self-hosting/railway) ist in Vorbereitung.
 
-Ein Container kann Desktop und Telefon direkt über HTTPS verbinden. Für die Web-App kannst du deinen Reverse Proxy davorschalten. Bei Docker Compose hat jeder Teil einen eigenen Container.
+## Was Docker Compose startet
 
 | Dienst | Aufgabe |
 |---|---|
@@ -40,9 +40,7 @@ Mit Docker Compose kannst du zwei weitere Dienste direkt auf deinem Server start
 
 ## Das erste Konto anlegen
 
-1. **Öffne die ganze Serveradresse.** Du brauchst auch den geheimen Teil hinter dem `#`. Ohne ihn gelangen Fremde nicht zur Anmeldung. Freigabelinks können sie trotzdem öffnen, solange du das erlaubst.
-2. **[Lege dein Konto an](/de/docs/getting-started/create-account).** Das erste Konto erhält die Rolle **Inhaber** und damit auch die Rechte eines Admins.
-3. **Öffne die Seite Team.** Alle weiteren Personen brauchen einen Einladungslink. Er enthält die ganze Serveradresse. Unter [Wer kommt herein?](/de/docs/self-hosting/address) erfährst du, wie du den Zugang prüfst.
+[Lege dein Konto an](/de/docs/getting-started/create-account) und sichere dein Notfall-Kit. Das erste Konto erhält die Rolle **Inhaber**. Nutzt du die Web-App, öffne die [ganze Serveradresse](/de/docs/self-hosting/address). Über **Team** kannst du weitere Personen einladen.
 
 ## Was du schützen musst
 

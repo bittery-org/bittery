@@ -684,8 +684,8 @@ export function Security({ lang }: { lang: Lang }) {
 						<dd>
 							<Terms>
 								{t(
-									"256 random bits, stored on the server only as a SHA-256 hash. They last 24 hours on the web, 7 days in the extension, and 30 days in the apps, and renew while you use them.",
-									"256 Bit Zufall, auf dem Server nur als SHA-256. Sie gelten im Web 24 Stunden, in der Erweiterung 7 Tage, in den Apps 30, und verlängern sich, solange du sie nutzt.",
+									"The server stores only a SHA-256 hash of each 256-bit token. Sessions last 24 hours on the web and 30 days in desktop and mobile apps. The extension uses Desktop’s session.",
+									"Der Server speichert nur den SHA-256-Hash des 256-Bit-Tokens. Sitzungen gelten im Web 24 Stunden und in den Apps für Computer und Handy 30 Tage. Die Erweiterung nutzt die Sitzung der Desktop-App.",
 								)}
 							</Terms>
 						</dd>

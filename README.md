@@ -1,142 +1,88 @@
-# Bittery — Zero-Knowledge Password Manager
+<h1 align="center">
+  <a href="https://bittery.com"><img src=".github/readme/bittery.svg" width="384" alt="Bittery"></a>
+</h1>
 
-[![Website](https://img.shields.io/badge/website-bittery.com-2563eb)](https://bittery.com)
-[![License](https://img.shields.io/badge/license-AGPL--3.0--only-f97316)](LICENSE)
-[![Docs](https://img.shields.io/badge/docs-bittery.com%2Fdocs-64748b)](https://bittery.com/docs)
+<p align="center">
+  <strong>Passwords and passkeys on&nbsp;your&nbsp;own&nbsp;server.</strong><br>
+  Bittery is an open-source password manager with end-to-end encryption and offline access.
+</p>
 
-**Bittery is an open source password manager with zero-knowledge, end-to-end encryption.** Your passwords, notes, cards, and TOTP secrets are encrypted on your device before they ever reach a server — so a stolen copy of the server's data opens nothing. The one thing you trust the server with is the key of a person you share a vault with, and [eight words](SECURITY.md#shared-vaults-teams) let you check even that.
+<p align="center">
+  <a href="#get-started"><strong>Get started</strong></a> &nbsp;·&nbsp;
+  <a href="https://bittery.com/apps">Apps</a> &nbsp;·&nbsp;
+  <a href="https://bittery.com/docs">Docs</a> &nbsp;·&nbsp;
+  <a href="#security">Security</a>
+</p>
 
-> Your passwords are encrypted on your device, before anything leaves it.
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset=".github/readme/login-dark.png">
+  <source media="(max-width: 600px)" srcset=".github/readme/login-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/vault-dark.png">
+  <img src=".github/readme/vault-light.png" width="100%" alt="Bittery showing Lena’s GitHub login in her Private vault, with a masked password, a one-time code and the Work tag.">
+</picture>
 
----
+**What does Lena’s server see?** A starred login in a vault called *Private*. If Lena loads [website icons](SECURITY.md#website-icons), her server also sees a request for `github.com`.
 
-## Why Bittery?
-
-- **True zero-knowledge** — Your master password and Secret Key never leave your device. The server only stores encrypted data.
-- **Two-key protection** — Your master password plus a unique Secret Key. Guessing one isn't enough.
-- **Everywhere you are** — Web, desktop (macOS, Windows, Linux), and a [browser extension](apps/extension/README.md) for Chrome, Edge and Brave that requires Desktop on the same computer. Native apps for Android and iOS are in this repository and not released yet. Syncs across every device in seconds.
-- **Share safely** — Encrypted vault sharing for families and teams, plus expiring secure links.
-- **Your own server** — [Host it yourself](https://bittery.com/docs/self-hosting/overview) with Docker. Every feature is included, without a subscription.
-- **Transparent by design** — Source code is public. Anyone can verify how encryption works — or run their own instance.
+Before syncing, her device encrypts the username, the password and the secret behind the six-digit code. Even the *Work* tag is encrypted. A copy of the server database alone can’t reveal any of them.
 
 ## Get started
 
-1. [**Set up your server**](https://bittery.com/docs/self-hosting/overview) and open its whole address in the browser. The first person who signs up becomes the administrator.
-2. Invite everybody else from the Team page.
-3. [**Download the apps**](https://bittery.com/apps) for desktop and browser, and enter the address of your server.
+Choose where to run Bittery. All features are included without a subscription.
 
-New to Bittery? Read the [getting started guide](https://bittery.com/docs/getting-started/create-account) or [import from another password manager](https://bittery.com/docs/getting-started/import-passwords) (1Password, Apple Passwords, Bitwarden, Chrome, Dashlane, Firefox, KeePass, KeePassXC, LastPass, and NordPass).
+- **On a home server or NAS.** [One Docker container](https://bittery.com/docs/self-hosting/one-container) includes the web app, server and PostgreSQL. Your devices can sync even when your laptop is asleep.
+- **On your own domain.** [Docker Compose](https://bittery.com/docs/self-hosting/docker-compose) sets up HTTPS for the web app on a Linux server.
+- **On your computer.** In [Desktop](https://bittery.com/docs/self-hosting/desktop), choose **On this computer** to start a private server without Docker or a domain. Only this computer has access by default.
+
+[Create your account](https://bittery.com/docs/getting-started/create-account) and save your Emergency Kit somewhere safe. The first person to sign up becomes the administrator. If someone invited you, open their invitation link.
+
+### On your devices
+
+To connect to an existing server, [download Desktop](https://bittery.com/apps#desktop) for macOS, Windows or Linux, choose **I have an address** and paste the whole link, including the secret part after `#`. If your server provides browser-trusted HTTPS, you can also open the link in your browser.
+
+- **[Import your passwords](https://bittery.com/docs/getting-started/import-passwords).** In Web or Desktop, open **Settings → Data → Import**. Preview a KeePass database, a 1Password or Bitwarden export, or a browser CSV on your device.
+- **Autofill in Chrome, Edge or Brave.** [Connect the extension](https://bittery.com/docs/getting-started/install-extension) to Desktop on the same computer. Press <kbd>⌘⇧L</kbd> on Mac or <kbd>Ctrl+Shift+L</kbd> on Windows and Linux to fill a matching login or choose one.
+- **Work offline.** Unlock vaults you’ve already synced. Edits wait on your device until the server is back.
+- **Travel light.** Choose which vaults to take with you. [Travel mode](SECURITY.md#travel-mode) removes the others from each device the next time it connects.
+
+## Who gets the next password?
+
+**A guest gets a copy.** Send your Wi-Fi password in a [one-time share link](SECURITY.md#secure-sharing-share-links) that expires in an hour. Your guest can open it without a Bittery account. The link never reveals a later password. If Desktop runs your server, [set up a web address for share links](https://bittery.com/docs/self-hosting/share-links) first.
+
+**Your household gets updates.** Save the Wi-Fi password in a [shared vault](SECURITY.md#shared-vaults-teams). Change it there and everyone in the vault gets the new password on the next sync.
+
+**When a teammate leaves**, you may need to change some passwords. If you manage a shared vault, Bittery shows which ones they could have seen and tracks which ones you’ve changed.
 
 ## Security
 
-Bittery is built around a zero-knowledge architecture:
+Your device combines your master password with a randomly generated **Secret Key** to unlock your vaults. The server never receives your master password or full Secret Key. [See what it stores](SECURITY.md#what-the-server-stores).
 
-- **Client-side encryption** with AES-256-GCM before data is stored or synced
-- **SRP authentication** — your password is never sent to the server, not even as a hash
-- **Vault sharing** with key pairs of X25519 and ML-KEM together, so that a copy of the database stays closed for a later quantum computer as well
-- **Strong key derivation** (PBKDF2 + HKDF) from your master password
+On the web, you also trust the server to deliver the app. Someone who takes over the server could change the code your browser runs.
 
-For the full security model, see the [page about security](https://bittery.com/security).
+### Eight words before you share
 
-Found a vulnerability? Please report it privately — see [SECURITY.md](SECURITY.md).
+When Lena first shares a vault with Jonas, her app asks the server for his public key. A compromised server could substitute its own key and read the vault.
+
+To check the key, Lena calls Jonas and opens his page in **Team**. Jonas reads aloud from **Settings → Access → Your eight words**. They [compare all eight words in order](https://bittery.com/docs/security/zero-knowledge#before-you-share) before Lena grants access.
+
+<p align="center">
+  <img src=".github/readme/team-member.png" width="360" alt="Lena sees Jonas’s key as eight words. Mist, Compass, Brush, Shore, Lark, Chalk, Needle, Jacket.">
+  <img src=".github/readme/eight-words.png" width="360" alt="Jonas sees the same eight words in the same order in his settings.">
+</p>
+
+If even one word differs, don’t share the vault. Tell whoever runs your server.
+
+Bittery hasn’t had an [independent security audit](SECURITY.md#third-party-audits). Read the [security model](SECURITY.md) or [report a vulnerability privately](SECURITY.md#reporting-a-vulnerability).
 
 ## Contributing
 
-We welcome bug reports, feature ideas, and pull requests. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup instructions and PR guidelines.
+[Report a bug or suggest a feature](https://github.com/bittery-org/bittery/issues/new/choose). For a first patch, start with the [local setup](CONTRIBUTING.md#local-setup) and [contributor agreement](CONTRIBUTING.md#contributor-license-agreement).
 
-<details>
-<summary><strong>Development setup</strong> (for contributors)</summary>
-
-### Prerequisites
-
-- [Node.js](https://nodejs.org/) 26
-- [pnpm](https://pnpm.io/) 12
-- [Rust](https://www.rust-lang.org/tools/install)
-- [Docker](https://www.docker.com/) (for PostgreSQL)
-
-### Quick start
-
-```bash
-cp .env.example .env         # then set JWT_SECRET, for example to: openssl rand -hex 32
-pnpm install
-pnpm run build:crypto-wasm   # the Rust core for the browser
-pnpm run db:start
-pnpm run db:migrate
-pnpm run dev:server          # in one terminal
-pnpm run dev:web             # in another one
-```
-
-Open [localhost:3001/open#devd-evde-vdev-devd-evde](http://localhost:3001/open#devd-evde-vdev-devd-evde) once in your browser, because a server is closed without the secret part of its address. Use Chrome or Firefox, or HTTPS: Safari keeps no such cookie for `http://localhost`.
-
-Local URLs: web app at [localhost:3001](http://localhost:3001), API at [localhost:3000](http://localhost:3000), marketing site at [localhost:3003](http://localhost:3003) with `pnpm run dev:marketing`.
-
-The server restarts by itself after a change. For that, install `cargo-watch` once: `cargo install cargo-watch`. Without it, use `pnpm run dev:server:once`.
-
-</details>
-
-<details>
-<summary><strong>Tech stack & project structure</strong></summary>
-
-Every client runs on one shared Rust core, `packages/client-runtime`. It signs in, holds the keys, stores and syncs. The apps around it show what it says.
-
-### Platforms
-
-| App | Stack |
-|-----|-------|
-| Web | React, TanStack Router, Vite |
-| Server | Rust, Axum |
-| Desktop | Tauri 2 |
-| Extension | Chrome Manifest V3, native messaging to Desktop |
-| Android | Kotlin, Jetpack Compose |
-| iOS | Swift, SwiftUI |
-
-### Monorepo layout
-
-```text
-bittery/
-├── apps/
-│   ├── web/              # Web app
-│   ├── marketing/        # Website & docs
-│   ├── server/           # API server
-│   ├── desktop/          # Desktop app
-│   ├── extension/        # Browser extension
-│   ├── android/          # Android app
-│   └── ios/              # iOS app
-├── packages/
-│   ├── client-runtime/   # The shared Rust core of every client
-│   ├── crypto/           # Cryptography in Rust, and its WebAssembly
-│   ├── app/              # The pages of web and desktop
-│   └── …                 # ui, i18n, api-contract, shared, types, config
-└── deploy/               # Docker Compose for a server, and the template for Railway
-```
-
-</details>
-
-<details>
-<summary><strong>Environment variables</strong></summary>
-
-[`.env.example`](.env.example) has everything for development, and only `JWT_SECRET` is missing there. The [configuration reference](https://bittery.com/docs/self-hosting/configuration) explains every variable of the server.
-
-</details>
+The [Rust client runtime](packages/client-runtime/CONTEXT.md) handles sign-in, keys, offline storage and sync. Web and Desktop [share their UI](packages/app). The [extension](apps/extension) talks to Desktop. The native [Android](apps/android) and [iOS](apps/ios) apps are in development.
 
 ## License
 
-Copyright (C) 2025-2026 Bittery.
+The [server](apps/server) uses [AGPL-3.0-only](LICENSE). The client apps, website and all shared packages, including the crypto library, use [GPL-3.0-only](LICENSE-GPL).
 
-Bittery is free software, licensed under the GNU AGPLv3 and GPLv3. The split follows the component:
+The [passphrase word lists](packages/client-runtime/crates/bittery-client-core/src/words/README.md) are adapted from EFF (CC BY 4.0) and dys2p (CC0). If you distribute a modified version, please [choose your own name and logo](TRADEMARK.md).
 
-| Component | License |
-| --- | --- |
-| `apps/server` | [AGPL-3.0-only](LICENSE) |
-| `apps/web`, `apps/extension`, `apps/desktop`, `apps/android`, `apps/ios`, `apps/marketing` | [GPL-3.0-only](LICENSE-GPL) |
-| `packages/*` (including `packages/crypto/*`) | [GPL-3.0-only](LICENSE-GPL) |
-
-Each app and package carries its own `LICENSE` file, so the boundary is unambiguous in any subtree you vendor or redistribute.
-
-The crypto core is GPLv3 rather than AGPLv3 so that it links cleanly into both the AGPL server (via AGPLv3 §13 cross-compatibility) and the GPL clients.
-
-The word lists for passwords come from others: the English one from the [EFF](https://www.eff.org/deeplinks/2016/07/new-wordlists-random-passphrases) (CC BY 4.0), the German one from [dys2p](https://github.com/dys2p/wordlists-de) (CC0). Details are [next to them](packages/client-runtime/crates/bittery-client-core/src/words/README.md).
-
-The license covers the code, not the name: Bittery™ is our unregistered trademark, so please rename your fork if you distribute a modified version. See [TRADEMARK.md](TRADEMARK.md) — it's short and friendlier than it sounds.
-
-Contributions require signing our [Contributor License Agreement](https://gist.github.com/bittery-bot/a75c287eccaaaa188b02c3cac1c8472b). See [CONTRIBUTING.md](CONTRIBUTING.md).
+Copyright © 2025–2026 Bittery.

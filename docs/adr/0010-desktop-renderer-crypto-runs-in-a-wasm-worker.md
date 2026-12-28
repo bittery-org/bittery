@@ -1,6 +1,7 @@
-# Desktop renderer crypto runs in a WASM worker
+# Desktop once used a WebAssembly worker for cryptography
 
-Superseded by ADR 0014 on 2026-12-24. The window of the desktop app once did its own cryptography in a worker. It has none any more: the
-Runtime runs in the Rust process of the app and calls the Rust Core directly
-([ADR 0014](0014-evolve-the-existing-product-around-a-shared-rust-runtime.md)). The reason stays the same: living keys do
-not belong into the JavaScript of a window.
+**Superseded by [ADR 0014](0014-evolve-the-existing-product-around-a-shared-rust-runtime.md).**
+
+The worker kept live keys out of the window’s JavaScript. Desktop now runs Core natively
+in its Rust process. The web app still uses WebAssembly, including the separate page that
+Desktop can serve to share link recipients.

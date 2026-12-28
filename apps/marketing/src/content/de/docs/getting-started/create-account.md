@@ -8,17 +8,23 @@ Nach der Anmeldung kannst du deine ersten Einträge im Tresor speichern. Dein No
 
 ## Was du brauchst
 
-- **Eine Einladung oder einen neuen Server.** Bitte jemanden aus dem Team um einen Einladungslink. Willst du [Bittery selbst betreiben](/de/docs/self-hosting/overview), richte zuerst den Server ein.
-- **Eine E-Mail-Adresse**, auf deren Postfach du zugreifen kannst.
+- **Eine E-Mail-Adresse** für die Anmeldung. Versendet dein Server E-Mails, brauchst du auch Zugriff auf das Postfach.
 - **Einen sicheren Platz für dein Notfall-Kit**, zum Beispiel einen abschließbaren Schrank für den Ausdruck.
+
+## Wo möchtest du anfangen?
+
+- **Auf diesem Computer.** Wähle in der [Desktop-App](/de/apps) **Auf diesem Computer**. Bittery startet einen [privaten Server](/de/docs/self-hosting/desktop). Du kannst dein Konto ohne Internet anlegen.
+- **Auf einem eigenen Server mit Docker.** Wähle in der Desktop-App **Ich habe eine Adresse**. Füge den ganzen Link aus dem Terminal ein, wähle **Weiter** und dann **Los geht’s**. Vertraut dein Browser dem Zertifikat, kannst du auch die [ganze Serveradresse](/de/docs/self-hosting/address) im Browser öffnen.
+- **Mit einer Einladung.** Öffne den Einladungslink deines Teams.
 
 ## Konto erstellen
 
-1. **Verbinde dich mit dem Server.** Für einen neuen Server mit [integriertem HTTPS](/de/docs/self-hosting/one-container) wähle in der Desktop-App **Ich habe eine Adresse**. Füge den ganzen Link aus dem Terminal des Servers ein, wähle **Weiter** und dann **Los geht’s**. Führe die nächsten Schritte in der Desktop-App aus. Vertraut dein Browser dem Zertifikat des Servers, kannst du auch die [ganze Serveradresse](/de/docs/self-hosting/address) im Browser öffnen. Das erste Konto erhält die Rolle **Inhaber**. Hast du eine Einladung, öffne stattdessen den Einladungslink.
-2. **Gib deinen Namen und deine E-Mail-Adresse an.** Bei einer Einladung steht die Adresse schon fest. Du brauchst sie später zum Anmelden und zum Wiederherstellen deines Kontos.
-3. **Wähle dein Master-Passwort.** Nimm zum Beispiel einen langen Satz, den nur du kennst und den du nirgendwo sonst verwendest. Bittery verlangt mindestens acht Zeichen. Wir empfehlen mindestens 14. Bittery speichert dein Master-Passwort nicht und sendet es nicht an den Server.
-4. **Lade dein Notfall-Kit herunter.** Wähle **Herunterladen**, bevor du das Konto anlegst. Öffne das PDF oder drucke es aus. Oben steht die ganze Adresse deines Servers, darunter dein Secret Key. Er hat das Format `A3-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX`. Danach kommt der Recovery Key.
-5. **Prüfe das Notfall-Kit.** Gib die letzten fünf Zeichen vom Secret Key ein oder wähle **Später**. Geprüft wird der Secret Key, nicht der Recovery Key. Wähle **Bittery öffnen**. Bittery legt dein Konto an und richtet deinen ersten Tresor ein.
+Das erste Konto auf einem neuen Server erhält die Rolle **Inhaber**.
+
+1. **Gib deinen Namen und deine E-Mail-Adresse an.** Bei einer Einladung steht die Adresse schon fest. Du brauchst sie später zum Anmelden und zum Wiederherstellen deines Kontos.
+2. **Wähle dein Master-Passwort.** Nimm zum Beispiel einen langen Satz, den nur du kennst und den du nirgendwo sonst verwendest. Bittery verlangt mindestens acht Zeichen. Wir empfehlen mindestens 14. Bittery speichert dein Master-Passwort nicht und sendet es nicht an den Server.
+3. **Lade dein Notfall-Kit herunter.** Wähle **Herunterladen**, bevor du das Konto anlegst. Öffne das PDF oder drucke es aus. Oben steht die ganze Adresse deines Servers, darunter dein Secret Key. Er hat das Format `A3-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX`. Danach kommt der Recovery Key.
+4. **Prüfe das Notfall-Kit.** Gib die letzten fünf Zeichen vom Secret Key ein oder wähle **Später**. Geprüft wird der Secret Key, nicht der Recovery Key. Wähle **Bittery öffnen**. Bittery legt dein Konto an und richtet deinen ersten Tresor ein.
 
 > **Wichtig:** Niemand kann dir verlorene Schlüssel zurückgeben. Bewahre das Blatt sicher auf. Schicke es weder per E-Mail noch im Chat und lege es nicht in einem geteilten Ordner ab. Erstellst du später ein neues Kit, wirf das alte weg. Sein Recovery Key funktioniert nicht mehr.
 

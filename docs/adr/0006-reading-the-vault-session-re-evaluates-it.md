@@ -1,5 +1,8 @@
-# Reading the vault session re-evaluates it, and a read may lock the vault
+# Reading the extension session used to recheck the lock deadline
 
-Superseded by ADR 0014 on 2026-12-24 together with the `vault-session` of the extension. The rule behind it lives on in Core: a timer
-that never fired must not keep anything open, so whoever asks for something first learns whether the time is over, and a lock
-counts before anything else is cleared up ([ADR 0014](0014-evolve-the-existing-product-around-a-shared-rust-runtime.md)).
+**Superseded by [ADR 0014](0014-evolve-the-existing-product-around-a-shared-rust-runtime.md).**
+
+A suspended browser could miss a timer, so the extension checked its deadline on reads.
+[Core](../../packages/client-runtime/crates/bittery-client-core/src/runtime/inactivity.rs)
+now checks elapsed time before recording activity. Desktop also checks before handling
+browser actions. A general read carries no such guarantee.

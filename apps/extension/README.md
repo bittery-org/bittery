@@ -1,11 +1,12 @@
 # Bittery in the browser
 
-Use Chrome, Edge or Brave based on Chromium 127 or newer. Install Desktop on each computer and
-sign in there. Choose **On this computer** to host a Server on this computer alone. Choose
-**I have an address** on a second computer to use an existing reachable Server. The bundled
-Server does not yet accept connections from other devices.
-Desktop handles the connection and trust in the Server. You can use Web over trusted HTTPS if you
-cannot install Desktop.
+Use Chrome, Edge or Brave based on Chromium 127 or newer. Install Desktop on each computer
+where you want autofill. The extension uses the accounts you approve in Desktop.
+
+Choose **On this computer** to start a private server inside Desktop. To use the same vaults
+on another computer, [allow access on your home Wi-Fi](https://bittery.com/docs/self-hosting/desktop)
+and choose **I have an address** on the second computer. If you already run a separate server,
+use its whole address on both computers.
 
 1. Open the installed desktop app and unlock the Accounts you want to use.
 2. Click Bittery in the browser toolbar. Choose **Connect to the desktop app**.

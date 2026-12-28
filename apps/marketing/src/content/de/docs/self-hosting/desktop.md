@@ -1,10 +1,14 @@
 ---
-title: Den Laptop als Server nutzen
-description: Verbinde dein Handy oder einen weiteren Computer im WLAN, ergänze eine private Adresse und arbeite weiter, wenn der Laptop schläft.
-order: 8
+title: Bittery auf dem eigenen Computer starten
+description: Starte den Server direkt in der Desktop-App und verbinde bei Bedarf weitere Geräte im WLAN.
+order: 1.5
 ---
 
-Wählst du **Auf diesem Computer**, startet der Server in der Desktop-App. Für die erste Anmeldung brauchst du eine E-Mail-Adresse, dein Master-Passwort und den Secret Key, den Bittery für dich erzeugt. Es wird keine E-Mail verschickt. Bewahre dein Notfall-Kit sicher auf. Anfangs erreicht nur die Desktop-App auf diesem Computer den Server.
+[Lade die Desktop-App herunter](/de/apps) und wähle **Auf diesem Computer**. Bittery startet den Server und die Datenbank direkt in der App. Du brauchst weder Docker noch eine Domain oder eine Internetverbindung. Anfangs hat nur die App auf diesem Computer Zugriff.
+
+[Lege dein Konto an](/de/docs/getting-started/create-account) und bewahre dein Notfall-Kit sicher auf. Deine E-Mail-Adresse dient zur Anmeldung. Die Desktop-App verschickt keine E-Mails.
+
+Läuft Bittery schon auf einem anderen Gerät? Wähle **Ich habe eine Adresse** und füge den ganzen Link von dort ein. So verbindest du dich mit deinen bestehenden Tresoren.
 
 ## Ein weiteres Gerät verbinden
 

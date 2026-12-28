@@ -53,7 +53,9 @@ These protections assume an authentic, uncompromised client. They do not protect
 
 ### Who Reaches the Server
 
-The address of a server has a secret part behind the `#`, made at the installation, with about 99 bits. Without it the server answers only its health check, a short description of itself, and the four requests of a share link, and administrators can close those as well. So strangers see the version, the limits of the API, and whether the server sends email or allows plain HTTP. They do not see whether anybody has signed up. The server decides on the route that it matched, before it reads a body, and it refuses everything that it does not name. It asks the database only for a share link: whether those are open. See [ADR 0018](docs/adr/0018-the-address-opens-the-server.md).
+The whole address includes a shared secret after the `#`. A server-generated secret has 20 random characters, about 99 bits. The server checks the matched route and HTTP method before reading the request body. Anyone who can reach the server can read `/`, `/healthz` and `/api/meta`. The metadata describes API versions, limits and capabilities, including mail delivery and support for plain HTTP. It does not disclose whether anyone has registered. Web assets are served separately.
+
+The four recipient operations are available without the secret when an administrator allows share links. Pictures and file transfers can use the narrower credentials described below. See [ADR 0018](docs/adr/0018-the-address-opens-the-server.md#which-requests-get-through).
 
 - **Files with a signed address** are the one addition on a server that keeps them in its own folder, as the image for one container does. The server signs for exactly one file, method and end, and for an upload also its type and size, with a key made from `JWT_SECRET` (HMAC-SHA256). The door opens only for such a request. What comes back is encrypted, and a browser never shows it as a page.
 - **It is a first door.** It replaces neither the sign-in nor any key. Whoever knows it can reach the sign-in.
@@ -136,7 +138,7 @@ Bittery uses **AES-256-GCM** for symmetric encryption. Serialized payloads use t
 
 ### Asymmetric Encryption
 
-Each user has a key pair that joins **X25519** and **ML-KEM-768**. Others use it to wrap the key of a vault for that person, and nothing else is encrypted with it.
+Each user has a key pair that combines **X25519** and **ML-KEM-768**. Other users wrap shared vault keys for the recipient’s public key. The client also [wraps keys for its own account](packages/client-runtime/crates/bittery-client-core/src/runtime/vault_key.rs) to preserve pending edits and drafts.
 
 - **Method**: HPKE ([RFC 9180](https://www.rfc-editor.org/rfc/rfc9180)) in base mode, with X-Wing (`0x647a`), HKDF-SHA256 and AES-256-GCM. Wrapping the same key twice gives two different results
 - **Public key**: 1,216 bytes, stored on the server as `BPK1-` and Base64 (needed for vault sharing)
@@ -153,9 +155,9 @@ Each user has a key pair that joins **X25519** and **ML-KEM-768**. Others use it
 
 The decision, the formats and what speaks against it are in [ADR 0019](docs/adr/0019-vault-keys-for-people-use-x25519-and-ml-kem.md).
 
-### All Crypto in Rust
+### Account and Vault Cryptography in Rust
 
-All Account and Vault cryptographic operations are implemented in a single Rust codebase (`packages/crypto/core/`) and compiled to platform-specific bindings:
+The [Rust crypto core](packages/crypto/core) implements the account and vault formats across platforms.
 
 | Platform | Binding |
 |----------|---------|
@@ -163,7 +165,7 @@ All Account and Vault cryptographic operations are implemented in a single Rust 
 | Server | Native Rust |
 | Desktop, Android and iOS | Native Rust |
 
-This eliminates the risk of JavaScript crypto implementation bugs and ensures consistent behavior across all platforms.
+[ADR 0001](docs/adr/0001-single-rust-crypto-core-for-every-platform.md) describes the scope and the tests that check compatibility.
 
 ## Authentication
 
@@ -190,9 +192,9 @@ At no point does the server see the password or the Auth Key. The verifier only 
 
 ### No Second Factor Yet
 
-Bittery has no two-factor authentication yet. It is planned for later. Until then a sign-in never asks for a one-time code, a passkey or a security key. The one-time codes and passkeys in a vault are for other websites, and nobody can sign in to Bittery with them.
+Bittery sign-in has no second-factor challenge. The one-time codes and passkeys you keep in a vault are for other sites.
 
-On a new device a sign-in needs the master password and the Secret Key, so a stolen or guessed password alone is not enough there. Somebody who has both gets in. So does somebody who has your Emergency Kit and can read your email, because [a recovery](#recovery-key) sets a new master password without the old one. On a server that sends no email the Emergency Kit alone is enough.
+Signing in on a new device requires your email address, master password and Secret Key. An Emergency Kit can contain the Secret Key, the Recovery Key or both. Anyone with your current [Recovery Key](#recovery-key) and access to your email can set a new master password. On a server without email, the Recovery Key alone is sufficient once someone reaches the server.
 
 ### Login KDF Policy and Pinning
 
@@ -385,12 +387,9 @@ Without a key of its own in a shared vault (see [above](#which-vault-key-an-app-
 
 ## Secure Sharing (Share Links)
 
-Items can be shared via encrypted links:
-
-1. A random share key is generated client-side
-2. The item data is decrypted with the vault key, then re-encrypted with the share key (`AES-GCM-AAD-V1`)
-3. The app makes a random share token of 32 characters. The server gets the encrypted snapshot and the SHA-256 hash of the token
-4. The link holds the token and, behind the `#`, the share key. Browsers do not send that part to the server, so the key is only in the link
+1. The app makes a snapshot of the selected item and encrypts it with a new random share key (`AES-GCM-AAD-V1`). Passkeys, tags and password history stay out of the snapshot. Sharing a TOTP secret requires an explicit choice.
+2. The app generates a separate 32-character token. At creation the server receives the encrypted snapshot and the SHA-256 digest of the token.
+3. When someone opens the link, the recipient API receives the token in the request path. Treat paths in access logs as sensitive. The share key stays in the URL fragment after `#`. The browser uses it to decrypt the snapshot locally. See [ADR 0003](docs/adr/0003-secret-tokens-are-stored-only-as-digests.md#share-links).
 
 **Access controls**:
 - **Email-restricted**: Only verified email addresses can access the link (6-digit verification code, five tries for each)
