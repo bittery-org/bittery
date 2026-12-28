@@ -53,9 +53,9 @@ pub(crate) async fn open_in(
     let directory = directory.join("runtime");
     std::fs::create_dir_all(&directory)?;
     let secrets = Arc::new(key.open(&directory).map_err(|error| error.message)?);
-    let runtime = native::open_with_client(directory, secrets, config, client).await;
+    let runtime = native::open_with_client(directory, secrets.clone(), config, client).await;
     let runtime = runtime.map_err(|error| error.message)?;
-    let biometrics = Arc::new(NativeBiometricPort::new());
+    let biometrics = Arc::new(NativeBiometricPort::new(secrets));
     runtime.core().install_biometric_port(biometrics);
     Ok(Arc::new(runtime))
 }

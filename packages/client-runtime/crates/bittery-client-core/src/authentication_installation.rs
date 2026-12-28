@@ -56,7 +56,7 @@ pub(crate) struct PreparedSignIn {
     pub(crate) keys_on_server: KeysOnServer,
     pub(crate) metadata: AccountMetadataDocument,
     pub(crate) quick_unlock: QuickUnlockDocument,
-    pub(crate) biometric_unlock: Option<BiometricUnlockDocument>,
+    pub(crate) biometric_unlock: Option<NewBiometricUnlock>,
     pub(crate) current_session: CurrentSessionDocument,
     pub(crate) master_unlock_key: Zeroizing<[u8; MASTER_UNLOCK_KEY_BYTES]>,
 }
@@ -342,19 +342,41 @@ impl Clock for SystemClock {
     }
 }
 
-/// What biometric unlock releases, under a Device key that is made for it.
+/// What biometric unlock releases, under a Device key that is made for it. It is stored only after the
+/// key behind biometrics has sealed that one.
+pub(crate) struct NewBiometricUnlock {
+    pub(crate) account_id: AccountId,
+    pub(crate) incarnation: Incarnation,
+    encrypted_master_unlock_key: EncryptedData,
+    pub(crate) device_key: Zeroizing<[u8; MASTER_UNLOCK_KEY_BYTES]>,
+}
+
+impl NewBiometricUnlock {
+    pub(crate) fn sealed(
+        &self,
+        device_key: &[u8],
+    ) -> Result<BiometricUnlockDocument, RuntimeError> {
+        BiometricUnlockDocument::new(
+            self.account_id.clone(),
+            self.incarnation.clone(),
+            self.encrypted_master_unlock_key.clone(),
+            device_key,
+        )
+    }
+}
+
 pub(crate) fn seal_biometric_unlock(
     account_id: &AccountId,
     incarnation: &Incarnation,
     master_unlock_key: &[u8; MASTER_UNLOCK_KEY_BYTES],
-) -> Result<BiometricUnlockDocument, RuntimeError> {
+) -> Result<NewBiometricUnlock, RuntimeError> {
     let device_key = Zeroizing::new(bittery_crypto_core::generate_encryption_key());
-    BiometricUnlockDocument::new(
-        account_id.clone(),
-        incarnation.clone(),
-        wrap_master_unlock_key(master_unlock_key, &device_key)?,
-        *device_key,
-    )
+    Ok(NewBiometricUnlock {
+        account_id: account_id.clone(),
+        incarnation: incarnation.clone(),
+        encrypted_master_unlock_key: wrap_master_unlock_key(master_unlock_key, &device_key)?,
+        device_key,
+    })
 }
 
 /// Preserves the existing plaintext and encryption format.
@@ -437,13 +459,6 @@ mod tests {
     use crate::server_contract::{
         AuthVaultKeyResponse, LoginUserResponse, TravelModeResponse, VaultRole, VaultType,
     };
-
-    fn plain(document: &BiometricUnlockDocument) -> &[u8; MASTER_UNLOCK_KEY_BYTES] {
-        match document.device_key().unwrap() {
-            crate::platform_storage::StoredDeviceKey::Plain(key) => key,
-            crate::platform_storage::StoredDeviceKey::Sealed(_) => panic!("nobody sealed it"),
-        }
-    }
 
     const MUK: [u8; MASTER_UNLOCK_KEY_BYTES] = [0xA5; MASTER_UNLOCK_KEY_BYTES];
     const DEVICE_KEY: [u8; MASTER_UNLOCK_KEY_BYTES] = [0x3C; MASTER_UNLOCK_KEY_BYTES];
@@ -636,7 +651,7 @@ mod tests {
         assert_eq!(
             *unwrap_master_unlock_key(
                 &biometric_unlock.encrypted_master_unlock_key,
-                plain(&biometric_unlock)
+                &biometric_unlock.device_key
             )
             .unwrap(),
             MUK

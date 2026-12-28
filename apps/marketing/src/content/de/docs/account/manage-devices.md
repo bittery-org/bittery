@@ -43,4 +43,4 @@ Eine Sitzung gilt in der Web-App 24 Stunden und in den Apps für Desktop und Tel
 
 Der **Master Unlock Key** liegt im Klartext nur im Arbeitsspeicher. Wenn dein Gerät es unterstützt, kannst du Bittery zum Beispiel mit deinem Fingerabdruck oder über Windows Hello mit deiner PIN entsperren.
 
-Nur solange diese Funktion aktiv ist, speichert Bittery eine verschlüsselte Kopie des Master Unlock Key und einen eigenen Geräteschlüssel zum Öffnen dieser Kopie. Dein Master-Passwort wird dabei nicht gespeichert. Die Web-App speichert keine Kopie des Master Unlock Key.
+Nur solange diese Funktion aktiv ist, speichert Bittery eine verschlüsselte Kopie des Master Unlock Key und einen eigenen Geräteschlüssel zum Öffnen dieser Kopie. Dein System gibt diesen Geräteschlüssel erst frei, wenn du seine Abfrage bestätigst. Dein Master-Passwort wird dabei nicht gespeichert. Die Web-App speichert keine Kopie des Master Unlock Key.

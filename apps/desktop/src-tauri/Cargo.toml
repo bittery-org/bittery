@@ -49,6 +49,9 @@ ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
 [dev-dependencies]
 sysinfo = { version = "0.39", default-features = false, features = ["system"] }
 tauri = { version = "2", features = ["test"] }
+# As on Windows, so that every system tests what Windows Hello signs.
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
+hpke = { version = "0.15", default-features = false, features = ["aes", "alloc", "getrandom", "x25519"] }
 bittery-client-core = { path = "../../../packages/client-runtime/crates/bittery-client-core", features = ["binding-test-harness"] }
 
 # Where the system keeps the key of the app. Without its feature a system would get a store that forgets.
@@ -83,8 +86,10 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 	"NSOperation",
 	"NSString",
 ] }
-# Touch ID.
-objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "LABiometryType", "LAContext", "LAError", "block2"] }
+# Touch ID, and the keys in the Secure Enclave behind it.
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFData", "CFDictionary", "CFError", "CFNumber", "CFString"] }
+objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "LABiometryType", "LAContext", "LADomainState", "LAError"] }
+objc2-security = { version = "0.3", default-features = false, features = ["std", "objc2", "SecAccessControl", "SecBase", "SecItem", "SecKey"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
@@ -99,10 +104,15 @@ winreg = "0.56"
 windows = { version = "0.61", features = [
 	"Foundation",
 	"Security_Credentials_UI",
+	"Security_Cryptography_Core",
+	"Storage_Streams",
 	"Win32_Foundation",
 	"Win32_UI_WindowsAndMessaging",
 ] }
 windows-future = "0.2"
+# The key pair out of its signature.
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
+hpke = { version = "0.15", default-features = false, features = ["aes", "alloc", "getrandom", "x25519"] }
 # The clipboard, and the pipe to the native host. Already in the graph via tauri.
 windows-sys = { version = "0.61", features = [
 	"Win32_Foundation",

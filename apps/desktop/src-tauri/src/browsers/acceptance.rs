@@ -9,6 +9,7 @@ use bittery_client_core::{
     ObservationSink, RuntimeError, RuntimeProjection,
 };
 use std::io::BufRead;
+use zeroize::Zeroizing;
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,10 +33,22 @@ impl BiometricPort for Finger {
         })
     }
 
-    async fn authenticate(&self, _: &str, _: RequestCancellation) -> BiometricPromptResult {
-        println!("finger");
-        BiometricPromptResult::Authenticated
+    async fn seal(&self, _: &AccountId, secret: &[u8]) -> Result<Vec<u8>, RuntimeError> {
+        Ok(secret.to_vec())
     }
+
+    async fn open(
+        &self,
+        _: &AccountId,
+        sealed: &[u8],
+        _: &str,
+        _: RequestCancellation,
+    ) -> Result<Zeroizing<Vec<u8>>, BiometricPromptResult> {
+        println!("finger");
+        Ok(Zeroizing::new(sealed.to_vec()))
+    }
+
+    async fn forget(&self, _: &AccountId) {}
 }
 
 /// What a page would show first.

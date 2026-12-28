@@ -62,7 +62,7 @@ A random key that encrypts one Attachment's bytes, filename and content type. It
 _Avoid_: file key, upload key, attachment secret
 
 **Device key**:
-A key that wraps the copy of the master unlock key which biometric unlock releases. The Runtime makes one for each account when biometric unlock is turned on, and deletes it together with that copy. It is tied to no credential and never leaves the device.
+A key that wraps the copy of the master unlock key which biometric unlock releases. The Runtime makes one for each account when biometric unlock is turned on, and deletes it together with that copy. It is stored only as the key of the system behind the biometric prompt has sealed it. It is tied to no credential and never leaves the device.
 _Avoid_: local key, machine key
 
 **Recovery key**:

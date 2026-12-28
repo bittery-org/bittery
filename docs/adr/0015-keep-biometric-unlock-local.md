@@ -8,6 +8,25 @@ SRP-password equivalent for biometric login because the Auth key and master unlo
 the former cannot be reconstructed from the latter, and adding a durable login secret would change
 the crypto and storage specification this evolutionary pivot keeps fixed.
 
+## Amended on 2026-12-28: only the prompt releases the key
+
+The Device key that opens the wrapped master unlock key is stored only as a key of the system has sealed it, and the system uses that key
+only after its own prompt. On Desktop the prompt was a yes or no before, and both keys lay side by side.
+
+- **Every host binds the key.** `BiometricPort` has `seal` and `open`, and no answer without a key. A system that cannot bind one gets no
+  biometric unlock: a Mac without a Secure Enclave, Windows without Windows Hello, and Linux.
+- **macOS** makes a P-256 key in the Secure Enclave for each Account, with `biometryCurrentSet`, and seals with the same ECIES as iOS. The
+  key is not in the Keychain, because that takes an app with a certificate of Apple. The Enclave hands it out wrapped, and it lies among the
+  sealed secrets.
+- **Windows Hello only signs.** Its signature over a labelled challenge with the Account and a random salt becomes the seed of an X25519
+  key pair, and HPKE (RFC 9180) seals for the public half. So a password that was just typed is sealed again without a prompt. The key is
+  accepted only if the signature is a valid one after PKCS#1 v1.5, because a message has exactly one of those. Turning it on asks twice,
+  for the new key and for its first signature.
+- **Approving a browser** opens the same key, so a yes of the system alone proves nobody there either.
+- **Every Account has a prompt of its own,** also when several are unlocked together.
+- **Windows does not say** when somebody adds a finger or a face, and takes the PIN as well. Only a Windows Hello that was set up anew ends
+  the key there.
+
 ## Amended: the master password opens an Account without a connection
 
 Quick unlock still asks the Server first. Only if nobody answers does Core derive the keys from the

@@ -126,20 +126,11 @@ impl BiometricPort for BoundBiometrics {
         })
     }
 
-    async fn authenticate(&self, _: &str, _: RequestCancellation) -> BiometricPromptResult {
-        // Everything here is bound to a key, so a mere yes opens nothing.
-        BiometricPromptResult::Unavailable
-    }
-
-    async fn seal(
-        &self,
-        account_id: &AccountId,
-        secret: &[u8],
-    ) -> Result<Option<Vec<u8>>, RuntimeError> {
+    async fn seal(&self, account_id: &AccountId, secret: &[u8]) -> Result<Vec<u8>, RuntimeError> {
         let account_id = account_id.as_str().to_owned();
         let secret = Zeroizing::new(secret.to_vec());
         let sealed = self.ask(move |keys| keys.seal_for_biometrics(account_id, secret.to_vec()));
-        sealed.await?.map(Some).map_err(|_| unavailable())
+        sealed.await?.map_err(|_| unavailable())
     }
 
     async fn open(
