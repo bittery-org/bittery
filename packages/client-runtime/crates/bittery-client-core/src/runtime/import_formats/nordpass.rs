@@ -14,6 +14,7 @@ pub(super) fn read(input: &str, out: &mut Preview) -> Parsed<()> {
     let table = csv::Table::read(input, false)?;
     table.layouts(&[LEGACY, CURRENT, &CURRENT.replace("cvc,", "cvc,pin,")])?;
     for (i, row) in table.rows() {
+        out.spend(0)?;
         let get = |key| row.get(key);
         if get("type").is_empty() && !row.only_folder() {
             return Err(Error::ImportDamaged.into());

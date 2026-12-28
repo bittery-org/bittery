@@ -109,8 +109,10 @@ pub(super) fn bittery(bytes: &[u8], out: &mut Preview) -> Parsed<()> {
             return Err(Error::ImportDamaged.into());
         }
         out.vault(id, string(&v["name"]), None);
+        out.spend(0)?;
     }
     for item in list(&root["items"]) {
+        out.spend(0)?;
         let vault = *out
             .indices
             .get(string(&item["vaultId"]))

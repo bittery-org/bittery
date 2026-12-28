@@ -1033,3 +1033,41 @@ fn an_unreadable_expiry_is_kept_and_a_missing_item_type_is_not_a_folder() {
     assert!(card.custom_fields.iter().any(|f| f.value == "oops"));
     assert!(card.custom_fields.iter().any(|f| f.value == "31"));
 }
+
+/// A few bytes in the file can name a long name again. What comes out of it has one limit for every format.
+#[test]
+fn a_small_file_does_not_become_a_large_preview() {
+    let long = "x".repeat(MIB);
+    let many = |entry: Value, count: usize| Value::from(vec![entry; count]);
+    let collection = |id: &str| json!({"id": id, "name": long});
+    let several = json!({"encrypted": false, "collections": [collection("a"), collection("b")],
+        "items": many(json!({"type": 1, "name": "Site", "collectionIds": ["a", "b"]}), 1_000)});
+    let broken = |vault: Value| {
+        let root = json!({"accounts": [{"vaults": [vault]}]});
+        zip(&[("export.data", root.to_string().as_bytes())])
+    };
+    let one_password = broken(json!({"name": long, "items": many(json!(0), 1_000)}));
+    let keepassxc = {
+        let head = "\"Group\",\"Title\",\"Username\",\"Password\",\"URL\",\"Notes\",\"TOTP\",\"Icon\",\"Last Modified\",\"Created\"";
+        let row = "\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"0\",\"\",\"\"\n".repeat(80_000);
+        format!("{head}\n{row}")
+    };
+    for (format, name, bytes) in [
+        (Bitwarden, "b.json", several.to_string().into_bytes()),
+        (OnePasswordArchive, "o.1pux", one_password),
+        (Keepassxc, "k.csv", keepassxc.into_bytes()),
+    ] {
+        assert!(bytes.len() < MAX_INPUT);
+        let result = open(format, name, &bytes);
+        assert_eq!(result, Err(Error::ImportLimit.into()), "{format:?}");
+    }
+
+    // The same collection twice is one, and a long ID is not repeated by each field.
+    let again = json!({"encrypted": false, "collections": [collection("a"), collection("b")],
+        "items": [{"type": 1, "name": "Site", "id": long, "collectionIds": vec!["b"; 100_000],
+            "fields": many(json!({"name": "n", "value": "v", "type": 0}), 1_000)}]});
+    let (vaults, warnings) = preview(Bitwarden, "b.json", again.to_string().as_bytes());
+    assert!(warnings.is_empty());
+    let site = login_named(&vaults, "Site");
+    assert!(site.custom_fields.iter().all(|field| field.id.len() < 64));
+}

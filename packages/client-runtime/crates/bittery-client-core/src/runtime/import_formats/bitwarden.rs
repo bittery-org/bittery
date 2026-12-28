@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::HashSet;
 use CustomFieldKind::{Password, Text};
 
 fn unfiled(out: &mut Preview) -> usize {
@@ -42,6 +43,7 @@ pub(super) fn csv(input: &str, out: &mut Preview) -> Parsed<()> {
     table.require(&format!("{first},type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp"))?;
     let mut places = HashMap::new();
     for (i, row) in table.rows() {
+        out.spend(0)?;
         let get = |key| row.get(key);
         let names = if out.shared {
             get("collections")
@@ -172,6 +174,7 @@ pub(super) fn json(bytes: &[u8], password: Option<&str>, out: &mut Preview) -> P
         }
     }
     for (i, item) in list(&root["items"]).iter().enumerate() {
+        out.spend(0)?;
         if !item.is_object() {
             out.warn(
                 Warning::InvalidItem,
@@ -219,20 +222,19 @@ pub(super) fn json(bytes: &[u8], password: Option<&str>, out: &mut Preview) -> P
             );
             continue;
         }
-        let names: Vec<_> = places.map(|v| out.vaults[v].name.clone()).collect();
-        several(
-            out,
-            vault,
-            &title,
-            &names.iter().map(|n| n.as_ref()).collect::<Vec<_>>(),
-        );
+        let mut named = HashSet::from([vault]);
+        let mut names = vec![];
+        for other in places.filter(|place| named.insert(*place)) {
+            let name = out.vaults[other].name.clone();
+            out.spend(name.len())?;
+            names.push(name);
+        }
+        let names: Vec<_> = names.iter().map(|name| name.as_ref()).collect();
+        several(out, vault, &title, &names);
         if number(&item["reprompt"]) == Some(1) {
             out.warn(Warning::RepromptNotSupported, [("title", &title)]);
         }
-        let id = item["id"]
-            .as_str()
-            .map(str::to_owned)
-            .unwrap_or_else(|| format!("bitwarden-item-{}", i + 1));
+        let id = item_id(&item["id"]).unwrap_or_else(|| format!("bitwarden-item-{}", i + 1));
         let mut fields = vec![];
         for f in list(&item["fields"]).iter().filter(|v| v.is_object()) {
             let label = string(&f["name"]).trim();

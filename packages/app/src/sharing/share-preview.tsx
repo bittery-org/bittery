@@ -115,14 +115,22 @@ function ItemInLink({
 	return whole && <SharedItem {...shared} item={contentOf(whole, hasCode)} />;
 }
 
+/** A key of one-time codes in a field of its own, as `is_key` in `totp_link.rs` finds it. */
+const KEY = /^\s*(otpauth|otpauth-migration|steam):\/\//i;
+
 /** The same fields that Core puts into a link. */
 export function contentOf(item: Item, hasCode: boolean): SharedItemPayload {
 	const fields = SHARED_FIELDS.filter(
 		(name) => hasCode || !name.startsWith("totp"),
 	);
-	return {
+	const content: SharedItemPayload = {
 		title: item.title,
 		category: item.category,
 		...Object.fromEntries(fields.map((name) => [name, item[name]])),
+	};
+	if (hasCode) return content;
+	return {
+		...content,
+		customFields: content.customFields?.filter(({ value }) => !KEY.test(value)),
 	};
 }
