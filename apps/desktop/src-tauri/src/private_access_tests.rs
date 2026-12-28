@@ -558,3 +558,115 @@ async fn private_routes_offline_work_and_revoke() {
     owner.shutdown().await.unwrap();
     home.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs the PostgreSQL prepared for Desktop"]
+async fn a_phone_that_missed_the_move_keeps_its_account_and_offline_edits() {
+    let root = tempfile::tempdir().unwrap();
+    let home = server(root.path());
+    let owner = open(&home, root.path()).await;
+    let (local, secret) = new_local_account(&home, &owner).await;
+    let vault = items(&owner, &local).vaults[0].vault_id.clone();
+    let save = |title: &str| RuntimeRequest::CreateItem {
+        account_id: local.clone(),
+        vault_id: vault.clone(),
+        draft: login(title.into()),
+    };
+    ask(&owner, save("First")).await;
+    applied(&owner, &local, 1).await;
+
+    let allowed = Arc::new(AtomicBool::new(true));
+    let lan = entrance(&home.private_access().await.unwrap(), &allowed).await;
+    let path = root.path().join("phone");
+    let mobile = phone(&path).await;
+    let id = sign_in(&mobile, &lan, &secret).await;
+    let drive = tempfile::tempdir().unwrap();
+    let key = bittery_server::new_backup_key();
+    home.backups()
+        .await
+        .unwrap()
+        .configure(drive.path(), &key)
+        .await
+        .unwrap();
+    // Reserve the new address while the old one is still in use.
+    let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    home.controller().await.unwrap().off().await.unwrap();
+    ask(&mobile, edit(&mobile, &id, "Saved offline")).await;
+    assert_eq!(status(&mobile).unsent_changes, 1);
+    mobile.shutdown().await.unwrap();
+    drop(mobile);
+
+    ask(&owner, save("After the last backup")).await;
+    applied(&owner, &local, 2).await;
+    let file = home
+        .retire(&owner, local.as_str().to_owned(), &key)
+        .await
+        .unwrap();
+    owner.shutdown().await.unwrap();
+    drop(owner);
+    assert!(registration(&home, &lan).await.is_err());
+
+    let destination = tempfile::tempdir().unwrap();
+    let target = server(destination.path());
+    let host = open(&target, destination.path()).await;
+    let server_url = target.restore(&host, file, key, true).await.unwrap();
+    ask(
+        &host,
+        RuntimeRequest::SignIn {
+            server_url,
+            email: EMAIL.into(),
+            master_password: PASSWORD.into(),
+            secret_key: secret.to_string(),
+            insecure_transport_confirmed: false,
+        },
+    )
+    .await;
+    assert!(host.core().local_account_is_open());
+    let link = target
+        .private_access()
+        .await
+        .unwrap()
+        .listen(socket, |peer| peer.ip().is_loopback())
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_ne!(origin(&lan), origin(&link));
+
+    let mobile = phone(&path).await;
+    ask(
+        &mobile,
+        RuntimeRequest::QuickUnlock {
+            account_id: id.clone(),
+            master_password: PASSWORD.into(),
+        },
+    )
+    .await;
+    assert_eq!(status(&mobile).unsent_changes, 1);
+    ask(&mobile, route(&id, &link)).await;
+    until("catch up after the move", || {
+        status(&mobile).unsent_changes == 0 && items(&mobile, &id).items.len() == 2
+    })
+    .await;
+    assert_eq!(status(&mobile).account_id, id);
+    // The former host can use the same credentials without restarting its retired Server.
+    let retired = server(root.path());
+    let second = open(&retired, root.path()).await;
+    assert!(!retired.resume(&second).await.unwrap());
+    let other = sign_in(&second, &link, &secret).await;
+    let synced = items(&second, &other);
+    assert_eq!(synced.items.len(), 2);
+    for title in ["Saved offline", "After the last backup"] {
+        assert!(synced
+            .items
+            .iter()
+            .any(|row| matches!(&row.data, PublicItemDraft::Login(d) if d.title == title)));
+    }
+    assert!(second.core().has_local_account());
+    assert!(!second.core().is_local_account(&other));
+    second.shutdown().await.unwrap();
+    retired.stop().await;
+    mobile.shutdown().await.unwrap();
+    host.shutdown().await.unwrap();
+    target.stop().await;
+}
