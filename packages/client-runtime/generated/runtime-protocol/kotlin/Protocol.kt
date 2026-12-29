@@ -506,6 +506,8 @@ enum class ErrorCode {
 	AccountDeleted,
 	@SerialName("SERVER_CLOSED")
 	ServerClosed,
+	@SerialName("SERVER_NAME_UNKNOWN")
+	ServerNameUnknown,
 	@SerialName("SHARE_LINKS_DISABLED")
 	ShareLinksDisabled,
 	@SerialName("CONFLICT")
@@ -562,8 +564,6 @@ enum class ErrorCode {
 	VaultKeySuperseded,
 	@SerialName("ALREADY_VAULT_MEMBER")
 	AlreadyVaultMember,
-	@SerialName("RECENT_SIGN_IN_REQUIRED")
-	RecentSignInRequired,
 	@SerialName("ACCOUNT_LOCKED")
 	AccountLocked,
 }
@@ -1651,6 +1651,8 @@ enum class RuntimeErrorCode {
 	ServerClosed,
 	@SerialName("SERVER_KEY_MISMATCH")
 	ServerKeyMismatch,
+	@SerialName("SERVER_NAME_UNKNOWN")
+	ServerNameUnknown,
 	@SerialName("VAULT_KEY_SUPERSEDED")
 	VaultKeySuperseded,
 	@SerialName("VAULT_MEMBERS_CHANGED")
@@ -1856,6 +1858,16 @@ sealed interface RuntimeRequest {
 		val vaultId: String,
 	) : RuntimeRequest {
 		override fun toString() = "ConfirmVaultKey"
+	}
+
+	@Serializable
+	@SerialName("confirmVaultMembers")
+	data class ConfirmVaultMembers(
+		val accountId: String,
+		val userIds: List<String>,
+		val vaultId: String,
+	) : RuntimeRequest {
+		override fun toString() = "ConfirmVaultMembers"
 	}
 
 	@Serializable
@@ -3070,6 +3082,15 @@ sealed interface RuntimeResponse {
 		val vaultId: String,
 	) : RuntimeResponse {
 		override fun toString() = "VaultKeyConfirmed"
+	}
+
+	@Serializable
+	@SerialName("vaultMembersConfirmed")
+	data class VaultMembersConfirmed(
+		val accountId: String,
+		val vaultId: String,
+	) : RuntimeResponse {
+		override fun toString() = "VaultMembersConfirmed"
 	}
 
 	@Serializable
@@ -4361,6 +4382,7 @@ data class VaultHit(
 @Serializable
 data class VaultMemberProjection(
 	val email: String,
+	val isUnconfirmed: Boolean = false,
 	val isYou: Boolean,
 	val name: String,
 	val role: VaultRole,

@@ -232,7 +232,7 @@ struct PersonPage: View {
 					if let (vault, member) = leaving.vault {
 						await deeds.remove(member, from: vault)
 						self.leaving = nil
-					} else if await model.remove(person, locksAccount: locksAccount, vaults: shared) {
+					} else if await model.remove(person, locksAccount: locksAccount) {
 						self.leaving = nil
 						onGone()
 					}

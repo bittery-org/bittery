@@ -32,8 +32,7 @@ pub use encryption::{
 pub use error::CryptoError;
 pub use identity::{is_same_password, normalize_email};
 pub use kdf_policy::{
-    current_kdf_profile, is_current_kdf_profile, maximum_iterations, minimum_iterations,
-    validate_kdf_profile, KdfProfile,
+    current_kdf_profile, is_current_kdf_profile, validate_kdf_profile, KdfProfile,
 };
 pub use key_derivation::{
     derive_keys, derive_keys_from_master_key, derive_master_key, DerivedKeys,

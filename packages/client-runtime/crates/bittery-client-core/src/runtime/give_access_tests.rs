@@ -8,7 +8,9 @@ use crate::{
     test_fixtures::{other_key_pair, own_key_pair, TEST_VAULT_KEY},
     KeyWords, NamedVaultAccess, VaultAccess,
 };
-use bittery_crypto_core::{decrypt_vault_key_for_member, VaultKeyWrapContext};
+use bittery_crypto_core::{
+    decrypt_vault_key_for_member, generate_sharing_key_pair, VaultKeyWrapContext,
+};
 
 const NEW_KEY: [u8; 32] = [42; 32];
 
@@ -306,8 +308,12 @@ async fn a_new_key_waits_until_the_list_has_shown_everybody() {
     assert_eq!(answer, expected);
     assert!(device.server.state().team.given.is_empty());
 
-    // Now the person can see her, and decides to replace the key.
+    // Now the person can see her, says that she belongs there, and replaces the key.
     assert_eq!(device.members("b"), ["User One", "JONAS", "NORA"]);
+    let again = device.request(replace_key("b")).await.unwrap_err();
+    assert_eq!(again.code, RuntimeErrorCode::VaultMembersChanged);
+    let confirm = confirm_members("b", &["jonas", "nora"]);
+    device.request(confirm).await.unwrap();
     device.request(replace_key("b")).await.unwrap();
     let new_key = device.server.state().vault_mut("b").key;
     assert_ne!(new_key, TEST_VAULT_KEY);
@@ -325,6 +331,193 @@ async fn replacing_a_key_says_when_somebody_is_new_in_the_list() {
     assert_eq!(refused.code, RuntimeErrorCode::VaultMembersChanged);
     assert!(device.server.state().team.given.is_empty());
     assert_eq!(device.members("a"), ["User One", "NORA"]);
+}
+
+fn is_somebody_unconfirmed(device: &TestRuntime, vault_id: &str) -> bool {
+    let mut members = device.shown_vault(vault_id).members.into_iter();
+    members.any(|member| member.is_unconfirmed)
+}
+
+fn remove_from_team(user_id: &str) -> RuntimeRequest {
+    RuntimeRequest::RemoveTeamMember {
+        account_id: account(),
+        team_id: "team-1".into(),
+        user_id: user_id.into(),
+        lock_account: false,
+    }
+}
+
+fn confirm_members(vault_id: &str, user_ids: &[&str]) -> RuntimeRequest {
+    RuntimeRequest::ConfirmVaultMembers {
+        account_id: account(),
+        vault_id: vault_id.into(),
+        user_ids: user_ids.iter().map(|id| id.to_string()).collect(),
+    }
+}
+
+/// Nobody has ever shared the diary. Then the Server lists somebody in it, long before the person removes
+/// Karla from the Team, and names it among the Vaults that Karla was in.
+#[tokio::test]
+async fn a_vault_that_nobody_shares_stays_closed_when_somebody_leaves_the_team() {
+    let device = device().await;
+    device.server.add_vault("diary", Holds::AsOwner);
+    device.server.add_person("mallory");
+    device.settle().await;
+    assert_eq!(refused(&device, give(&["karla"], &["a"])).await, []);
+    device.server.state().team.given.clear();
+    device.server.slip_in("diary", "mallory");
+    device.server.change(|state| {
+        state.event("vault_updated", "vault", "diary", Some("diary"));
+        let answer = serde_json::json!({ "sharedVaultIds": ["a", "diary"] });
+        state.strange = Some((
+            "DELETE /api/v1/teams/team-1/members/karla".into(),
+            completed(200, &answer),
+        ));
+    });
+    device.settle().await;
+    assert_eq!(device.members("diary"), ["User One", "MALLORY"]);
+    assert!(is_somebody_unconfirmed(&device, "diary"));
+
+    let answer = device.request(remove_from_team("karla")).await.unwrap();
+
+    let RuntimeResponse::MemberRemoved {
+        vault_ids_due,
+        members_changed,
+        ..
+    } = answer
+    else {
+        panic!("expected a removal")
+    };
+    assert!(vault_ids_due.contains(&"diary".to_owned()) && members_changed);
+    let refused = device.request(replace_key("diary")).await.unwrap_err();
+    assert_eq!(refused.code, RuntimeErrorCode::VaultMembersChanged);
+    assert!(device.server.state().team.given.is_empty());
+    assert_eq!(device.server.state().vault_mut("diary").key, TEST_VAULT_KEY);
+}
+
+/// Another device of the person has shared the Vault. They say so once, for the people they were shown.
+#[tokio::test]
+async fn the_person_confirms_once_who_is_in_a_vault_that_was_shared_elsewhere() {
+    let device = device().await;
+    device.server.slip_in("a", "karla");
+    device
+        .server
+        .change(|state| state.event("vault_updated", "vault", "a", Some("a")));
+    device.settle().await;
+    assert!(is_somebody_unconfirmed(&device, "a"));
+    assert!(!is_somebody_unconfirmed(&device, "b"));
+
+    // Somebody else came in after the person had looked.
+    let outdated = device.request(confirm_members("a", &["jonas"])).await;
+    let outdated = outdated.unwrap_err().code;
+    assert_eq!(outdated, RuntimeErrorCode::VaultMembersChanged);
+    assert!(is_somebody_unconfirmed(&device, "a"));
+
+    device
+        .request(confirm_members("a", &["karla"]))
+        .await
+        .unwrap();
+    device.settle().await;
+    assert!(!is_somebody_unconfirmed(&device, "a"));
+    device.request(replace_key("a")).await.unwrap();
+    let new_key = device.server.state().vault_mut("a").key;
+    assert_eq!(key_of(&device, "a", "karla"), new_key);
+    // The new key changes nothing about who shares it.
+    assert!(!is_somebody_unconfirmed(&device, "a"));
+}
+
+/// As soon as the person is alone in it again, it is a Vault that nobody shares.
+#[tokio::test]
+async fn a_vault_that_is_not_shared_any_more_starts_over() {
+    let device = device().await;
+    assert_eq!(refused(&device, give(&["karla"], &["a"])).await, []);
+    assert!(!is_somebody_unconfirmed(&device, "a"));
+    device.request(remove_from_team("karla")).await.unwrap();
+    device.settle().await;
+    assert_eq!(device.members("a"), ["User One"]);
+
+    device.server.slip_in("a", "jonas");
+    device
+        .server
+        .change(|state| state.event("vault_updated", "vault", "a", Some("a")));
+    device.settle().await;
+
+    assert!(is_somebody_unconfirmed(&device, "a"));
+    let refused = device.request(replace_key("a")).await.unwrap_err();
+    assert_eq!(refused.code, RuntimeErrorCode::VaultMembersChanged);
+}
+
+/// Karla got a key from a replacement that the Server called outdated, and then she was removed. The Server
+/// hands out that key under the number of the one that really replaced the old one.
+#[tokio::test]
+async fn a_key_from_an_abandoned_replacement_is_not_taken_for_the_new_one() {
+    const FINALIZE: &str = "POST /api/v1/vault-key-rotation-plans/a/finalize";
+    let device = device().await;
+    assert_eq!(refused(&device, give(&["karla"], &["a"])).await, []);
+    let outdated = serde_json::json!({ "code": "CONFLICT" });
+    device.server.state().strange = Some((FINALIZE.into(), completed(409, &outdated)));
+    device.request(replace_key("a")).await.unwrap_err();
+    let abandoned: String = {
+        let state = device.server.state();
+        let mut staged = state.received.iter();
+        let staged = staged.find(|it| it.path.ends_with("/staged/member"));
+        let staged: serde_json::Value = staged.unwrap().json();
+        let mut outputs = staged["outputs"].as_array().unwrap().iter();
+        let own = outputs.find(|it| it["id"] == USER).unwrap();
+        let own: serde_json::Value =
+            serde_json::from_str(own["payload"].as_str().unwrap()).unwrap();
+        own["encryptedVaultKey"].as_str().unwrap().into()
+    };
+    let claimed = serde_json::json!({ "vaultId": "a", "keyVersion": 2 });
+    device.server.state().strange = Some((FINALIZE.into(), completed(200, &claimed)));
+    device.request(remove_from_team("karla")).await.unwrap();
+
+    device.server.change(|state| {
+        state.strange = None;
+        let vault = state.vault_mut("a");
+        vault.key_version = 2;
+        vault.wrapped_key = abandoned;
+        state.event("vault_key_rotated", "vault_key", "a", Some("a"));
+    });
+    device.settle().await;
+
+    assert!(device.shown_vault("a").unconfirmed_key_id.is_some());
+    let written = device.request(create("a", "After Karla left")).await;
+    let refused = written.unwrap_err().code;
+    assert_eq!(refused, RuntimeErrorCode::VaultKeyUnconfirmed);
+}
+
+/// The Server says that the Account was deleted, and lets the person sign in again. It cannot start over with
+/// another key of Karla like that, nor with another list of who is in a Vault.
+#[tokio::test]
+async fn a_device_still_knows_everybody_after_the_server_called_the_account_deleted() {
+    let device = device().await;
+    assert_eq!(refused(&device, give(&["karla"], &["a"])).await, []);
+    device.server.end_sessions(Some("ACCOUNT_DELETED"));
+    device.server.hint();
+    device.settle().await;
+    let device = device.crash_and_restart().await;
+    assert!(device.runtime.replica.snapshots().is_empty());
+
+    device.request(full_sign_in(PASSWORD)).await.unwrap();
+    device.settle().await;
+
+    let again = device.runtime.replica.snapshots()[0].account_id.clone();
+    let another = generate_sharing_key_pair().unwrap().public_key;
+    device.server.set_public_key("karla", &another);
+    let request = RuntimeRequest::GiveAccess {
+        account_id: again.clone(),
+        user_ids: vec!["karla".into()],
+        vaults: vec![access("b")],
+    };
+    let changed = RuntimeErrorCode::RecipientKeyChanged;
+    let answer = refused(&device, request).await;
+    assert_eq!(answer, [no("b", "karla", changed)]);
+    let state = device.runtime.replica.snapshot(&again).unwrap();
+    assert!(state.is_member_confirmed("a", "karla"));
+    // What was kept for this moment is gone.
+    let stored = device.disk.documents.values.lock().unwrap();
+    assert!(!stored.keys().any(|(_, key)| key.contains("known-before")));
 }
 
 async fn words(device: &TestRuntime, user_id: Option<&str>) -> Result<KeyWords, RuntimeErrorCode> {

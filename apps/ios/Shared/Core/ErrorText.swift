@@ -18,6 +18,7 @@ extension RuntimeErrorCode {
 		case .accessDenied: .errorNotAllowed
 		case .serverClosed: .errorServerClosed
 		case .serverKeyMismatch: .errorServerKeyMismatch
+		case .serverNameUnknown: .errorServerNameUnknown
 		case .accountLocked: .errorAccountLocked
 		case .readOnly: .errorReadOnly
 		case .fileTooLarge: .errorFileTooLarge

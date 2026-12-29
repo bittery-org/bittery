@@ -128,6 +128,8 @@ struct Head {
     revision: u64,
     #[serde(with = "decimal_u64")]
     lock_epoch: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    is_signed_out: bool,
     opened_with: Option<String>,
     cursor: SyncCursor,
     needs_refresh: bool,
@@ -138,6 +140,8 @@ struct Head {
     lost_changes: u32,
     applied: Vec<AppliedOperation>,
     known_keys: BTreeMap<String, KnownKey>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    known_members: BTreeMap<String, BTreeSet<String>>,
     checks_leaks: bool,
     hides_website_icons: bool,
     made_passwords: Option<String>,
@@ -166,6 +170,7 @@ pub(super) fn difference(
                 incarnation: after.incarnation.clone(),
                 revision: after.revision,
                 lock_epoch: after.lock_epoch,
+                is_signed_out: after.is_signed_out,
                 opened_with: after.opened_with.clone(),
                 cursor: after.cursor.clone(),
                 needs_refresh: after.needs_refresh,
@@ -175,6 +180,7 @@ pub(super) fn difference(
                 lost_changes: after.lost_changes,
                 applied: after.applied.clone(),
                 known_keys: after.known_keys.clone(),
+                known_members: after.known_members.clone(),
                 checks_leaks: after.checks_leaks,
                 hides_website_icons: after.hides_website_icons,
                 made_passwords: after.made_passwords.clone(),
@@ -231,6 +237,7 @@ pub(super) fn read_head(account_id: &AccountId, stored: &StoredHead) -> Option<A
     let state = AccountState {
         revision: head.revision,
         lock_epoch: head.lock_epoch,
+        is_signed_out: head.is_signed_out,
         opened_with: head.opened_with,
         cursor: head.cursor,
         needs_refresh: head.needs_refresh,
@@ -240,6 +247,7 @@ pub(super) fn read_head(account_id: &AccountId, stored: &StoredHead) -> Option<A
         lost_changes: head.lost_changes,
         applied: head.applied,
         known_keys: head.known_keys,
+        known_members: head.known_members,
         checks_leaks: head.checks_leaks,
         hides_website_icons: head.hides_website_icons,
         made_passwords: head.made_passwords,

@@ -667,6 +667,14 @@ impl Runtime {
                 vault_id,
                 key_id,
             } => self.confirm_vault_key(account_id, vault_id, key_id).await,
+            Request::ConfirmVaultMembers {
+                account_id,
+                vault_id,
+                user_ids,
+            } => {
+                self.confirm_vault_members(account_id, vault_id, user_ids)
+                    .await
+            }
             Request::DeleteVault {
                 account_id,
                 vault_id,
@@ -902,16 +910,6 @@ impl Runtime {
                 }
                 Err(error) => Err(error),
             },
-            Request::FindPasskeys {
-                origin,
-                rp_id,
-                allowed,
-            } => return self.find_passkeys(&origin, rp_id.as_deref(), &allowed),
-            Request::FindPasskeyPlaces {
-                origin,
-                rp_id,
-                user_name,
-            } => return self.find_passkey_places(&origin, rp_id.as_deref(), &user_name),
             request => match create::ItemChange::of(request) {
                 Ok(change) => self.accept_item_change(change, cancelled()).await,
                 Err(request) => return self.while_unlocked(*request, file, cancellation).await,
@@ -962,7 +960,6 @@ impl Runtime {
                 | RuntimeRequest::ItemTotp { .. }
                 | RuntimeRequest::ItemTotpKey { .. }
                 | RuntimeRequest::MoveItemToAccount { .. }
-                | RuntimeRequest::UsePasskey { .. }
                 | RuntimeRequest::FillIn { .. }
                 | RuntimeRequest::CreateShare { .. }
                 | RuntimeRequest::ListOwnShareLinks { .. }
@@ -1062,17 +1059,6 @@ impl Runtime {
                 passkey,
             } => {
                 self.create_phone_passkey(account_id, passkey, cancelled())
-                    .await
-            }
-            Request::UsePasskey {
-                account_id,
-                passkey,
-            } => self.use_passkey(session, account_id, passkey).await,
-            Request::CreatePasskey {
-                account_id,
-                passkey,
-            } => {
-                self.create_passkey(session, account_id, passkey, cancelled())
                     .await
             }
             Request::ExportVaults {

@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::{query, query_as, FromRow, PgPool, Postgres, Transaction};
+use time::OffsetDateTime;
 use utoipa::ToSchema;
 
 use crate::{
@@ -32,7 +33,10 @@ use crate::{
         MoveItemEffectInput, UpdateItemEffectInput,
     },
     error::AppError,
-    shared::transaction::{acquire_operation_lock, database_error},
+    shared::{
+        rate_limit::rate_limited_error,
+        transaction::{acquire_operation_lock, database_error},
+    },
 };
 
 /// Pins every fingerprint to this protocol, so bytes hashed under a later one can never collide.
@@ -162,6 +166,7 @@ pub(crate) enum ItemOperationRejectionCode {
     TargetVaultReadOnly,
     AttachmentStateConflict,
     VaultKeySuperseded,
+    LimitReached,
 }
 
 /// The non-secret answer retained for Share creation. The raw token and Share key exist only in
@@ -207,6 +212,7 @@ pub(crate) enum CreateVaultOperationResult {
 pub(crate) enum CreateVaultOperationRejectionCode {
     VaultIdConflict,
     TeamMembershipRequired,
+    LimitReached,
 }
 
 /// Vault mutations retain identity, never a stale metadata snapshot.
@@ -253,6 +259,7 @@ pub(crate) enum ImportItemsOperationRejectionCode {
     VaultReadOnly,
     ItemIdConflict,
     VaultKeySuperseded,
+    LimitReached,
 }
 
 /// The one retained outcome shape, discriminated by Operation kind.
@@ -503,6 +510,7 @@ pub(crate) async fn begin_operation<'t>(
     )
     .await?;
     let Some(row) = load_outcome(&mut *transaction, operation.user_id, operation.id).await? else {
+        assert_changes_are_left(&mut transaction, operation.user_id).await?;
         return Ok(Ok(transaction));
     };
     // Nothing was written. Ending the transaction here releases the Sync order at once.
@@ -518,6 +526,31 @@ pub(crate) async fn begin_operation<'t>(
             newly_committed: false,
         }
     }))
+}
+
+/// So much can one person change in an hour, and each imported Item counts. Every change leaves an outcome for
+/// ever, so this is what keeps them from filling the disk.
+const CHANGES_OF_AN_HOUR: i64 = 20_000;
+
+/// The device waits and sends the same again. Nothing is decided, and nothing gets lost.
+async fn assert_changes_are_left(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+) -> Result<(), AppError> {
+    let (changes, first_at): (i64, Option<OffsetDateTime>) = query_as(
+        "SELECT coalesce(sum(greatest((applied_payload->>'importedCount')::bigint, 1)), 0)::bigint, min(resolved_at) FROM operation_outcome WHERE user_id = $1 AND resolved_at > now() - interval '1 hour'",
+    )
+    .bind(user_id)
+    .fetch_one(&mut **transaction)
+    .await
+    .map_err(|error| database_error(error, "Failed to count the changes of a person"))?;
+    match first_at {
+        Some(first_at) if changes >= CHANGES_OF_AN_HOUR => {
+            let again_in = first_at + time::Duration::hours(1) - OffsetDateTime::now_utc();
+            Err(rate_limited_error(again_in.try_into().unwrap_or_default()))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Commits the effect together with the retained decision and the event about it.

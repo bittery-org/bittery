@@ -12,6 +12,7 @@ const REQUESTS = [
 	"checkItemDraft",
 	"chooseVersion",
 	"confirmVaultKey",
+	"confirmVaultMembers",
 	"convertVaultType",
 	"countPasswordsSeen",
 	"countTwins",

@@ -28,7 +28,7 @@ async fn events_go_after_a_year_and_the_id_of_a_deleted_user_stays_taken() {
             ("new", "sign_in", 364),
             ("deleted", "account_deleted", 4000),
         ] {
-            query("INSERT INTO audit_log (id, user_id, action, created_at) VALUES ($1, 'alice', $2, now() - make_interval(days => $3))")
+            query("INSERT INTO audit_log (id, user_id, user_name, team_id, action, created_at) VALUES ($1, 'alice', 'Alice', 'team', $2, now() - make_interval(days => $3))")
                 .bind(id)
                 .bind(action)
                 .bind(days)
@@ -59,6 +59,11 @@ async fn events_go_after_a_year_and_the_id_of_a_deleted_user_stays_taken() {
             .await
             .unwrap();
         assert_eq!(left, ["deleted", "link new", "new"]);
+        let named: Vec<String> = query_scalar("SELECT id FROM audit_log WHERE user_name IS NOT NULL OR team_id IS NOT NULL")
+            .fetch_all(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(named, ["new"]);
         let links = query_scalar::<_, String>("SELECT id FROM share_link ORDER BY id")
             .fetch_all(&app.pool)
             .await
@@ -85,7 +90,7 @@ async fn time_based_pruning_deletes_only_expired_database_rows() {
             ("session_jobs_live", now + Duration::hours(1)),
         ] {
             query(
-                "INSERT INTO session (id, expires_at, user_id) VALUES ($1, $2, $3)",
+                "INSERT INTO session (id, token_hash, expires_at, user_id) VALUES ($1, $1, $2, $3)",
             )
             .bind(id)
             .bind(expires_at)

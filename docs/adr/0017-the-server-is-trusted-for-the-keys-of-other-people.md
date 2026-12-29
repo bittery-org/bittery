@@ -1,34 +1,41 @@
-# The Server is trusted for the keys of other people
+# Trust the first public key for a recipient on each device
 
-Whoever shares a Vault encrypts its key for the public key of the other person, and that public key
-comes from the Server. Bittery uses it without asking anybody to compare it first.
+When you give someone a vault, the server supplies their public key. If someone controls the
+running server at that moment, they could substitute their own key and read that shared vault.
+A database copy alone does not give that access.
 
-Three things stay:
+## What Core remembers
 
-- **A person gives access, never the app by itself.** The Server says who joined and which Vaults an
-  Invitation asked for. Somebody who manages those Vaults sees the name, the address and the Vaults, and
-  confirms with one click. A Server cannot make a client hand out a Vault in the background. A new
-  Vault key goes only to the Members who were in the list when the person started. Whoever came into it
-  since is shown first.
-- **The first key counts.** The key pair of a User is made with the Account and never changes. It stays
-  known as long as the Account is on the Device, also after signing out and in again. Core
-  remembers on the Device which key it saw first for a User and refuses every other one, also when it
-  replaces a Vault key.
-- **Whoever wants to be sure can compare.** Eight words for the key that this Device uses stand where
-  somebody gives access and on the page of a person. That person finds the same words in their own
-  settings, made from their private key. Bittery only shows them: nothing to type, tap or confirm, and
-  nothing is blocked. Bitwarden shows its fingerprint phrase in the same place.
+For each local account, Core remembers the fingerprint of the first public key it accepts for
+each user ID. Showing someone’s eight words can establish that first key before sharing.
+[Core](../../packages/client-runtime/crates/bittery-client-core/src/runtime/known_keys.rs)
+refuses a different key for that user when granting access or rotating a vault key. Signing out
+keeps this record. Removing the account or using a new device starts a new trust decision. If the
+server says that the account was deleted, the device keeps the fingerprints and IDs without a name.
+They count when the person can still sign in.
 
-**Rejected.** Demanding the comparison before the first Vault, as it was until now: everybody who shares
-would do it once for each person, and people skip what they do not understand. A Team setting that
-demands it: the Server would keep that setting, so whoever controls the Server could switch it off. A
-secret in the Invitation link: it proves nothing once the Server sends the mail, and whoever holds the
-link gets in. A signed directory of keys is the only one of these that would work without anybody
-noticing. It is a protocol of its own and can come later without changing this one.
+Core also remembers who belongs in a vault: whoever got access on this device, and whoever the
+person confirmed in the member list. That list comes from the server, so it could name someone
+nobody invited, also in a vault that isn't shared. A new vault key goes to nobody else. The app shows
+unconfirmed members first and asks once for each vault and device.
 
-**Consequences.** Somebody who controls the Server while a Vault is shared for the first time can put
-their own key in place of the real one and read that Vault, unless somebody compares the words. A stolen
-database still opens nothing, and Vaults that nobody shares are not affected: Core takes no key for them
-that somebody else has wrapped, unless the person says yes to it ([ADR 0013](0013-rotation-plans-coordinate-vault-key-rotation.md)). `SECURITY.md`, the README
-and the documentation say this openly and do not promise that whoever runs the Server can never read a
-shared Vault. Keeping strangers away from the Server therefore matters more, see [ADR 0018](0018-the-address-opens-the-server.md).
+The recipient’s device derives their own words from their private key. Before sharing, the
+two people can [compare all eight words](../../SECURITY.md#shared-vaults-teams) in the same
+language over the phone or in person. If they differ, stop. The app cannot tell whether the
+comparison happened.
+
+## Who grants access
+
+An invitation can request vaults. Joining leaves those requests waiting. A vault owner or admin
+must [grant access](../../packages/client-runtime/crates/bittery-client-core/src/runtime/give_access.rs)
+to named users and vaults. [Rotation](0013-rotation-plans-coordinate-vault-key-rotation.md)
+also stops if the plan includes a recipient the initiator hasn't confirmed.
+
+## Why comparison is optional
+
+A compulsory confirmation button cannot prove two people spoke. A server setting would let
+the same server disable the check. A signed key directory would require a separate protocol.
+We chose a visible comparison and a local record of the first key, accepting the first-use
+trust described above.
+
+[Tests for grants, key changes and word comparisons](../../packages/client-runtime/crates/bittery-client-core/src/runtime/give_access_tests.rs)

@@ -80,10 +80,10 @@ impl AppError {
         )
     }
 
-    pub(crate) fn recent_sign_in_required() -> Self {
+    pub(crate) fn another_server() -> Self {
         Self::new(
-            ErrorCode::RecentSignInRequired,
-            "Sign in again before you change how your account is opened.".to_owned(),
+            ErrorCode::ServerNameUnknown,
+            "This server is not known under the address that the client uses.".to_owned(),
         )
     }
 

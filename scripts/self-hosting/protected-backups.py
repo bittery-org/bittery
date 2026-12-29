@@ -298,12 +298,11 @@ def exercise():
     secrets = (source / "secrets.env").read_bytes()
     token = "synthetic-session-only"
     digest = hashlib.sha256(token.encode()).hexdigest()
-    sql(f"""INSERT INTO "user" (id, name, email, srp_salt, srp_verifier, kdf_algorithm, kdf_iterations,
-    kdf_schema_version, public_key, encrypted_private_key) VALUES
-    ('a', 'Alice', 'alice@example.test', 'x', 'x', 'pbkdf2-sha256', 600000, 1, 'x', 'x');
+    sql(f"""INSERT INTO "user" (id, name, email, srp_salt, srp_verifier, public_key, encrypted_private_key) VALUES
+    ('a', 'Alice', 'alice@example.test', 'x', 'x', 'x', 'x');
     INSERT INTO team (id,name,owner_id,type) VALUES ('t','Test','a','organization');
     UPDATE "user" SET team_id='t';
-    INSERT INTO session (id,user_id,expires_at) VALUES ('{digest}','a',now()+interval '1 day');
+    INSERT INTO session (id,token_hash,user_id,expires_at) VALUES ('of-alice','{digest}','a',now()+interval '1 day');
     INSERT INTO vault (id,name,created_by_id) VALUES ('v','Test','a');
     INSERT INTO item (id,vault_id,encrypted_data,encryption_iv,encrypted_by_user_id,encryption_version,last_modified_by)
         VALUES ('i','v','synthetic-data','iv','a',1,'a');
@@ -495,7 +494,7 @@ def exercise():
 
     # Separately replace an existing, potentially compromised installation, while running.
     previous = command("address")
-    sql(f"INSERT INTO session (id,user_id,expires_at) VALUES ('{digest}','a',now()+interval '1 day')")
+    sql(f"INSERT INTO session (id,token_hash,user_id,expires_at) VALUES ('of-alice','{digest}','a',now()+interval '1 day')")
     command("restore", backup, "--yes", "--key-stdin", key=key)
     for _ in range(600):
         try:

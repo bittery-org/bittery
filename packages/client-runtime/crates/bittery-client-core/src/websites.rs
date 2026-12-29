@@ -52,7 +52,7 @@ fn is_local(host: &str) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Fit {
     Exact,
-    /// Another host of the same registered domain.
+    /// Another host of the same registered domain, or another port. That can be another service.
     SameDomain,
 }
 
@@ -88,7 +88,8 @@ pub(crate) fn fit(address: &str, page: &Url) -> Option<Fit> {
         // Nobody owns this name, so another port may be somebody else.
         return (server_of(&saved) == server_of(page)).then_some(Fit::Exact);
     };
-    if one == other {
+    // The usual port is written nowhere, with encryption and without.
+    if one == other && saved.port() == page.port() {
         return Some(Fit::Exact);
     }
     (registrable(one) == registrable(other)).then_some(Fit::SameDomain)
@@ -242,7 +243,7 @@ const AT_HOME: [&str; 7] = [
     "fritz.box",
 ];
 
-fn is_at_home(host: &str) -> bool {
+pub(crate) fn is_at_home(host: &str) -> bool {
     AT_HOME.iter().any(|ending| {
         let name = host.strip_suffix(ending);
         name.is_some_and(|name| name.is_empty() || name.ends_with('.'))
@@ -379,6 +380,21 @@ mod tests {
             (
                 "https://leine-bank.de:8443",
                 "https://leine-bank.de/",
+                Ok(SameDomain),
+            ),
+            (
+                "leine-bank.de",
+                "https://www.leine-bank.de:8443/",
+                Ok(SameDomain),
+            ),
+            (
+                "https://leine-bank.de:8443/login",
+                "https://leine-bank.de:8443/",
+                Ok(Exact),
+            ),
+            (
+                "http://leine-bank.de:80",
+                "https://leine-bank.de:443/",
                 Ok(Exact),
             ),
             (

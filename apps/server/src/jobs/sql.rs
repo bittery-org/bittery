@@ -179,8 +179,8 @@ pub async fn cleanup_expired_invitations(pool: &PgPool) -> Result<u64, sqlx::Err
 }
 
 /// Deletes old events of the Team log, and with them each link that ended before, because it names the
-/// address of its receiver. Only that an Account was deleted stays, without a name: its User
-/// ID may never be used again.
+/// address of its receiver. Only that an Account was deleted stays, without a name and a Team: its
+/// User ID may never be used again.
 pub async fn prune_events(pool: &PgPool) -> Result<u64, sqlx::Error> {
     let cutoff = OffsetDateTime::now_utc() - Duration::days(EVENT_RETENTION_DAYS);
     let mut deleted = 0;
@@ -192,6 +192,10 @@ pub async fn prune_events(pool: &PgPool) -> Result<u64, sqlx::Error> {
         let done = query(statement).bind(cutoff).execute(pool).await?;
         deleted += done.rows_affected();
     }
+    query("UPDATE audit_log SET user_name = NULL, team_id = NULL WHERE created_at < $1 AND (user_name IS NOT NULL OR team_id IS NOT NULL)")
+        .bind(cutoff)
+        .execute(pool)
+        .await?;
     if deleted > 0 {
         info!(
             deleted,

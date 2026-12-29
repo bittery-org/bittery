@@ -1,14 +1,10 @@
 use std::sync::OnceLock;
 
 use axum::{
-    body::Body,
     extract::{Path, Request, State},
     http::{
-        header::{
-            CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, SET_COOKIE,
-            X_CONTENT_TYPE_OPTIONS,
-        },
-        HeaderValue, StatusCode,
+        header::{CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS},
+        StatusCode,
     },
     response::{IntoResponse, Response},
     routing::get,
@@ -24,15 +20,15 @@ use crate::{
         stored_objects::Picture,
         vaults::{fetch_and_store_favicon, get_fetched_favicon, FaviconImage},
     },
-    http::error::ApiError,
-    integrations::favicon::normalize_favicon_domain,
+    http::{error::ApiError, extractors::PICTURE_LIMIT_BYTES},
+    integrations::{favicon::normalize_favicon_domain, storage::is_plain_key},
     shared::rate_limit::{address_key, SCOPE_WEBSITE_ICON_IP, WEBSITE_ICON_LIMIT},
     AppState,
 };
 
-// Private, because a cache on the way does not ask for the secret part of the address.
-const CDN_CACHE_CONTROL: &str = "private, max-age=3600";
-const FAVICON_CACHE_CONTROL: &str = "private, max-age=86400";
+// A browser would keep the addresses readable on the disk, and they name the websites that somebody has a login
+// for. That would outlive a Lock, a Sign-out and Travel mode. The clients keep pictures in memory instead.
+const NOT_ON_THE_DISK: &str = "no-store";
 
 pub fn create_public_http_router() -> Router<AppState> {
     Router::new()
@@ -45,18 +41,10 @@ fn http_client() -> &'static Client {
     CLIENT.get_or_init(Client::new)
 }
 
-fn is_public_storage_key_allowed(key: &str) -> bool {
-    let normalized_key = key.trim().trim_start_matches('/');
-    if normalized_key.is_empty() {
-        return false;
-    }
-    let segments: Vec<&str> = normalized_key.splitn(3, '/').collect();
-    // Require at least prefix/{id}/{filename} (3 segments)
-    matches!(segments.as_slice(), ["teams" | "vaults", id, _rest] if !id.is_empty())
-}
-
-fn cache_control_header(value: &'static str) -> [(axum::http::header::HeaderName, HeaderValue); 1] {
-    [(CACHE_CONTROL, HeaderValue::from_static(value))]
+/// The storage holds more than pictures, and it signs whatever it is asked for.
+fn is_name_of_a_picture(key: &str) -> bool {
+    let parts: Vec<&str> = key.split('/').collect();
+    matches!(parts.as_slice(), ["teams" | "vaults", _id, _name]) && is_plain_key(key)
 }
 
 fn json_error(status: StatusCode, message: &str) -> Response {
@@ -64,7 +52,7 @@ fn json_error(status: StatusCode, message: &str) -> Response {
 }
 
 async fn cdn_asset(Path(key): Path<String>, State(app_state): State<AppState>) -> Response {
-    if !is_public_storage_key_allowed(&key) {
+    if !is_name_of_a_picture(&key) {
         return json_error(StatusCode::NOT_FOUND, "Not Found");
     }
 
@@ -90,7 +78,7 @@ async fn cdn_asset(Path(key): Path<String>, State(app_state): State<AppState>) -
     };
 
     // An error names the address, and with this one anybody can fetch the picture. So the log gets it without.
-    let response = match http_client().get(signed_url).send().await {
+    let mut response = match http_client().get(signed_url).send().await {
         Ok(response) => response,
         Err(error) => {
             warn!(error = ?error.without_url(), key, "failed to fetch public storage asset");
@@ -107,29 +95,32 @@ async fn cdn_asset(Path(key): Path<String>, State(app_state): State<AppState>) -
         return json_error(status, "Not Found");
     }
 
-    let status = StatusCode::from_u16(response.status().as_u16()).unwrap_or(StatusCode::OK);
-    let mut headers = response.headers().clone();
-    headers.remove(SET_COOKIE);
-    headers.insert(CACHE_CONTROL, HeaderValue::from_static(CDN_CACHE_CONTROL));
-
-    let body = match response.bytes().await {
-        Ok(body) => body,
+    // What the service says about the type does not count. The bytes decide, as they did at the upload.
+    match read_picture(&mut response).await {
+        Ok(Some(picture)) => picture_response(picture),
+        Ok(None) => json_error(StatusCode::NOT_FOUND, "Not Found"),
         Err(error) => {
             warn!(error = ?error.without_url(), key, "failed to read public storage asset body");
-            return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to read asset");
+            json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to read asset")
         }
-    };
+    }
+}
 
-    let mut result = Response::new(Body::from(body));
-    *result.status_mut() = status;
-    *result.headers_mut() = headers;
-    result
+async fn read_picture(response: &mut reqwest::Response) -> Result<Option<Picture>, reqwest::Error> {
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if bytes.len() + chunk.len() > PICTURE_LIMIT_BYTES {
+            return Ok(None);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(Picture::from_bytes(bytes.into()))
 }
 
 fn picture_response(picture: Picture) -> Response {
     let headers = [
         (CONTENT_TYPE, picture.content_type()),
-        (CACHE_CONTROL, CDN_CACHE_CONTROL),
+        (CACHE_CONTROL, NOT_ON_THE_DISK),
         (CONTENT_SECURITY_POLICY, FAVICON_CONTENT_SECURITY),
         (X_CONTENT_TYPE_OPTIONS, "nosniff"),
     ];
@@ -142,7 +133,7 @@ const FAVICON_CONTENT_SECURITY: &str = "default-src 'none'; style-src 'unsafe-in
 fn icon_response(icon: FaviconImage) -> Response {
     let headers = [
         (CONTENT_TYPE, icon.content_type.as_str()),
-        (CACHE_CONTROL, FAVICON_CACHE_CONTROL),
+        (CACHE_CONTROL, NOT_ON_THE_DISK),
         (CONTENT_SECURITY_POLICY, FAVICON_CONTENT_SECURITY),
         (X_CONTENT_TYPE_OPTIONS, "nosniff"),
     ];
@@ -155,11 +146,7 @@ async fn favicon(
     request: Request,
 ) -> Response {
     let Some(domain) = normalize_favicon_domain(&domain) else {
-        return (
-            StatusCode::NOT_FOUND,
-            cache_control_header(FAVICON_CACHE_CONTROL),
-        )
-            .into_response();
+        return (StatusCode::NOT_FOUND, [(CACHE_CONTROL, NOT_ON_THE_DISK)]).into_response();
     };
 
     let pool = &app_state.db_pool;
@@ -187,11 +174,7 @@ async fn favicon(
     match fetch_and_store_favicon(pool, app_state.remote_documents.as_ref(), &domain).await {
         Ok(true) => {}
         Ok(false) => {
-            return (
-                StatusCode::NOT_FOUND,
-                cache_control_header(FAVICON_CACHE_CONTROL),
-            )
-                .into_response();
+            return (StatusCode::NOT_FOUND, [(CACHE_CONTROL, NOT_ON_THE_DISK)]).into_response();
         }
         Err(_) => {
             return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to fetch favicon");
@@ -200,11 +183,7 @@ async fn favicon(
 
     match get_fetched_favicon(pool, &domain).await {
         Ok(Some(icon)) => icon_response(icon),
-        Ok(None) => (
-            StatusCode::NOT_FOUND,
-            cache_control_header(FAVICON_CACHE_CONTROL),
-        )
-            .into_response(),
+        Ok(None) => (StatusCode::NOT_FOUND, [(CACHE_CONTROL, NOT_ON_THE_DISK)]).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
@@ -270,6 +249,11 @@ mod tests {
             assert_eq!(icon.headers()["x-content-type-options"], "nosniff");
             let policy = icon.headers()["content-security-policy"].to_str().unwrap();
             assert!(policy.contains("default-src 'none'") && policy.contains("sandbox"));
+            // A browser would write down which websites somebody has a login for.
+            assert_eq!(icon.headers()["cache-control"], "no-store");
+            let no_name = get("not_a_name").await;
+            assert_eq!(no_name.status(), StatusCode::NOT_FOUND);
+            assert_eq!(no_name.headers()["cache-control"], "no-store");
 
             for _ in 0..WEBSITE_ICON_LIMIT.max {
                 app.state
@@ -335,6 +319,81 @@ mod tests {
             storage.calls(),
             vec!["presign_download:teams/team/avatar.png"]
         );
+    }
+
+    /// Everything in the bucket is behind the same signature, and a person chooses what is in a file.
+    #[tokio::test]
+    async fn the_picture_route_reaches_only_pictures_in_the_storage_service() {
+        let service = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let storage = object_storage_from_config(&StorageConfig {
+            s3: Some(S3Config {
+                endpoint: format!("http://{}", service.local_addr().unwrap()),
+                region: "auto".to_owned(),
+                bucket: "bucket".to_owned(),
+                access_key_id: "key".to_owned(),
+                secret_access_key: "secret".to_owned(),
+                is_bucket_in_host: false,
+            }),
+            folder: None,
+            cdn_url: None,
+        });
+        let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let heard = Arc::clone(&asked);
+        tokio::spawn(async move {
+            loop {
+                let (mut connection, _) = service.accept().await.unwrap();
+                let mut request = [0; 4096];
+                let length = connection.read(&mut request).await.unwrap();
+                let request = String::from_utf8_lossy(&request[..length]).into_owned();
+                let path = request.split([' ', '?']).nth(1).unwrap().to_owned();
+                let body: &[u8] = match path.as_str() {
+                    "/bucket/vaults/vault/picture" => b"\x89PNG\r\n\x1a\npicture",
+                    "/bucket/vaults/vault/large" => &[b"GIF89a".as_slice(), &[0; 3 << 20]].concat(),
+                    _ => b"<script>alert(1)</script>",
+                };
+                heard.lock().unwrap().push(path);
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\nconnection: close\r\ncontent-length: {}\r\n\r\n",
+                    body.len()
+                );
+                let _ = connection.write_all(head.as_bytes()).await;
+                let _ = connection.write_all(body).await;
+            }
+        });
+        let state = AppState::database_free_test().with_object_storage(storage.unwrap());
+        let router = create_public_http_router().with_state(state);
+        let get = |path: &str| {
+            let request = Request::builder().uri(path).body(Body::empty()).unwrap();
+            router.clone().oneshot(request)
+        };
+
+        let picture = get("/cdn/vaults/vault/picture").await.unwrap();
+        assert_eq!(picture.status(), StatusCode::OK);
+        assert_eq!(picture.headers()["content-type"], "image/png");
+        assert_eq!(picture.headers()["x-content-type-options"], "nosniff");
+        assert_eq!(picture.headers()["cache-control"], "no-store");
+        let policy = picture.headers()["content-security-policy"].to_str();
+        assert!(policy.unwrap().contains("sandbox"));
+
+        // A page is no picture, whatever the service says about it, and neither is something this large.
+        for path in ["/cdn/vaults/vault/page", "/cdn/vaults/vault/large"] {
+            assert_eq!(get(path).await.unwrap().status(), StatusCode::NOT_FOUND);
+        }
+
+        // An address drops tabs and line breaks, so these two dots would lead out of the pictures.
+        asked.lock().unwrap().clear();
+        for path in [
+            "/cdn/vaults/.%09./attachments/user/item/file",
+            "/cdn/vaults/.%0A./.%0D.",
+            "/cdn/vaults/%2E%2E/attachments/user/item/file",
+            "/cdn/vaults/vault/..%5C..%5Cattachments/file",
+            "/cdn/vaults//file",
+            "/cdn/attachments/user/item/file",
+        ] {
+            let status = get(path).await.unwrap().status();
+            assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+        }
+        assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
     }
 
     /// Whoever reads the log could fetch the picture with it for a few minutes.

@@ -16,7 +16,9 @@ Verbinde die Browser-Erweiterung mit der Desktop-App auf demselben Computer und 
 
 ## Adresse finden und weitergeben
 
-Verschicke eine Einladung über **Team**. Sie enthält die ganze Adresse. Wenn du sie später für ein anderes Gerät brauchst, findest du sie hier wieder.
+Läuft der Server in der Desktop-App, öffne dort **Einstellungen → Zugriff für andere Geräte**. [Wähle dein privates Netzwerk](/de/docs/self-hosting/desktop) und verwende den Link oder QR-Code, der dort erscheint. Die lokale Adresse auf deinem Notfall-Kit funktioniert nur auf dem ersten Computer.
+
+Bei einem separaten Server enthält jede Einladung aus **Team** die ganze Adresse. Du findest sie auch an diesen Stellen.
 
 - Auf deinem **Notfall-Kit**.
 - Unter **Einstellungen → Zugang → Geräte → Noch ein Gerät**, auch als Code zum Scannen mit dem Telefon.
@@ -90,7 +92,7 @@ Auf vorhandenen Notfall-Kits steht noch die alte Adresse. Die Schlüssel darauf 
 
 - Reiche den Header `Bittery-Door` und die Cookies unverändert weiter. Der Proxy darf den Header nie selbst hinzufügen.
 - Schreibe keine Anfrageheader oder Cookies ins Protokoll. Der mitgelieferte Caddy filtert den geheimen Header und den Schlüssel aus Bildadressen. Cookies lässt Caddy standardmäßig weg.
-- Bei `TRUST_PROXY_MODE=forwarded` muss der Proxy bei jeder Anfrage die Adresse des Besuchers in `X-Forwarded-For` schreiben. Stehen dort mehrere, zählt die letzte. Nur der Proxy darf den Server direkt erreichen. Siehe [Anfragelimits](/de/docs/self-hosting/configuration#anfragelimits).
+- Bei `TRUST_PROXY_MODE=forwarded` muss der Proxy bei jeder Anfrage die Adresse des Besuchers in `X-Forwarded-For` schreiben, allein oder am Ende. Stehen dort mehrere, zählt die letzte. Nur der Proxy darf den Server direkt erreichen. Siehe [Anfragelimits](/de/docs/self-hosting/configuration#anfragelimits).
 
 Du brauchst keine Regeln, die einzelne Pfade öffnen oder sperren. Der Server entscheidet selbst, welche Anfragen er zulässt. Ein Proxy kann denselben Pfad anders verstehen.
 

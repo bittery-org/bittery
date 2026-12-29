@@ -42,6 +42,7 @@ pub(super) fn chrome(input: &str, out: &mut Preview) -> Parsed<()> {
         Some(ImportVaultName::ChromePasswords),
     );
     for (i, row) in table.rows() {
+        out.spend(0)?;
         let mut name = row.get("name").trim();
         let address = row.get("url").trim();
         if name.is_empty() && address.to_ascii_lowercase().starts_with("android://") {
@@ -64,6 +65,7 @@ pub(super) fn firefox(input: &str, out: &mut Preview) -> Parsed<()> {
     table.require("url,username,password,httpRealm,formActionOrigin,guid,timeCreated,timeLastUsed,timePasswordChanged")?;
     let v = out.vault("firefox-logins", "Firefox", None);
     for (i, row) in table.rows() {
+        out.spend(0)?;
         let address = row.get("url").trim();
         if address.eq_ignore_ascii_case("chrome://firefoxaccounts") {
             out.warn(Warning::SyncAccountSkipped, []);
@@ -112,6 +114,7 @@ pub(super) fn keepassxc(input: &str, out: &mut Preview) -> Parsed<()> {
         "group,title,username,password,url,notes",
     ])?;
     for (i, row) in table.rows() {
+        out.spend(0)?;
         let name = row
             .get("group")
             .split_once('/')
@@ -149,6 +152,7 @@ pub(super) fn keepass1(input: &str, out: &mut Preview) -> Parsed<()> {
     table.layouts(&[KEEPASS])?;
     let v = out.folder("KeePass");
     for (i, row) in table.rows() {
+        out.spend(0)?;
         let title = out.title(v, i, row.get("account"));
         let data = login(
             title,
@@ -171,6 +175,7 @@ pub(super) fn safari(input: &str, out: &mut Preview) -> Parsed<()> {
     ])?;
     let v = out.folder("Apple Passwords");
     for (i, row) in table.rows() {
+        out.spend(0)?;
         let mut data = row.login(out.title(v, i, row.get("title")), row.get("notes"));
         out.code(&mut data, row.get("otpauth"), &format!("apple-{i}"));
         out.add(v, ItemDraft::Login(data), false);
@@ -183,6 +188,7 @@ pub(super) fn one_password(input: &str, out: &mut Preview) -> Parsed<()> {
     table.layouts(&["Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes"])?;
     let v = out.folder("1Password");
     for (i, row) in table.rows() {
+        out.spend(0)?;
         let raw = row.get("title");
         if flag(row.get("archived"))? {
             out.warn(Warning::ArchivedSkipped, [("title", raw)]);
@@ -208,6 +214,7 @@ pub(super) fn lastpass(input: &str, out: &mut Preview) -> Parsed<()> {
         "url,username,password,extra,name,grouping,fav,totp",
     ])?;
     for (i, row) in table.rows() {
+        out.spend(0)?;
         let v = out.folder(row.get("grouping"));
         let title = out.title(v, i, row.get("name"));
         let favorite = flag(row.get("fav"))?;

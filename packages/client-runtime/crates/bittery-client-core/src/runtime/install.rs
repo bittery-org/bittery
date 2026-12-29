@@ -7,10 +7,12 @@ use super::changes::AccountScope;
 use super::vault_key::VaultKeyMaterial;
 use super::*;
 use crate::{
-    authentication_installation::{prepare_authenticated_installation, PreparedSignIn},
+    authentication_installation::{
+        prepare_authenticated_installation, NewBiometricUnlock, PreparedSignIn,
+    },
     platform_storage::{
-        AccountMetadataDocument, BiometricUnlockDocument, CurrentSessionDocument,
-        PendingAccountInstallIntent, QuickUnlockDocument,
+        AccountMetadataDocument, CurrentSessionDocument, PendingAccountInstallIntent,
+        QuickUnlockDocument,
     },
     replica::TravelPolicy,
     server_contract::EncryptedVaultKeyRequest,
@@ -25,7 +27,7 @@ pub(super) struct Installation {
     pub(super) travel_policy: Option<TravelPolicy>,
     pub(super) metadata: AccountMetadataDocument,
     pub(super) quick_unlock: QuickUnlockDocument,
-    pub(super) biometric_unlock: Option<BiometricUnlockDocument>,
+    pub(super) biometric_unlock: Option<NewBiometricUnlock>,
     pub(super) current_session: CurrentSessionDocument,
 }
 
@@ -105,6 +107,7 @@ impl Runtime {
                 master_password: &master_password,
                 secret_key: &secret_key,
                 pinned_kdf_profile: pinned.as_ref(),
+                session: None,
             };
             let desktop = http.paired_desktop(cancellation.clone()).await?;
             Ok((
@@ -346,14 +349,24 @@ impl Runtime {
         let installed = async {
             storage.store_device_catalog(&staged).await?;
             storage.store_account_metadata(metadata).await?;
-            storage.store_quick_unlock(&prepared.quick_unlock).await?;
+            self.store_password_entry(&prepared.quick_unlock).await?;
             if let Some(biometric_unlock) = &prepared.biometric_unlock {
                 self.keep_biometric_unlock(biometric_unlock).await?;
             }
             self.ensure_not_closed()?;
             let user_id = metadata.user_id.clone();
             let policy = prepared.travel_policy.as_ref();
-            self.replica
+            let known_before = match before {
+                Some(_) => None,
+                None => storage.load_known_before(metadata).await?,
+            };
+            if let Some(known_before) = &known_before {
+                let mut people = storage.load_known_keys(metadata).await?;
+                people.restore(known_before);
+                storage.store_known_keys(&people).await?;
+            }
+            let state = self
+                .replica
                 .install(
                     account_id.clone(),
                     user_id,
@@ -361,7 +374,17 @@ impl Runtime {
                     policy,
                     own_keys,
                 )
-                .await
+                .await?;
+            let Some(known_before) = known_before else {
+                return Ok(state);
+            };
+            let restored = self.replica.update(account_id, |state| {
+                state.restore_known(&known_before);
+                Ok(Arc::new(state.clone()))
+            });
+            restored.await?;
+            storage.remove_known_before(metadata).await?;
+            self.require_snapshot(account_id)
         };
         let state = match installed.await {
             Ok(state) => state,
@@ -399,7 +422,7 @@ impl Runtime {
         // Another tab that starts meanwhile may take an unfinished sign-in back. It does that once.
         if !self.is_listed(account_id, incarnation).await? {
             storage.store_account_metadata(metadata).await?;
-            storage.store_quick_unlock(&prepared.quick_unlock).await?;
+            self.store_password_entry(&prepared.quick_unlock).await?;
             storage.store_device_catalog(&installed).await?;
             if !self.is_listed(account_id, incarnation).await? {
                 return Err(crate::replica::unreadable_local_data());

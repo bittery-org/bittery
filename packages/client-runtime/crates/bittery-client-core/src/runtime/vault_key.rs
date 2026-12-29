@@ -89,10 +89,7 @@ pub(super) fn sealing_key(
     material: &VaultKeyMaterial,
 ) -> Result<SealingKey, RuntimeError> {
     if !state.is_key_confirmed(vault) {
-        return Err(RuntimeError::new(
-            RuntimeErrorCode::VaultKeyUnconfirmed,
-            "the key of this Vault was replaced and nobody has confirmed the new one",
-        ));
+        return Err(unconfirmed());
     }
     unwrap_vault_key(vault, &state.user_id, material).map(SealingKey)
 }
@@ -235,6 +232,13 @@ pub(super) fn open_sealing_key(
     };
     let of = (vault_id, user_id, sealed_under.key_version);
     unwrap_for_this_account(&sealed_under.encrypted_vault_key, of, material)
+}
+
+pub(super) fn unconfirmed() -> RuntimeError {
+    RuntimeError::new(
+        RuntimeErrorCode::VaultKeyUnconfirmed,
+        "the key of this Vault was replaced and nobody has confirmed the new one",
+    )
 }
 
 /// The Server already has another wrapped key than this Device.

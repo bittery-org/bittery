@@ -23,6 +23,7 @@ use subtle::ConstantTimeEq;
 use crate::shared::error_code::ErrorCode;
 use crate::{
     config::ServerConfig,
+    db::events::insert_audit_event,
     domains::teams::admin::authorize_server_admin,
     error::AppError,
     http::{error::ApiError, files},
@@ -264,14 +265,33 @@ pub(crate) async fn set_share_links_open(
     is_open: bool,
 ) -> Result<(), AppError> {
     authorize_server_admin(pool, user_id).await?;
+    if are_share_links_open(pool).await? == is_open {
+        return Ok(());
+    }
+    let failed = |error| database_error(error, "Failed to change whether share links are open");
+    let mut transaction = pool.begin().await.map_err(failed)?;
     query(
         "INSERT INTO server_setting (share_links_open) VALUES ($1) ON CONFLICT (only_row) DO UPDATE SET share_links_open = excluded.share_links_open",
     )
     .bind(is_open)
-    .execute(pool)
+    .execute(&mut *transaction)
     .await
-    .map_err(|error| database_error(error, "Failed to change whether share links are open"))?;
-    Ok(())
+    .map_err(failed)?;
+    let action = if is_open {
+        "share_links_opened"
+    } else {
+        "share_links_closed"
+    };
+    insert_audit_event(
+        &mut *transaction,
+        user_id,
+        action,
+        "server",
+        "share_links",
+        None,
+    )
+    .await?;
+    transaction.commit().await.map_err(failed)
 }
 
 #[cfg(test)]

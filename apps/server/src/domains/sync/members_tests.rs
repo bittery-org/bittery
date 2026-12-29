@@ -26,7 +26,7 @@ async fn send(
             "application/merge-patch+json".parse().unwrap(),
         );
     }
-    let answer = app.api_json(method, path, body, headers).await;
+    let answer = app.api_json_proved(method, path, body, headers).await;
     answer.assert_contract_status();
     assert_eq!(answer.status, StatusCode::OK, "{path}: {}", answer.body);
     answer
@@ -78,7 +78,7 @@ async fn every_member_hears_who_comes_and_goes_and_who_changed() {
             "newEmail": "karla@example.com",
             "srpSalt": "aa", "srpVerifier": "bb", "encryptedPrivateKey": "private",
             "encryptedVaultKeys": [],
-            "kdfParams": { "schemaVersion": 1, "algorithm": "pbkdf2-sha256", "iterations": 600000 }
+            "kdfParams": crate::test_support::current_kdf_params()
         });
         for (actor, method, path, body, expected) in [
             ("alice", Method::PUT, mia, Some(key), Some("mia <mia@example.com> member")),
@@ -130,8 +130,8 @@ async fn every_member_hears_who_comes_and_goes_and_who_changed() {
 async fn sixty_vaults_with_twenty_people_fit_into_one_page() {
     with_api_test_app_state("vault_members_size", |state| state, |app| async move {
         for statement in [
-            "INSERT INTO \"user\" (id, name, email, srp_salt, srp_verifier, public_key, encrypted_private_key, kdf_algorithm, kdf_iterations, kdf_schema_version) SELECT 'user_' || lpad(n::text, 27, '0'), 'Person Number ' || n, 'person.number.' || n || '@company.example.com', 's', 'v', 'p', 'k', 'pbkdf2-sha256', 600000, 1 FROM generate_series(1, 20) n",
-            "INSERT INTO vault (id, name, type, created_by_id) SELECT 'vault_' || lpad(n::text, 26, '0'), 'Customer ' || n, 'team', (SELECT min(id) FROM \"user\") FROM generate_series(1, 60) n",
+            "INSERT INTO \"user\" (id, name, email, srp_salt, srp_verifier, public_key, encrypted_private_key) SELECT 'user_' || lpad(n::text, 27, '0'), 'Person Number ' || n, 'person.number.' || n || '@company.example.com', 's', 'v', 'p', 'k' FROM generate_series(1, 20) n",
+            "INSERT INTO vault (id, name, type, created_by_id) SELECT 'vault_' || lpad(n::text, 26, '0'), 'Customer ' || n, 'personal', (SELECT min(id) FROM \"user\") FROM generate_series(1, 60) n",
             "INSERT INTO vault_key (id, vault_id, user_id, encrypted_vault_key, role) SELECT v.id || u.id, v.id, u.id, repeat('k', 1565), 'member' FROM vault v CROSS JOIN \"user\" u",
         ] {
             query(statement).execute(&app.pool).await.unwrap();

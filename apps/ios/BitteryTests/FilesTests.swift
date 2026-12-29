@@ -335,6 +335,16 @@ struct FilesTests {
 		#expect(!FileManager.default.fileExists(atPath: folder.path))
 	}
 
+	/// The Emergency Kit before somebody has said where it goes. The dialog of the system cannot be cancelled in a test.
+	@Test func whatTheAppMadeItselfLiesInTheSameFolderAndGoesWithIt() throws {
+		let url = try #require(OpenedFiles.put(Data("kit".utf8), named: "kit.pdf", in: folder))
+		#expect(url.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL)
+		#expect(try Data(contentsOf: url) == Data("kit".utf8))
+		#expect(try folder.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+		OpenedFiles.empty(folder)
+		#expect(!FileManager.default.fileExists(atPath: folder.path))
+	}
+
 	@Test func aFileThatDidNotArriveIsNotShown() async {
 		let opened = OpenedFiles(core: FileCore(failsAt: 0), folder: folder)
 		#expect(await opened.open(stored("a", "a.txt")) == .connectionRequired)

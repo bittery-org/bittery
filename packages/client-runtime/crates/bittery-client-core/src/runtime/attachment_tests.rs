@@ -195,7 +195,7 @@ async fn a_damaged_download_is_never_handed_over() {
 #[tokio::test]
 async fn whoever_gives_a_download_up_keeps_nothing_of_it() {
     let (device, _) = device().await;
-    let gate = Arc::new(tokio::sync::Semaphore::new(3));
+    let gate = Arc::new(tokio::sync::Semaphore::new(1));
     let storage = Objects {
         gate: Some(gate),
         ..Objects::default()
@@ -449,4 +449,40 @@ async fn unavailable_storage_does_not_hold_an_import_forever() {
         code(device.upload("bank", CONTENT).await),
         RuntimeErrorCode::RetryableTransport
     );
+}
+
+/// The Server says where a file is, and this Device would go there.
+#[tokio::test]
+async fn a_file_goes_to_no_place_that_only_this_device_can_reach() {
+    let (device, storage) = device().await;
+    for place in [
+        "http://objects.example.test",
+        "https://localhost:9000",
+        "https://127.0.0.1",
+        "https://192.168.1.1",
+        "https://[::ffff:10.0.0.1]",
+        "https://[fd00::1]",
+        "https://router",
+        "https://nas.fritz.box",
+        "ftp://objects.example.test",
+    ] {
+        device.server.state().storage = place.into();
+        let target = Saved::default();
+        let refused = device.request_with(download("file"), target.target()).await;
+        assert_eq!(
+            code(refused),
+            RuntimeErrorCode::InvariantViolation,
+            "{place}"
+        );
+        let refused = device.upload("bank", CONTENT).await;
+        assert_eq!(
+            code(refused),
+            RuntimeErrorCode::InvariantViolation,
+            "{place}"
+        );
+    }
+    assert_eq!(storage.uploads.load(Ordering::SeqCst), 0);
+
+    device.server.state().storage = "https://files.example.test:9000".into();
+    device.upload("bank", CONTENT).await.unwrap();
 }

@@ -1,5 +1,7 @@
-# The extension vault session is a pure reducer that imports nothing
+# The extension vault session was a pure reducer
 
-Superseded by ADR 0014 on 2026-12-24. The background of the extension used to decide about locking itself, in a reducer without any
-import so that it could be tested without mocks. Desktop’s Core decides when to lock
-([ADR 0014](0014-evolve-the-existing-product-around-a-shared-rust-runtime.md)).
+**Superseded by [ADR 0014](0014-evolve-the-existing-product-around-a-shared-rust-runtime.md).**
+
+The extension once isolated lock transitions in a dependency-free reducer to test them
+without a browser. [Desktop’s runtime](0004-reachable-desktop-app-owns-lock-state.md) now
+owns that state.

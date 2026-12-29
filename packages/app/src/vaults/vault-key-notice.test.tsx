@@ -148,7 +148,10 @@ describe("The notice that a Vault needs a new key", () => {
 			<VaultKeyNotice
 				vault={{
 					...vault,
-					members: [...vault.members, member("fremd", "Mila Brandt")],
+					members: [
+						...vault.members,
+						{ ...member("fremd", "Mila Brandt"), isUnconfirmed: true },
+					],
 				}}
 				onLook={look}
 			/>,

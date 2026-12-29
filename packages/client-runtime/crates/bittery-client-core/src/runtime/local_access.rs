@@ -54,6 +54,9 @@ impl Runtime {
             .run(cancellation, self.begin_signing_in(&account_id))
             .await?;
         let state = self.require_snapshot(&account_id)?;
+        if state.is_signed_out {
+            return Err(sign_in_required());
+        }
         let scope = AccountScope::from(&state);
         let checked = async {
             // With bad reception nobody waits long for what is here anyway.
@@ -61,9 +64,8 @@ impl Runtime {
                 true => PATIENCE_MS,
                 false => u64::MAX,
             };
-            let checked = self.check_password(&state, master_password, cancellation);
-            let checked = within(&*self.device_timer, patience_ms, checked).await;
-            checked.unwrap_or_else(|| Err(no_connection()))
+            self.check_password(&state, master_password, patience_ms, cancellation)
+                .await
         };
         let opened = match alive.run(cancellation, checked).await {
             Ok(Checked::Verified(verified)) => self.open_verified(&alive, &scope, *verified).await,
@@ -84,6 +86,8 @@ impl Runtime {
             Ok(Checked::Deleted) => {
                 // The removal waits until nobody holds anything of the Account.
                 drop((signing_in, alive));
+                let state = self.require_snapshot(&account_id)?;
+                self.keep_what_was_known(&state).await?;
                 self.remove_deleted_account(account_id).await;
                 return Err(account_deletion::account_deleted());
             }
@@ -165,6 +169,7 @@ impl Runtime {
         &self,
         state: &AccountState,
         master_password: &str,
+        patience_ms: u64,
         cancellation: &RequestCancellation,
     ) -> Result<Checked, RuntimeError> {
         let (account_id, incarnation) = (&state.account_id, &state.incarnation);
@@ -175,20 +180,25 @@ impl Runtime {
         let quick_unlock = quick_unlock.await?.ok_or_else(sign_in_required)?;
         let http = self.account_http(&metadata)?;
         let email = bittery_crypto_core::normalize_email(&metadata.email);
+        let session = self.stored_session(account_id, incarnation).await?;
         let input = AuthenticationInput {
             email: &email,
             master_password,
             secret_key: &quick_unlock.secret_key,
             pinned_kdf_profile: Some(&metadata.pinned_kdf_profile),
+            session: session.as_ref().map(|session| &*session.token),
         };
-        match authenticate(&http, input, cancellation.clone()).await {
-            Err(error)
-                if error.code == RuntimeErrorCode::CredentialsRejected
-                    && self
-                        .was_deleted(&http, state, &email, cancellation.clone())
-                        .await? =>
-            {
-                Ok(Checked::Deleted)
+        let timer = &*self.device_timer;
+        let signed_in = authenticate(&http, input, cancellation.clone());
+        let signed_in = within(timer, patience_ms, signed_in).await;
+        match signed_in.unwrap_or_else(|| Err(no_connection())) {
+            Err(refused) if refused.code == RuntimeErrorCode::CredentialsRejected => {
+                // The refusal is final. Whether the Account is gone is another question, and silence answers only that one.
+                let was_deleted = self.was_deleted(&http, state, &email, cancellation.clone());
+                match within(timer, patience_ms, was_deleted).await {
+                    Some(Ok(true)) => Ok(Checked::Deleted),
+                    _ => Err(refused),
+                }
             }
             verified => {
                 let mut verified = verified?;
@@ -232,7 +242,7 @@ impl Runtime {
             &*self.clock,
         )?;
         storage.store_account_metadata(&prepared.metadata).await?;
-        storage.store_quick_unlock(&prepared.quick_unlock).await?;
+        self.store_password_entry(&prepared.quick_unlock).await?;
         if let Some(biometric_unlock) = &prepared.biometric_unlock {
             self.keep_biometric_unlock(biometric_unlock).await?;
         }

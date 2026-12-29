@@ -305,3 +305,37 @@ test("adding another Account stays pending when an Account opens and reports a r
 	host.send({ ...initial, epoch: "three" });
 	expect(app.connecting).toBeUndefined();
 });
+
+test("an action that is too long for Desktop is refused and does not cost the connection", async () => {
+	const host = native();
+	const link = createAppLink(
+		() => host.port,
+		{ read: async () => "profile", keep: async () => {} },
+		() => {},
+	);
+	link.start();
+	host.send({
+		type: "state",
+		epoch: "one",
+		approved: true,
+		biometrics: false,
+		accounts: [{ accountId: "a", label: null, offline: null }],
+	} as unknown as FromDesktopApp);
+	const scope = link.state;
+	if (!scope) throw new Error("the state is here");
+	const { signal } = new AbortController();
+	const acts = () => host.heard.filter(({ type }) => type === "act").length;
+	// Desktop counts bytes, and each of these letters has two.
+	const ask = (letters: number) =>
+		link.act(
+			scope,
+			page,
+			"a",
+			{ type: "makePassword", recipe: "ü".repeat(letters) } as never,
+			signal,
+		);
+	expect(await ask(33_000)).toEqual({ type: "refused" });
+	expect(acts()).toBe(0);
+	void ask(32_000);
+	expect(acts()).toBe(1);
+});

@@ -6,16 +6,15 @@ license.workspace = true
 description = "Core cryptographic primitives for Bittery password manager"
 
 [features]
-bitwarden-import = ["dep:argon2", "dep:cbc"]
+bitwarden-import = ["dep:aes", "dep:cbc"]
 contract-schema = ["dep:schemars"]
 
 [dependencies]
 # Crypto (RustCrypto - audited)
 aes-gcm = { workspace = true, features = ["zeroize"] }
-aes.workspace = true
-argon2 = { optional = true, version = "0.6", default-features = false, features = ["zeroize", "alloc"] }
+aes = { workspace = true, optional = true }
+argon2 = { version = "0.6", default-features = false, features = ["zeroize", "alloc"] }
 cbc = { optional = true, version = "0.2", features = ["alloc", "block-padding", "zeroize"] }
-ghash.workspace = true
 pbkdf2.workspace = true
 hkdf.workspace = true
 hmac.workspace = true

@@ -188,7 +188,11 @@ impl<R: tauri::Runtime> Browsers<R> {
     }
 
     fn off(&self) -> io::Result<PathBuf> {
-        let folder = self.app.path().app_data_dir().map_err(io::Error::other)?;
+        let folder = self
+            .app
+            .path()
+            .app_local_data_dir()
+            .map_err(io::Error::other)?;
         Ok(folder.join(OFF))
     }
 
@@ -196,7 +200,7 @@ impl<R: tauri::Runtime> Browsers<R> {
     fn home(&self) -> io::Result<PathBuf> {
         let paths = self.app.path();
         let home = match cfg!(windows) {
-            true => paths.app_data_dir(),
+            true => paths.app_local_data_dir(),
             false => paths.home_dir(),
         };
         home.map_err(io::Error::other)

@@ -356,7 +356,7 @@ async fn a_lock_counts_for_an_account_whose_turn_has_not_come() {
 async fn a_weaker_key_derivation_than_before_is_refused() {
     let device = device().await;
     device.lock().await;
-    device.server.state().kdf_iterations = Some(1_000);
+    device.server.state().kdf_iterations = Some(1);
     for request in [quick_unlock(PASSWORD), full_sign_in(PASSWORD)] {
         let refused = code(device.request(request).await);
         assert_eq!(refused, RuntimeErrorCode::AuthenticationUnavailable);
@@ -371,7 +371,7 @@ async fn a_stronger_key_derivation_than_before_is_kept() {
     let device = device().await;
     device.lock().await;
     device.server.change(|state| {
-        state.kdf_iterations = Some(700_000);
+        state.kdf_iterations = Some(7);
         state.change_password(PASSWORD);
     });
     device.enter_password(PASSWORD).await.unwrap();
@@ -389,7 +389,7 @@ async fn a_stronger_key_derivation_than_before_is_kept() {
 async fn a_new_recovery_key_fits_a_stronger_key_derivation() {
     let device = device().await;
     device.server.change(|state| {
-        state.kdf_iterations = Some(700_000);
+        state.kdf_iterations = Some(7);
         state.change_password(PASSWORD);
     });
     let prepare = RuntimeRequest::PrepareAccountKey {
@@ -452,4 +452,19 @@ async fn travel_mode_goes_off_only_with_the_password_and_without_a_new_session()
     ));
     assert!(device.server.state().staying.is_none());
     assert_eq!(device.server.state().open_sessions(), sessions);
+}
+
+/// The next sign-in derives the keys with the email address that is stored here.
+#[tokio::test]
+async fn a_server_that_names_another_email_address_is_refused() {
+    let server = server();
+    server.state().names_email = "somebody@example.com".into();
+    let device = TestRuntime::empty(&server).await;
+    let refused = device.request(full_sign_in(PASSWORD)).await;
+    assert_eq!(code(refused), RuntimeErrorCode::AuthenticationUnavailable);
+    assert!(installed(&device).is_empty());
+
+    // Another spelling is the same address.
+    server.state().names_email = "User-1@Example.com".into();
+    device.request(full_sign_in(PASSWORD)).await.unwrap();
 }

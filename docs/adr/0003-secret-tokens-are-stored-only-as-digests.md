@@ -1,18 +1,29 @@
-# Every out-of-band secret is stored only as a SHA-256 digest
+# Store digests of bearer tokens and verification codes
 
-Amended on 2026-12-24 for share links: the client makes the token itself and sends only its digest, so the Server never
-has it, not even in the answer to the request that creates the link.
+The [database](../../apps/server/migrations/20261226000000_first.sql) stores SHA-256 digests
+of session tokens, invitation tokens and share link tokens. The server
+[hashes a presented value](../../apps/server/src/db/events.rs) to look it up or compare it.
+A database copy therefore contains no directly usable bearer tokens from those fields.
 
-Sessions already stored only `hash_token()`. Two migrations extended that to verification codes, team
-invitation tokens and share link tokens; since 2026-12-26 they are part of the one first migration. The
-exposure being closed is plaintext at rest: any database read (backup, replica, log shipping, a compromised
-read-only credential) previously handed over live, usable credentials. SHA-256 rather than a
-password hash is deliberate — these are high-entropy random tokens, and lookup is by digest
-equality on an indexed column.
+Random bearer tokens support indexed lookup by digest. Six-digit
+[verification codes](../../apps/server/src/domains/auth/verification_code.rs) have too few
+values for that, because anybody finds one from its SHA-256. The server stores HMAC-SHA256 of
+the code with its own secret (`JWT_SECRET`). The input also names the purpose, the user or share
+link and the email address, so the digest of one person is worth nothing in the row of another.
+The server also checks the expiry and the attempt limits.
 
-**Consequences.** Both migrations are one-way; there is no rollback that restores the
-plaintext. The verification-code migration could not derive digests for existing rows and
-therefore invalidated every live one (short TTLs made that acceptable); the share-link
-migration hashed in place, so distributed URLs kept working. Only the device that
-made a share link knows its token, because the request that creates the link carries the digest. So the
-Server cannot give anybody the address of a link again, and neither can another device.
+The secret `b` of a running [SRP sign-in](../../apps/server/src/domains/auth/login.rs) is not
+stored. The server derives it from the ID of the attempt with the same secret and another label.
+
+## Share links
+
+[Core](../../packages/client-runtime/crates/bittery-client-core/src/runtime/create_share.rs)
+generates the token and a separate encryption key. Creation sends the token digest and an
+encrypted snapshot. The server cannot reconstruct the link for later display.
+
+When a recipient opens the link, the [recipient API](../../apps/server/src/domains/shares/http.rs)
+receives the token in the request path. The decryption key stays in the URL fragment. Treat
+the path as sensitive when configuring logs.
+
+The [secret part of the server address](0018-the-address-opens-the-server.md) is a separate
+configuration value. The server needs to display it again for pairing.

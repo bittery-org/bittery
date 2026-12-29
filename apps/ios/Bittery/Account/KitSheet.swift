@@ -271,14 +271,16 @@ extension View {
 	}
 }
 
-/// Asks where the sheet goes. The file exists only there.
+/// Asks where the sheet goes. Until somebody has said it, the file lies where opened files do, and it goes from there
+/// whatever they answer. A `fileExporter` would leave its own copy in the temporary folder.
 private struct SavesKit: ViewModifier {
 	@Binding var isPresented: Bool
 	let kit: EmergencyKit?
 	let owner: String
 	let core: any CoreClient
 	let onSaved: () -> Void
-	@State private var paper: KitPaper?
+	@State private var file: URL?
+	@State private var hasFailed = false
 
 	func body(content: Content) -> some View {
 		content
@@ -286,14 +288,22 @@ private struct SavesKit: ViewModifier {
 				guard isPresented, let kit else { return }
 				// The line that Bittery reads back from the code on the sheet and from the file.
 				let code: String? = if case .succeeded(.emergencyKitWritten(let text)) = await core.request(.writeEmergencyKit(kit: kit)) { text } else { nil }
-				(paper, isPresented) = (KitPaper(kit: kit, name: owner, code: code), false)
+				let paper = KitPaper(kit: kit, name: owner, code: code)
+				file = OpenedFiles.put(paper.data, named: "\(String(localized: .kitFileName)).pdf")
+				(hasFailed, isPresented) = (file == nil, false)
 			}
-			.fileExporter(
-				isPresented: Binding { paper != nil } set: { if !$0 { paper = nil } }, document: paper, contentType: .pdf,
-				defaultFilename: String(localized: .kitFileName)
-			) { result in
-				if case .success = result { onSaved() }
+			.fileMover(isPresented: Binding { file != nil } set: { if !$0 { drop() } }, file: file) { result in
+				drop()
+				if case .success = result { onSaved() } else { hasFailed = true }
 			}
+			.alert(Text(.errorFileNotSaved), isPresented: $hasFailed) {}
+			.onDisappear(perform: drop)
+	}
+
+	private func drop() {
+		if file == nil { return }
+		file = nil
+		OpenedFiles.empty()
 	}
 }
 

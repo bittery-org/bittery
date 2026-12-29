@@ -95,7 +95,7 @@ pub(crate) async fn remove_team_member(
         let reason = SignedOutBecause::RemovedFromTeam;
         sign_out_devices(&mut *transaction, &user_id, None, reason).await?;
     }
-    create_personal_team_for_user(&mut transaction, &user_id, &name).await?;
+    // Before the person has a Team of their own, so that this Team reads it.
     insert_audit_event(
         &mut *transaction,
         actor_id,
@@ -104,10 +104,12 @@ pub(crate) async fn remove_team_member(
         &user_id,
         Some(json!({
             "teamId": team_id,
+            "name": name,
             "reason": if leaving { "voluntary_leave" } else { "administrative_removal" },
         })),
     )
     .await?;
+    create_personal_team_for_user(&mut transaction, &user_id, &name).await?;
     let shown = query_scalar("SELECT id FROM unnest($1::text[]) AS id WHERE stays_with($2, id)")
         .bind(&shared)
         .bind(actor_id)

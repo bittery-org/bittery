@@ -28,6 +28,8 @@ pub(crate) const MAX_INPUT: usize = 32 * MIB;
 pub(crate) const MAX_ARCHIVE: usize = 256 * MIB;
 pub(crate) const MAX_KEY_FILE: usize = 64 * 1024;
 pub(super) const MAX_FILE: usize = 100 * MIB;
+/// About what the smallest warning or Item takes in memory.
+const LEAST_SIZE: usize = 512;
 
 fn input_limit(format: ImportFormat) -> usize {
     match format {
@@ -190,6 +192,8 @@ fn parse(
         OnePasswordCsv => logins::one_password(csv()?, &mut out),
         Lastpass => logins::lastpass(csv()?, &mut out),
     };
+    // Whatever does not stop on the way has left something out.
+    let result = result.and_then(|()| Ok(out.spend(0)?));
     if let Err(failure) = result {
         if !matches!(failure.0, Error::NoVaultsFound | Error::CsvEmptyFile) {
             return Err(failure);
@@ -227,26 +231,43 @@ struct Preview {
     indices: HashMap<String, usize>,
     warnings: Vec<ImportWarning>,
     shared: bool,
+    /// What the preview holds more than once, or has made itself. A few bytes in the file can repeat a long name.
+    spent: usize,
 }
 
 impl Preview {
+    /// Every parser counts here before it repeats something, and looks before each Item whether it has to end.
+    fn spend(&mut self, size: usize) -> Result<(), Error> {
+        self.spent = self.spent.saturating_add(size);
+        if self.spent > MAX_INPUT {
+            return Err(Error::ImportLimit);
+        }
+        Ok(())
+    }
+    /// Without room nothing is kept. The next look at the budget ends the import.
     fn warn<const N: usize>(&mut self, code: Warning, fields: [(&str, &str); N]) {
-        self.warnings.push(ImportWarning {
-            code,
-            params: params(fields),
-        });
+        let size = fields.iter().map(|(_, value)| value.len()).sum::<usize>();
+        if self.spend(LEAST_SIZE + size).is_ok() {
+            self.warnings.push(ImportWarning {
+                code,
+                params: params(fields),
+            });
+        }
     }
     fn vault(&mut self, id: &str, name: &str, name_code: Option<ImportVaultName>) -> usize {
-        *self.indices.entry(id.to_owned()).or_insert_with(|| {
-            self.vaults.push(ImportVault {
-                id: format!("source-{}", self.vaults.len()),
-                name: name.into(),
-                name_code,
-                items: vec![],
-                files: vec![],
-            });
-            self.vaults.len() - 1
-        })
+        if let Some(index) = self.indices.get(id) {
+            return *index;
+        }
+        let has_room = self.spend(LEAST_SIZE + name.len()).is_ok();
+        self.vaults.push(ImportVault {
+            id: format!("source-{}", self.vaults.len()),
+            name: if has_room { name.into() } else { "".into() },
+            name_code,
+            items: vec![],
+            files: vec![],
+        });
+        self.indices.insert(id.to_owned(), self.vaults.len() - 1);
+        self.vaults.len() - 1
     }
     fn folder(&mut self, name: &str) -> usize {
         match name.trim() {
@@ -271,11 +292,13 @@ impl Preview {
         title
     }
     fn add(&mut self, vault: usize, draft: ItemDraft, favorite: bool) {
-        self.vaults[vault].items.push(ImportItemDraft {
-            draft,
-            favorite,
-            sealed_passkeys: None,
-        });
+        if self.spend(LEAST_SIZE).is_ok() {
+            self.vaults[vault].items.push(ImportItemDraft {
+                draft,
+                favorite,
+                sealed_passkeys: None,
+            });
+        }
     }
     /// Attach to the next Item in this Vault. A file never belongs to a different batch.
     fn attach(&mut self, vault: usize, name: &str, content_type: &str, source: ImportFileSource) {

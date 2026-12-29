@@ -19,12 +19,38 @@ import kotlinx.coroutines.withContext
 
 const val ANY_TYPE = "application/octet-stream"
 
+/**
+ * What people look at in another app. Nothing that such an app would run, install or take in, like a page, an app or a
+ * contact.
+ */
+private val TYPES =
+	mapOf(
+		"png" to "image/png",
+		"jpg" to "image/jpeg",
+		"jpeg" to "image/jpeg",
+		"gif" to "image/gif",
+		"webp" to "image/webp",
+		"heic" to "image/heic",
+		"heif" to "image/heif",
+		"pdf" to "application/pdf",
+		"txt" to "text/plain",
+		"csv" to "text/csv",
+		"docx" to "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+		"xlsx" to "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+		"pptx" to "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+		"odt" to "application/vnd.oasis.opendocument.text",
+		"ods" to "application/vnd.oasis.opendocument.spreadsheet",
+	)
+
+/** By the name, which a person sees. The type that comes with a file is the word of whoever uploaded it. */
+fun typeOf(name: String) = TYPES[name.substringAfterLast('.', "").lowercase()] ?: ANY_TYPE
+
 /** Asks the person where the opened file goes. It lies nowhere else before. */
 object SaveWhere : ActivityResultContract<AttachmentProjection, Uri?>() {
 	override fun createIntent(context: Context, input: AttachmentProjection) =
 		Intent(Intent.ACTION_CREATE_DOCUMENT)
 			.addCategory(Intent.CATEGORY_OPENABLE)
-			.setType(input.contentType.ifEmpty { ANY_TYPE })
+			.setType(typeOf(input.name))
 			.putExtra(Intent.EXTRA_TITLE, input.name)
 
 	override fun parseResult(resultCode: Int, intent: Intent?) = intent?.data

@@ -14,14 +14,14 @@ Die Web-App verbindet sich mit dem Server unter derselben Adresse. Sie braucht k
 |---|---|
 | `DOMAIN` | Bei Docker Compose die Domain ohne `https://`. Caddy braucht sie für das TLS-Zertifikat. |
 | `BITTERY_RELEASE` | Bei Docker Compose die genaue Version für beide Images, etwa `0.6.0`. |
-| `DATABASE_URL` | Verbindung zu PostgreSQL. Für die eingebaute Datenbank setzt Compose `postgresql://bittery:${DB_PASSWORD}@postgres:5432/bittery` ein. |
-| `JWT_SECRET` | Geheimer Schlüssel für kurzlebige Tokens, etwa für die Wiederherstellung und für Uploads. Erzeuge ihn mit `openssl rand -hex 32`. |
+| `DATABASE_URL` | Verbindung zu PostgreSQL. Für die eingebaute Datenbank setzt Compose `postgresql://bittery:${DB_PASSWORD}@postgres:5432/bittery` ein. Läuft die Datenbank woanders, ergänze `?sslmode=verify-full`. Jeder andere Modus nimmt auch eine unverschlüsselte Verbindung oder ein ungeprüftes Zertifikat an, und der Server warnt dich beim Start davor. Hat der Anbieter eine eigene Zertifizierungsstelle, ergänze zusätzlich `&sslrootcert=/pfad/zu/ca.pem`. |
+| `JWT_SECRET` | Geheimer Schlüssel für kurzlebige Tokens und Codes, etwa für die Wiederherstellung und für Uploads. Er braucht mindestens 32 Zeichen. Erzeuge ihn mit `openssl rand -hex 32`. |
 | `BITTERY_DOOR_KEY` | [Geheimer Teil der Serveradresse](/de/docs/self-hosting/address). Er besteht aus 20 Zeichen aus `23456789abcdefghjkmnpqrstuvwxyz`. Bindestriche trennen die Gruppen der lesbaren Adresse. |
 | `WEB_APP_URL` | Adresse der Web-App. Freigabelinks führen hierhin, solange du keine [eigene Adresse](/de/docs/self-hosting/share-links) einrichtest. Compose setzt `https://${DOMAIN}` ein. Lass den geheimen Teil weg. |
 | `BITTERY_HTTPS_URL` | Für [direkte Verbindungen](/de/docs/self-hosting/one-container) die erreichbare HTTPS-Adresse, etwa `https://192.168.1.20:3000`. Ersetzt `WEB_APP_URL`, schaltet TLS auf dem vorhandenen Port ein und braucht dauerhaften Speicher. Lass `TRUST_PROXY_MODE` weg. |
 | `BITTERY_TLS_SPKI_SHA256` | Nur wenn HTTPS am Proxy endet. SHA-256 über die DER-kodierte SubjectPublicKeyInfo seines Serverzertifikats in 64 Hexadezimalstellen. Ergänzt den Fingerabdruck im Gerätecode. Der Server selbst spricht weiter HTTP. |
 
-> **Wichtig:** Erzeuge für jeden Server einen eigenen `JWT_SECRET` und lege ihn nie in der Versionsverwaltung ab. Wechselst du ihn, brechen laufende Wiederherstellungen und Uploads ab. Bestehende Sitzungen bleiben gültig.
+> **Wichtig:** Erzeuge für jeden Server einen eigenen `JWT_SECRET` und lege ihn nie in der Versionsverwaltung ab. Wechselst du ihn, brechen laufende Wiederherstellungen und Uploads ab, und schon verschickte Codes gelten nicht mehr. Bestehende Sitzungen bleiben gültig.
 
 Im Produktivbetrieb ist auch `DATABASE_MAX_CONNECTIONS` erforderlich. Die Compose-Datei und die Railway-Vorlage setzen den Wert auf `5`.
 
@@ -36,7 +36,7 @@ Außerhalb des eigenen Rechners kommt HTTP nur ausnahmsweise in einem privaten N
 | Variable | Standard | Bedeutung |
 |---|---|---|
 | `BITTERY_ALLOW_INSECURE_HTTP` | `false` | Der Server teilt Apps mit, ob er unverschlüsseltes HTTP außerhalb des eigenen Rechners zulässt. |
-| `CORS_ORIGIN` | `https://${DOMAIN}` bei Compose | Erlaubte Ursprünge für API-Anfragen. Trenne mehrere Adressen ohne Pfad durch Kommas. |
+| `CORS_ORIGIN` | `https://${DOMAIN}` bei Compose | Erlaubte Ursprünge für API-Anfragen und weitere Adressen dieses Servers. Anmelden kann man sich nur unter `WEB_APP_URL` und den Adressen, die hier stehen. Trenne mehrere Adressen ohne Pfad durch Kommas. |
 | `REQUEST_TIMEOUT_SECONDS` | `30` | Sekunden je gewöhnlicher HTTP-Anfrage. Der dauerhafte Datenstrom für die Synchronisierung ist ausgenommen. |
 | `DATABASE_MAX_CONNECTIONS` | `5` bei Compose | Höchstzahl der PostgreSQL-Verbindungen je Server. Bei `NODE_ENV=production` ist der Wert Pflicht. |
 | `DATABASE_ACQUIRE_TIMEOUT_SECONDS` | `5` | So viele Sekunden wartet eine Anfrage auf eine freie Datenbankverbindung, bevor sie scheitert. |
@@ -97,16 +97,18 @@ Für die Limits je IP-Adresse bestimmt `TRUST_PROXY_MODE`, welche Adresse der Se
 | Wert | Quelle der IP-Adresse |
 |---|---|
 | `none` | Gegenstelle der TCP-Verbindung. Hinter einem Proxy ist das dessen Adresse. Dann teilen sich alle Personen dasselbe Limit. |
-| `forwarded` | Header `X-Forwarded-For`. Die mitgelieferte Compose-Datei wählt diesen Wert für Caddy. |
+| `forwarded` | Letzte Adresse im Header `X-Forwarded-For`. `X-Real-IP` zählt nur, wenn die Anfrage kein `X-Forwarded-For` hat. Die mitgelieferte Compose-Datei wählt diesen Wert für Caddy. |
 | `cloudflare` | Header `CF-Connecting-IP` |
 
-> **Wichtig:** Verwende `forwarded` oder `cloudflare` nur, wenn der Server ausschließlich über den Proxy erreichbar ist und dieser den jeweiligen Header bei jeder Anfrage überschreibt. Sonst kann jemand die IP-Adresse selbst vorgeben und so die Limits umgehen.
+Einen Port hinter der Adresse lässt der Server weg. Steht im Header etwas anderes als eine IP-Adresse, zählt die Gegenstelle der TCP-Verbindung.
+
+> **Wichtig:** Verwende `forwarded` oder `cloudflare` nur, wenn der Server ausschließlich über den Proxy erreichbar ist und dieser bei jeder Anfrage die Adresse des Besuchers in den Header schreibt. In `X-Forwarded-For` kann er ersetzen, was der Besucher geschickt hat, oder die Adresse am Ende ergänzen. Die anderen Header muss er ersetzen. Sonst kann jemand die IP-Adresse selbst vorgeben und so die Limits umgehen.
 
 | Variable | Standard | Bedeutung |
 |---|---|---|
 | `SHARE_LINK_DAILY_LIMIT` | `50` | Neue Freigabelinks je Person in einem festen Zeitraum von 24 Stunden |
 
-Die Zähler liegen in PostgreSQL. Bei IPv6 zählt das ganze `/64`-Netz als eine Adresse. Für eine E-Mail-Adresse über alle IP-Adressen hinweg gilt zusätzlich eine feste Grenze von 100 abgelehnten Anmeldungen pro Stunde.
+Die Zähler liegen in PostgreSQL. Bei IPv6 zählt das ganze `/64`-Netz als eine Adresse. Für eine E-Mail-Adresse über alle IP-Adressen hinweg gilt zusätzlich eine feste Grenze von 100 abgelehnten Anmeldungen pro Stunde. Für Geräte, die noch angemeldet sind, gilt sie nicht.
 
 ### Limits je Vorgang
 
@@ -154,7 +156,20 @@ Setze die ersten vier Variablen gemeinsam oder lass alle vier weg.
 
 Eine einzelne Datei darf bis zu 100 MB groß sein. Sie zählt bei der Person, die sie hochgeladen hat, auch in einem geteilten Tresor und solange ihr Eintrag im Papierkorb liegt. Nach dem endgültigen Löschen kann es 15 Minuten dauern, bis der Platz wieder frei ist. Bei Dateien, die vor weniger als zwei Stunden hochgeladen wurden, kann es länger dauern.
 
-Für die Grenze zählt die Größe vor dem Verschlüsseln. Im Speicher belegt eine Datei fast doppelt so viel Platz.
+Für die Grenze zählt die Größe vor dem Verschlüsseln. Im Speicher belegt eine Datei kaum mehr. Bilder von Tresoren und vom Team zählen mit.
+
+## Feste Grenzen
+
+Diese Grenzen verhindern, dass eine einzelne Person die Festplatte für alle füllt. Sie liegen weit über dem, was jemand braucht, und lassen sich nicht ändern.
+
+| Was | Grenze |
+|---|---|
+| Einträge in einem Tresor, auch im Papierkorb | 20.000 Einträge und 200 MB |
+| Einträge in allen Tresoren, die einer Person gehören | 50.000 Einträge und 1 GB |
+| Tresore, die einer Person gehören | 1.000 |
+| Änderungen einer Person in der letzten Stunde, nach denen die nächste warten muss. Jeder importierte Eintrag zählt als eine | 20.000 |
+
+Was nicht mehr passt, bleibt unter „Nicht gespeichert“ auf dem Gerät. Nach zu vielen Änderungen in einer Stunde wartet die App und macht dann von selbst weiter.
 
 ## Eingebautes PostgreSQL
 

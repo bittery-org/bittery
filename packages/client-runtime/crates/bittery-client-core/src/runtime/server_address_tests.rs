@@ -622,11 +622,13 @@ async fn accounts_on_the_same_pinned_server_keep_separate_routes_and_file_trust(
         client.routes.answered(&url, &routes[1]);
         let signed = "/files/document?ends=123&signature=fixture";
         assert_eq!(
-            client.file_address(format!("{HOME_SERVER}{signed}")),
+            client
+                .file_address(format!("{HOME_SERVER}{signed}"))
+                .unwrap(),
             format!("{}{signed}", metadata.routes[0])
         );
         let separate = format!("https://objects.test{signed}");
-        assert_eq!(client.file_address(separate.clone()), separate);
+        assert_eq!(client.file_address(separate.clone()).unwrap(), separate);
         for method in ["upload", "download"] {
             let grant = format!(
                 "{}/{method}?signature=fixture",

@@ -5,7 +5,7 @@ Runtime link the core crate directly, and every client uses it through the Runti
 
 ## Features
 
-- **Key Derivation**: PBKDF2-SHA256 (600k iterations) + HKDF for deriving auth and master unlock keys
+- **Key Derivation**: Argon2id (48 MiB, 6 iterations) + HKDF for deriving auth and master unlock keys
 - **AES-256-GCM (`AES-GCM-AAD-V1`)**: Symmetric encryption with random IVs and entity context binding support
 - **HPKE with X25519 and ML-KEM-768 (X-Wing)**: Wraps vault keys for people, see [ADR 0019](../../../docs/adr/0019-vault-keys-for-people-use-x25519-and-ml-kem.md)
 - **Secret Key Generation**: 1Password-style A3-XXXXXX format
@@ -26,7 +26,7 @@ cargo build --release
 cargo test
 ```
 
-### Web and extension WASM
+### WebAssembly for the web app
 
 ```bash
 pnpm run build:crypto-wasm
@@ -69,7 +69,8 @@ let verifier = client.derive_verifier(&private_key)?;
 The cryptographic operations come from these crates:
 
 - `aes-gcm` - AES-256-GCM authenticated encryption
-- `pbkdf2` - PBKDF2-HMAC-SHA256 key derivation
+- `argon2` - Argon2id key derivation
+- `pbkdf2` - PBKDF2-HMAC-SHA256 for the Recovery Key and for imports
 - `hkdf` - HKDF-SHA256 key expansion
 - `hpke`, with `x-wing`, `ml-kem` and `x25519-dalek` - Wrapping keys for people. Nobody has audited the first three independently
 - `sha2` - SHA-256/384/512 hashing

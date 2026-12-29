@@ -74,3 +74,14 @@ private val Asking.Page.unknown
 
 val LoginForPage.chosen
 	get() = ChosenLogin(accountId, itemId)
+
+/** Host and port of a saved address. Somebody has typed it, so it can be anything. */
+fun placeOf(address: String) = address.substringAfter("://").substringBefore('/')
+
+/** What it was saved for, where that is not the page itself. Somebody has to read it before they choose. */
+val LoginForPage.savedFor
+	get() = if (isExact) null else placeOf(address).ifEmpty { null }
+
+/** What stands below the title, where there is only one line. It may be cut at the end, so the host comes first. */
+val LoginForPage.note
+	get() = listOfNotNull(savedFor, userName.ifEmpty { vaultName }).joinToString(" · ")

@@ -332,6 +332,8 @@ impl From<DbShareLinkContentRow> for PublicShareAccessResponse {
     }
 }
 
+const NOT_THIS_ADDRESS: &str = "Email not authorized for this link";
+
 pub(crate) async fn request_email_verification(
     app_state: &AppState,
     input: RequestEmailVerificationInput,
@@ -351,6 +353,7 @@ pub(crate) async fn request_email_verification(
 
     let normalized_email = input.email.to_ascii_lowercase();
     if link.allowed_email.as_ref() != Some(&normalized_email) {
+        log_share_refusal(pool, &link.id, Some(&input.email), NOT_THIS_ADDRESS).await?;
         return Err(AppError::forbidden(
             "This email is not authorized to access this link",
         ));
@@ -391,13 +394,7 @@ pub(crate) async fn verify_email_and_access(
     let now = time::OffsetDateTime::now_utc();
     let normalized_email = input.email.to_ascii_lowercase();
     if link.allowed_email.as_ref() != Some(&normalized_email) {
-        log_share_refusal(
-            pool,
-            &link.id,
-            Some(&input.email),
-            "Email not authorized for this link",
-        )
-        .await?;
+        log_share_refusal(pool, &link.id, Some(&input.email), NOT_THIS_ADDRESS).await?;
         return Err(AppError::forbidden(
             "This email is not authorized to access this link",
         ));

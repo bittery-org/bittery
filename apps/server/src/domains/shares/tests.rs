@@ -9,6 +9,7 @@ use crate::config::Config;
 use crate::db::enums::ShareLinkAccessMode;
 use crate::db::events::hash_token;
 use crate::domains::auth::email::emailed_code_capture;
+use crate::domains::auth::verification_code::{VerificationCodeService, VerificationPurpose};
 use crate::jobs::sql::cleanup_share_links;
 use crate::shared::error_code::ErrorCode;
 use crate::shared::generate_secure_token;
@@ -1104,7 +1105,7 @@ async fn share_email_verification_code_is_stored_hashed_and_still_verifies() {
 		.await
 		.expect("seeded verification row should load");
         assert_ne!(seeded, fixture.verification_code);
-        assert_eq!(seeded, hash_token(&fixture.verification_code));
+        assert_ne!(seeded, hash_token(&fixture.verification_code));
         assert_eq!(seeded.len(), 64);
 
         // A server-generated code is persisted the same way.
@@ -1817,7 +1818,7 @@ async fn build_share_actor_fixture(pool: &PgPool) -> ShareActorFixture {
         pool,
         &vault_id,
         "Personal Vault",
-        "personal",
+        "team",
         &user_id,
         Some(&team_id),
     )
@@ -2183,13 +2184,16 @@ async fn seed_share_email_verification(
     created_at: time::OffsetDateTime,
     used_at: Option<time::OffsetDateTime>,
 ) {
+    let config = crate::config::Config::for_test();
+    let purpose = VerificationPurpose::ShareEmail { share_link_id };
+    let digest = VerificationCodeService::new(pool, &config).digest(purpose, email, code);
     query(
 			"INSERT INTO verification_code (id, purpose, share_link_id, email, code_hash, attempts, max_attempts, expires_at, created_at, used_at) VALUES ($1, 'share_email', $2, $3, $4, $5, $6, $7, $8, $9)",
 		)
 		.bind(id)
 		.bind(share_link_id)
 		.bind(email)
-		.bind(hash_token(code))
+		.bind(digest)
 		.bind(attempts)
 		.bind(max_attempts)
 		.bind(expires_at)
@@ -2365,6 +2369,44 @@ async fn refusals_of_a_link_are_one_entry_with_their_number() {
             .unwrap();
         assert_eq!(count, 3);
         drop(fixture);
+    })
+    .await;
+}
+
+/// Whoever has the link and not the address asks for a code first.
+#[tokio::test]
+async fn an_address_that_gets_no_code_is_in_the_log_of_the_link() {
+    with_api_test_app("share_code_refused", |app| async move {
+        let actor = build_share_actor_fixture(&app.pool).await;
+        let session = app.issue_session(&actor.user_id).await;
+        let made = app
+            .api_json(
+                Method::POST,
+                &format!("/api/v1/items/{}/share-links", actor.item_id),
+                Some(json!({
+                    "tokenHash": hash_token(FIXTURE_RAW_SHARE_TOKEN), "accessMode": "email-restricted",
+                    "allowedEmail": "guest@example.com", "isOneTimeUse": false, "expiresIn": "1day",
+                    "encryptedItemData": "data", "encryptionIv": "iv"
+                })),
+                share_operation_headers(&session.token, "restricted"),
+            )
+            .await;
+        let link = made.body["result"]["shareLinkId"].as_str().expect("a link").to_owned();
+        for email in ["one@example.com", "two@example.com"] {
+            let path = format!("/api/v1/public/share-links/{FIXTURE_RAW_SHARE_TOKEN}/email-verifications");
+            let mut headers = HeaderMap::new();
+            headers.insert("content-type", HeaderValue::from_static("application/json"));
+            let asked = app.api_json(Method::POST, &path, Some(json!({ "email": email })), headers).await;
+            assert_eq!(asked.status, StatusCode::FORBIDDEN, "{}", asked.body);
+        }
+        let entries: Vec<(String, Option<String>, Option<String>, i32)> = sqlx::query_as(
+            "SELECT share_link_id, accessed_by_email, failure_reason, tries FROM share_access_log",
+        )
+        .fetch_all(&app.pool)
+        .await
+        .unwrap();
+        let reason = "Email not authorized for this link".to_owned();
+        assert_eq!(entries, [(link, Some("two@example.com".to_owned()), Some(reason), 2)]);
     })
     .await;
 }

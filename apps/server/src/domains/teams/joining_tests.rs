@@ -50,7 +50,7 @@ pub(in crate::domains::teams) async fn send(
 ) -> ApiTestResponse {
     let session = app.issue_session(user).await;
     let headers = authenticated_json_headers(&session.token);
-    let answer = app.api_json(method, path, body, headers).await;
+    let answer = app.api_json_proved(method, path, body, headers).await;
     answer.assert_contract_status();
     answer
 }
@@ -450,7 +450,7 @@ async fn an_unconfirmed_address_joins_with_the_link_of_the_invitation() {
                 "newEmail": "new@example.com",
                 "srpSalt": "aa", "srpVerifier": "bb", "encryptedPrivateKey": "private",
                 "encryptedVaultKeys": [],
-                "kdfParams": { "schemaVersion": 1, "algorithm": "pbkdf2-sha256", "iterations": 600000 }
+                "kdfParams": crate::test_support::current_kdf_params()
             })),
         )
         .await;
@@ -475,7 +475,7 @@ async fn a_team_sees_what_a_member_does_from_joining_on() {
     with_api_test_app("join_history", |app| async move {
         seed(&app.pool).await;
         let act = async |moment: &str| {
-            query("INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, ip_address) VALUES ($1, 'bob', 'item_created', 'item', $1, '203.0.113.7')")
+            query("INSERT INTO audit_log (id, user_id, team_id, action, entity_type, entity_id, ip_address) VALUES ($1, 'bob', (SELECT team_id FROM \"user\" WHERE id = 'bob'), 'item_created', 'item', $1, '203.0.113.7')")
                 .bind(moment)
                 .execute(&app.pool)
                 .await

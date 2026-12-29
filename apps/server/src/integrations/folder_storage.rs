@@ -28,7 +28,7 @@ use tokio::{
     io::AsyncWriteExt,
 };
 
-use super::storage::{resolve_public_url, ObjectStorage, StorageError};
+use super::storage::{is_plain_key, resolve_public_url, ObjectStorage, StorageError};
 use crate::{config::FolderConfig, data_folder::sync_folder};
 
 /// Where the router has the files.
@@ -75,6 +75,8 @@ pub(crate) enum UploadError {
     NotWhole,
     /// The same file is on its way already.
     Twice,
+    /// It is here already.
+    Stored,
     Disk(io::Error),
 }
 
@@ -103,16 +105,8 @@ impl FolderStorage {
         }
     }
 
-    /// Names come from the Server itself. Still, one that could lead out of the folder has no place in it.
     fn place(&self, key: &str) -> Option<PathBuf> {
-        let is_plain = |part: &str| {
-            !part.is_empty()
-                && !part.starts_with('.')
-                && part
-                    .bytes()
-                    .all(|sign| sign.is_ascii_alphanumeric() || b"-_.".contains(&sign))
-        };
-        key.split('/').all(is_plain).then(|| self.files.join(key))
+        is_plain_key(key).then(|| self.files.join(key))
     }
 
     fn known_place(&self, key: &str) -> io::Result<PathBuf> {
@@ -190,6 +184,10 @@ impl FolderStorage {
         let key = path.strip_prefix(FILES_PATH).unwrap_or_default();
         let target = self.known_place(key)?;
         let _arriving = self.announce(key).ok_or(UploadError::Twice)?;
+        // The address holds longer than the upload takes, also after somebody has registered the file.
+        if fs::try_exists(&target).await? {
+            return Err(UploadError::Stored);
+        }
         let length: u64 = header(headers, CONTENT_LENGTH.as_str())
             .and_then(|length| length.parse().ok())
             .ok_or(UploadError::NotWhole)?;

@@ -473,6 +473,7 @@ enum ErrorCode: String, Decodable, Hashable, Sendable {
 	case removedFromTeam = "REMOVED_FROM_TEAM"
 	case accountDeleted = "ACCOUNT_DELETED"
 	case serverClosed = "SERVER_CLOSED"
+	case serverNameUnknown = "SERVER_NAME_UNKNOWN"
 	case shareLinksDisabled = "SHARE_LINKS_DISABLED"
 	case conflict = "CONFLICT"
 	case rateLimited = "RATE_LIMITED"
@@ -501,7 +502,6 @@ enum ErrorCode: String, Decodable, Hashable, Sendable {
 	case operationOutcomeNotFound = "OPERATION_OUTCOME_NOT_FOUND"
 	case vaultKeySuperseded = "VAULT_KEY_SUPERSEDED"
 	case alreadyVaultMember = "ALREADY_VAULT_MEMBER"
-	case recentSignInRequired = "RECENT_SIGN_IN_REQUIRED"
 	case accountLocked = "ACCOUNT_LOCKED"
 }
 
@@ -1446,6 +1446,7 @@ enum RuntimeErrorCode: String, Decodable, Hashable, Sendable {
 	case connectionRequired = "CONNECTION_REQUIRED"
 	case serverClosed = "SERVER_CLOSED"
 	case serverKeyMismatch = "SERVER_KEY_MISMATCH"
+	case serverNameUnknown = "SERVER_NAME_UNKNOWN"
 	case vaultKeySuperseded = "VAULT_KEY_SUPERSEDED"
 	case vaultMembersChanged = "VAULT_MEMBERS_CHANGED"
 	case vaultHasChanged = "VAULT_HAS_CHANGED"
@@ -1514,6 +1515,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case removeVaultMember(accountId: String, userId: String, vaultId: String)
 	case replaceVaultKey(acceptedUnreadable: Int, accountId: String, vaultId: String)
 	case confirmVaultKey(accountId: String, keyId: String, vaultId: String)
+	case confirmVaultMembers(accountId: String, userIds: [String], vaultId: String)
 	case listMyTeamInvitations(accountId: String)
 	case acceptMyTeamInvitation(accountId: String, invitationId: String, linkToken: String?)
 	case declineMyTeamInvitation(accountId: String, invitationId: String, linkToken: String?)
@@ -1687,6 +1689,11 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode("confirmVaultKey", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(keyId, forKey: .keyId)
+			try fields.encode(vaultId, forKey: .vaultId)
+		case let .confirmVaultMembers(accountId, userIds, vaultId):
+			try fields.encode("confirmVaultMembers", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(userIds, forKey: .userIds)
 			try fields.encode(vaultId, forKey: .vaultId)
 		case let .listMyTeamInvitations(accountId):
 			try fields.encode("listMyTeamInvitations", forKey: .type)
@@ -2215,6 +2222,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	case memberRemoved(membersChanged: Bool, vaultIdsDue: [String], vaultsDueForOthers: Int)
 	case vaultKeyReplaced(vaultId: String)
 	case vaultKeyConfirmed(accountId: String, vaultId: String)
+	case vaultMembersConfirmed(accountId: String, vaultId: String)
 	case vaultKeyLeavesUnreadable(count: Int, vaultId: String)
 	case myTeamInvitations(invitations: [MyTeamInvitation])
 	case myTeamInvitationAccepted(teamId: String, teamName: String)
@@ -2331,6 +2339,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 		case "memberRemoved": self = try .memberRemoved(membersChanged: fields.decode(Bool.self, forKey: .membersChanged), vaultIdsDue: fields.decode([String].self, forKey: .vaultIdsDue), vaultsDueForOthers: fields.decode(Int.self, forKey: .vaultsDueForOthers))
 		case "vaultKeyReplaced": self = try .vaultKeyReplaced(vaultId: fields.decode(String.self, forKey: .vaultId))
 		case "vaultKeyConfirmed": self = try .vaultKeyConfirmed(accountId: fields.decode(String.self, forKey: .accountId), vaultId: fields.decode(String.self, forKey: .vaultId))
+		case "vaultMembersConfirmed": self = try .vaultMembersConfirmed(accountId: fields.decode(String.self, forKey: .accountId), vaultId: fields.decode(String.self, forKey: .vaultId))
 		case "vaultKeyLeavesUnreadable": self = try .vaultKeyLeavesUnreadable(count: fields.decode(Int.self, forKey: .count), vaultId: fields.decode(String.self, forKey: .vaultId))
 		case "myTeamInvitations": self = try .myTeamInvitations(invitations: fields.decode([MyTeamInvitation].self, forKey: .invitations))
 		case "myTeamInvitationAccepted": self = try .myTeamInvitationAccepted(teamId: fields.decode(String.self, forKey: .teamId), teamName: fields.decode(String.self, forKey: .teamName))
@@ -2785,10 +2794,27 @@ struct VaultHit: Decodable, Hashable, Sendable, Unprinted {
 
 struct VaultMemberProjection: Decodable, Hashable, Sendable, Unprinted {
 	var email: String
+	var isUnconfirmed: Bool = false
 	var isYou: Bool
 	var name: String
 	var role: VaultRole
 	var userId: String
+}
+
+extension VaultMemberProjection {
+	init(from decoder: any Decoder) throws {
+		let fields = try decoder.container(keyedBy: CodingKeys.self)
+		email = try fields.decode(String.self, forKey: .email)
+		isUnconfirmed = try fields.decodeIfPresent(Bool.self, forKey: .isUnconfirmed) ?? false
+		isYou = try fields.decode(Bool.self, forKey: .isYou)
+		name = try fields.decode(String.self, forKey: .name)
+		role = try fields.decode(VaultRole.self, forKey: .role)
+		userId = try fields.decode(String.self, forKey: .userId)
+	}
+
+	private enum CodingKeys: String, CodingKey {
+		case email, isUnconfirmed, isYou, name, role, userId
+	}
 }
 
 struct VaultProjection: Decodable, Hashable, Sendable, Unprinted {

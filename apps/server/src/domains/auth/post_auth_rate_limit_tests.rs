@@ -20,11 +20,7 @@ fn invalid_credentials_payload() -> Value {
         "srpVerifier": "invalid",
         "encryptedPrivateKey": "encrypted",
         "encryptedVaultKeys": [],
-        "kdfParams": {
-            "schemaVersion": 1,
-            "algorithm": "pbkdf2-sha256",
-            "iterations": 600000
-        }
+        "kdfParams": crate::test_support::current_kdf_params()
     })
 }
 
@@ -57,7 +53,7 @@ async fn assert_first_allowed_then_limited(
         );
     }
     let first = app
-        .api_json(method.clone(), path, payload.clone(), first_headers)
+        .api_json_proved(method.clone(), path, payload.clone(), first_headers)
         .await;
     assert_ne!(first.status, StatusCode::TOO_MANY_REQUESTS);
 
@@ -68,7 +64,9 @@ async fn assert_first_allowed_then_limited(
             "018f05c4-7b6a-4a89-9237-2e612fa96c22".parse().unwrap(),
         );
     }
-    let limited = app.api_json(method, path, payload, limited_headers).await;
+    let limited = app
+        .api_json_proved(method, path, payload, limited_headers)
+        .await;
     assert_eq!(limited.status, StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(limited.body["code"], json!("RATE_LIMITED"));
     let again_in: u32 = limited.headers["retry-after"]
@@ -101,11 +99,7 @@ async fn sensitive_account_operations_have_independent_per_user_limits() {
                         "srpVerifier": "invalid",
                         "encryptedPrivateKey": "encrypted",
                         "encryptedVaultKeys": [],
-                        "kdfParams": {
-                            "schemaVersion": 1,
-                            "algorithm": "pbkdf2-sha256",
-                            "iterations": 600000
-                        }
+                        "kdfParams": crate::test_support::current_kdf_params()
                     })),
                     SCOPE_UPDATE_EMAIL_USER,
                 ),
@@ -154,7 +148,7 @@ async fn sensitive_account_operations_have_independent_per_user_limits() {
             );
 
             let other_user = app
-                .api_json(
+                .api_json_proved(
                     Method::POST,
                     "/api/v1/users/me/password-changes",
                     Some(invalid_credentials_payload()),
@@ -256,7 +250,6 @@ fn device_limit_identity_survives_refresh_without_merging_devices() {
             expires_at: OffsetDateTime::now_utc(),
             platform: "desktop".to_owned(),
             client_id: client_id.map(str::to_owned),
-            password_proved_at: None,
         }
     };
 

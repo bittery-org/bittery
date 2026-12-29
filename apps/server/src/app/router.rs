@@ -351,6 +351,7 @@ mod tests {
                         json!({
                             "email": "panic@example.com",
                             "clientPublicKey": "00",
+                            "serverName": crate::test_support::TEST_SERVER_NAME,
                         })
                         .to_string(),
                     ))

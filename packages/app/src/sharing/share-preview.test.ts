@@ -30,3 +30,19 @@ test("the preview shows what is in the link, and nothing that stays here", () =>
 		totpIssuer: "Netflix",
 	});
 });
+
+test("a key in a field of its own is in the preview only with the code", () => {
+	const item = {
+		category: "login",
+		title: "Shop",
+		customFields: [
+			{ label: "Customer", value: "4711" },
+			{ label: "Second", value: " OTPAUTH://totp/Shop?secret=JBSW" },
+			{ label: "Game", value: "steam://JBSW" },
+		],
+	} as unknown as Item;
+	const labels = (hasCode: boolean) =>
+		contentOf(item, hasCode).customFields?.map(({ label }) => label);
+	expect(labels(false)).toEqual(["Customer"]);
+	expect(labels(true)).toEqual(["Customer", "Second", "Game"]);
+});

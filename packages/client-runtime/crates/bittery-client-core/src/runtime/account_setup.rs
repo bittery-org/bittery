@@ -269,6 +269,7 @@ impl Runtime {
         let credentials = AccountCredentials::create(&email, &master_password, &secret_key)?;
         let keys = NewAccountKeys::create(&user_id, &vault_id, &credentials.master_unlock_key)?;
         let mut request = SignupRequest {
+            server_name: http.server_name(),
             user_id: user_id.clone(),
             vault_id: vault_id.clone(),
             email: email.clone(),
@@ -419,6 +420,8 @@ impl Runtime {
                     .map(|vault| (&*vault.vault_id, &*vault.encrypted_vault_key)),
                 &old_master_unlock_key,
                 &credentials.master_unlock_key,
+                // Somebody who recovers starts from what the Server says.
+                |_, _, _| true,
             )?;
             request.encrypted_private_key = sealed.encrypted_private_key;
             request.encrypted_vault_keys = sealed.encrypted_vault_keys;
@@ -576,6 +579,7 @@ pub(super) async fn settle_submission(
             master_password: submitted.master_password,
             secret_key: submitted.secret_key,
             pinned_kdf_profile: Some(submitted.kdf_profile),
+            session: None,
         },
         cancellation,
     )
@@ -630,7 +634,9 @@ pub(super) fn kdf_params(profile: &KdfProfile) -> Result<KdfParamsRequest, Runti
     };
     Ok(KdfParamsRequest {
         algorithm: profile.algorithm.clone(),
+        memory_kib: number(profile.memory_kib)?,
         iterations: number(profile.iterations)?,
+        parallelism: number(profile.parallelism)?,
         schema_version: number(profile.schema_version)?,
     })
 }

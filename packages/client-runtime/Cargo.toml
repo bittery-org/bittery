@@ -39,6 +39,13 @@ lto = true
 opt-level = "z"
 codegen-units = 1
 
+# The browser waits for this at every sign-in. The faster code takes little room, because it is only these two.
+[profile.release.package.argon2]
+opt-level = 3
+
+[profile.release.package.blake2]
+opt-level = 3
+
 # The apps on a phone. `release` is made small for the browser, and there key derivation would take long.
 [profile.mobile]
 inherits = "release"

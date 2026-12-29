@@ -168,15 +168,21 @@ struct AutoFillTests {
 		#expect(given.answers == [.password(userName: "lena", password: "secret")])
 	}
 
-	/// The same for a Login that somebody has chosen above the keyboard.
-	@Test(arguments: [nil, Suggested(record: "a/shop")])
-	func whatOthersCouldReadNeedsAYes(suggested: Suggested?) async throws {
+	@Test func whatOthersCouldReadNeedsAYesInTheList() async throws {
 		let given = Given()
-		let model = await opened(.password(websites: ["http://shop.example"]), FillCore(), suggested: suggested, given)
-		if suggested == nil { await model.pick(try #require(model.offers.first)) }
+		let model = await opened(.password(websites: ["http://shop.example"]), FillCore(), given)
+		await model.pick(try #require(model.offers.first))
 		#expect(given.answers.isEmpty && model.readable?.itemId == "shop" && model.isPageReadable)
 		await model.chooseReadable()
 		#expect(given.answers.count == 1 && model.readable == nil)
+	}
+
+	/// Above the keyboard iOS names the domain alone, also of a page without encryption. So nobody can be asked there.
+	@Test func aLoginThatWasChosenAboveTheKeyboardIsFilledInAtOnce() async {
+		let given = Given()
+		let model = await opened(.password(websites: ["https://shop.example"]), FillCore(), suggested: Suggested(record: "a/shop"), given)
+		#expect(given.answers == [.password(userName: "lena", password: "secret")])
+		#expect(model.readable == nil && !model.isPageReadable)
 	}
 
 	@Test func aPageThatMayBeAFakeIsNamed() async {

@@ -1,11 +1,9 @@
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
 
-/// The Emergency Kit as a file. It exists in memory only: where it lies afterwards is what somebody chooses.
-struct KitPaper: FileDocument {
-	static let readableContentTypes = [UTType.pdf]
+/// The Emergency Kit as a file. Where it lies afterwards is what somebody chooses.
+struct KitPaper {
 	/// In points. What is printed fits on A4 and on Letter, whichever paper lies in the printer.
 	private static let side: CGFloat = 64
 	private static let codeSize: CGFloat = 116
@@ -26,10 +24,6 @@ struct KitPaper: FileDocument {
 			Self.draw(kit, name, code, on: paper)
 		}
 	}
-
-	init(configuration _: ReadConfiguration) throws { throw CocoaError(.featureUnsupported) }
-
-	func fileWrapper(configuration _: WriteConfiguration) -> FileWrapper { FileWrapper(regularFileWithContents: data) }
 
 	/// Whoever types it leaves out the `https://`.
 	static func address(_ serverUrl: String) -> String {

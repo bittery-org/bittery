@@ -2,17 +2,16 @@
 //!
 //! Client-side operations for Secure Remote Password authentication.
 
-use pbkdf2::pbkdf2_hmac;
+use hkdf::Hkdf;
 use sha2::Sha256;
-use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 use super::bigint::SrpInt;
 use super::params::{Protocol, RANDOM_BYTES};
 use super::{Ephemeral, Session};
 use crate::error::CryptoError;
 
-/// Rounds of PBKDF2 for the private key, unless the caller names another number.
-const PRIVATE_KEY_ITERATIONS: u32 = 310_000;
+const PRIVATE_KEY_INFO: &[u8] = b"bittery-srp-private-key-v1";
 
 /// SRP Client for authentication
 #[derive(Default)]
@@ -28,7 +27,7 @@ impl SrpClient {
 
     /// Derive private key using standard SRP formula: x = H(s, H(I | ':' | p))
     ///
-    /// The test vectors are made with it. A product takes `derive_safe_private_key`.
+    /// The test vectors are made with it. A product takes `private_key_of`.
     #[cfg(test)]
     pub(super) fn derive_private_key(
         &self,
@@ -44,25 +43,20 @@ impl SrpClient {
         Ok(x.to_hex())
     }
 
-    /// Derive private key using PBKDF2-HMAC-SHA256
-    pub fn derive_safe_private_key(
+    /// The private key x, out of the auth key and the salt.
+    ///
+    /// Argon2id has done the slow work for the auth key already, and it has 256 random looking bits. So one
+    /// step of HKDF is enough here.
+    pub fn private_key_of(
         &self,
         salt: &str,
-        password: &str,
-        iterations: Option<u32>,
-    ) -> Result<String, CryptoError> {
-        let mut salt_bytes = hex::decode(salt)?;
-        let mut derived_key = [0u8; 32];
-        pbkdf2_hmac::<Sha256>(
-            password.as_bytes(),
-            &salt_bytes,
-            iterations.unwrap_or(PRIVATE_KEY_ITERATIONS),
-            &mut derived_key,
-        );
-        let private_key = hex::encode(derived_key);
-        derived_key.zeroize();
-        salt_bytes.zeroize();
-        Ok(private_key)
+        auth_key: &[u8; 32],
+    ) -> Result<Zeroizing<String>, CryptoError> {
+        let mut private_key = Zeroizing::new([0u8; 32]);
+        Hkdf::<Sha256>::new(Some(&hex::decode(salt)?), auth_key)
+            .expand(PRIVATE_KEY_INFO, private_key.as_mut())
+            .map_err(|error| CryptoError::KeyDerivation(error.to_string()))?;
+        Ok(Zeroizing::new(hex::encode(private_key.as_ref())))
     }
 
     /// Derive verifier from private key: v = g^x mod N
@@ -89,7 +83,8 @@ impl SrpClient {
     /// * `client_secret_ephemeral` - Client's secret ephemeral (a)
     /// * `server_public_ephemeral` - Server's public ephemeral (B)
     /// * `salt` - User's salt
-    /// * `username` - Username
+    /// * `server` - Which Server this proof is for. It takes the place of the username in RFC 5054, because
+    ///   the attempt names the User already. Another Server cannot pass the proof on as its own.
     /// * `private_key` - User's private key (x)
     ///
     /// # Returns
@@ -99,7 +94,7 @@ impl SrpClient {
         client_secret_ephemeral: &str,
         server_public_ephemeral: &str,
         salt: &str,
-        username: &str,
+        server: &str,
         private_key: &str,
     ) -> Result<Session, CryptoError> {
         let Protocol { n, g, .. } = &self.protocol;
@@ -132,7 +127,7 @@ impl SrpClient {
         let big_k = self.protocol.hash_values(&[&big_s]);
         let big_m = self
             .protocol
-            .client_proof(username, &s, &big_a, &big_b, &big_k);
+            .client_proof(server, &s, &big_a, &big_b, &big_k);
 
         Ok(Session {
             key: big_k.to_hex(),
@@ -182,9 +177,7 @@ mod tests {
     fn test_derive_verifier() {
         let client = SrpClient::default();
         let salt = client.generate_salt();
-        let private_key = client
-            .derive_safe_private_key(&salt, "password123", None)
-            .unwrap();
+        let private_key = client.private_key_of(&salt, &[7; 32]).unwrap();
         let verifier = client.derive_verifier(&private_key).unwrap();
 
         // Verifier should be deterministic
@@ -200,14 +193,6 @@ mod tests {
 
         assert_ne!(ephemeral1.public, ephemeral2.public);
         assert_ne!(ephemeral1.secret, ephemeral2.secret);
-    }
-
-    #[test]
-    fn a_private_key_takes_310_000_rounds() {
-        let derive = |iterations| {
-            SrpClient::default().derive_safe_private_key("ab", "password123", iterations)
-        };
-        assert_eq!(derive(None).unwrap(), derive(Some(310_000)).unwrap());
     }
 
     #[test]
@@ -232,9 +217,9 @@ mod tests {
     }
 
     #[test]
-    fn test_derive_safe_private_key_invalid_salt_returns_error() {
+    fn a_private_key_needs_a_salt_in_hex() {
         let client = SrpClient::default();
-        let result = client.derive_safe_private_key("ZZZZ", "password123", None);
+        let result = client.private_key_of("ZZZZ", &[7; 32]);
         assert!(result.is_err());
     }
 

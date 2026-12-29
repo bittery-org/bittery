@@ -21,6 +21,7 @@ const MAX_PAGE_BYTES: usize = 1_000_000;
 const MAX_ICON_BYTES: usize = 100 * 1024;
 const MAX_REDIRECTS: usize = 5;
 const MAX_ICONS_OF_A_PAGE: usize = 8;
+const MAX_ICONS_COMPARED: usize = 100;
 const PICTURE_TYPES: [&str; 8] = [
     "image/avif",
     "image/gif",
@@ -298,7 +299,8 @@ async fn resolve_candidate_urls(
     Ok(candidates)
 }
 
-/// The icons that a page names, eight at most, the bigger ones first and those without a size last.
+/// The icons that a page names first, eight at most, the bigger ones before the smaller and those without a
+/// size last.
 fn extract_icon_links(html: &str, base_url: &str) -> Vec<String> {
     static RE_LINK: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"<link\b[^>]*>"#).expect("link regex should compile"));
@@ -352,6 +354,10 @@ fn extract_icon_links(html: &str, base_url: &str) -> Vec<String> {
                     .and_then(|sizes| sizes.get(1).or_else(|| sizes.get(2)))
                     .map_or(0, |sizes| largest_size(sizes.as_str()));
                 links.push((size, link));
+                // Each one is compared with all before it, and the page decides how many there are.
+                if links.len() == MAX_ICONS_COMPARED {
+                    break;
+                }
             }
         }
     }
@@ -627,13 +633,13 @@ mod tests {
     }
 
     #[test]
-    fn a_page_with_many_icons_is_asked_for_eight() {
+    fn a_page_with_many_icons_is_asked_for_eight_of_the_first_hundred() {
         let page: String = (1..=500)
             .map(|size| format!(r#"<link rel="icon" sizes="{size}x{size}" href="/{size}.png">"#))
             .collect();
         let links = extract_icon_links(&page, "https://example.com/");
         assert_eq!(links.len(), 8);
-        assert_eq!(links[0], "https://example.com/500.png");
+        assert_eq!(links[0], "https://example.com/100.png");
     }
 
     #[tokio::test]

@@ -25,6 +25,7 @@ pub(crate) mod http;
 mod items;
 pub(crate) mod key;
 mod members;
+mod room;
 pub(crate) mod rotation;
 pub(crate) mod travel_mode;
 
@@ -54,9 +55,7 @@ pub(crate) use members::{
 #[cfg(test)]
 use access::assert_item_write_access;
 #[cfg(test)]
-use attachments::{
-    attachment_upload_lifetime, base64_encoded_length, encrypted_attachment_storage_size,
-};
+use attachments::{attachment_upload_lifetime, encrypted_attachment_storage_size};
 #[cfg(test)]
 mod authority_order_tests;
 #[cfg(test)]

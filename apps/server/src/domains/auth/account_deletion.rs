@@ -2,13 +2,15 @@ use bittery_crypto_core::normalize_email;
 use sha2::{Digest, Sha256};
 use sqlx::{query, query_as, query_scalar, FromRow, PgConnection, Postgres, Transaction};
 use subtle::ConstantTimeEq;
-use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
     db::events::{begin_sync_event_transaction, hash_token, insert_audit_event},
     domains::{
-        sessions::control::{sign_out_devices, SignedOutBecause},
+        sessions::{
+            control::{require_current_verifier, sign_out_devices, SignedOutBecause},
+            service::RequestMetadata,
+        },
         vaults::departure::end_vault_access,
     },
     http::error::ApiError,
@@ -20,7 +22,7 @@ use crate::{
     AppState,
 };
 
-use super::{credentials::require_recent_sign_in, enforce_window_limit};
+use super::{enforce_window_limit, verify_login_proof_for_user, FinishLoginInput};
 
 const PROOF_DOMAIN: &[u8] = b"bittery/account-deletion-proof/v1";
 const REQUEST_DOMAIN: &[u8] = b"bittery/account-deletion-request/v1";
@@ -57,11 +59,12 @@ struct LiveDeletionAuthority {
 
 pub(crate) async fn delete_server_account(
     state: &AppState,
-    bearer: Option<&str>,
+    request: &RequestMetadata,
     request_id: &str,
     confirm_email: &str,
+    password: Option<FinishLoginInput>,
 ) -> Result<AccountDeletionAnswer, ApiError> {
-    let bearer = bearer.ok_or_else(unauthorized)?;
+    let bearer = request.auth_token.as_deref().ok_or_else(unauthorized)?;
     let request_uuid = canonical_request_id(request_id)?;
     let normalized_email = canonical_email(confirm_email)?;
     let canonical_body = serde_json::to_vec(&serde_json::json!({
@@ -83,8 +86,26 @@ pub(crate) async fn delete_server_account(
         return Ok(answer);
     }
     drop(connection);
-    let (user_id, password_proved_at) = session.ok_or_else(unauthorized)?;
-    require_recent_sign_in(password_proved_at)?;
+    let user_id = session.ok_or_else(unauthorized)?;
+    let password = password.ok_or_else(|| {
+        ApiError::new(
+            ErrorCode::Unauthorized,
+            "Deleting an Account needs a proof of the master password.",
+        )
+    })?;
+    let proved = verify_login_proof_for_user(state, request, &user_id, &password).await;
+    let proved_verifier = match proved {
+        Ok(verifier) => verifier,
+        Err(refused) => {
+            // The network may have delivered this twice at once, and the first one has used up the proof. Its answer is
+            // there after its turn.
+            let mut turn = begin_sync_event_transaction(&state.db_pool)
+                .await
+                .map_err(|error| database_error(error, "Failed to begin Account deletion"))?;
+            let answer = retained_answer(&mut turn, request_uuid, &proof, &fingerprint).await?;
+            return answer.ok_or_else(|| refused.into());
+        }
+    };
     enforce_window_limit(
         state.rate_limiter.as_ref(),
         SCOPE_DELETE_ACCOUNT_USER,
@@ -107,6 +128,7 @@ pub(crate) async fn delete_server_account(
     let authority = live_authority(&mut transaction, bearer)
         .await?
         .ok_or_else(unauthorized)?;
+    require_current_verifier(&mut transaction, &user_id, &proved_verifier).await?;
 
     let outcome = decide_outcome(&mut transaction, &authority, &normalized_email).await?;
     #[cfg(test)]
@@ -229,6 +251,7 @@ fn credential_proof(bearer: &str) -> [u8; 32] {
     hasher.finalize().into()
 }
 
+/// The proof of the master password is not in it, because whoever asks again may bring another one or none.
 fn request_fingerprint(request_id: &str, body: &[u8]) -> [u8; 32] {
     let mut hasher = Sha256::new();
     for value in [
@@ -243,12 +266,12 @@ fn request_fingerprint(request_id: &str, body: &[u8]) -> [u8; 32] {
     hasher.finalize().into()
 }
 
-/// Whose Session this is, and when they last signed in with it.
+/// Whose Session this is.
 async fn read_session(
     connection: &mut PgConnection,
     bearer: &str,
-) -> Result<Option<(String, Option<OffsetDateTime>)>, ApiError> {
-    query_as("SELECT user_id, password_proved_at FROM session WHERE id = $1 AND expires_at > NOW()")
+) -> Result<Option<String>, ApiError> {
+    query_scalar("SELECT user_id FROM session WHERE token_hash = $1 AND expires_at > NOW()")
         .bind(hash_token(bearer))
         .fetch_optional(connection)
         .await
@@ -293,7 +316,7 @@ async fn live_authority(
         SELECT u.id AS user_id, u.email, u.team_id
         FROM session s
         JOIN "user" u ON u.id = s.user_id
-        WHERE s.id = $1 AND s.expires_at > NOW()
+        WHERE s.token_hash = $1 AND s.expires_at > NOW()
         FOR UPDATE OF u, s
         "#,
     )

@@ -20,7 +20,9 @@ async fn send(app: &ApiTestApp, user: &str, path: &str, body: Value) -> ApiTestR
     let session = app.issue_session(user).await;
     let headers = authenticated_json_headers(&session.token);
     let path = format!("/api/v1/users/me/{path}");
-    let answer = app.api_json(Method::POST, &path, Some(body), headers).await;
+    let answer = app
+        .api_json_proved(Method::POST, &path, Some(body), headers)
+        .await;
     answer.assert_contract_status();
     answer
 }
@@ -39,7 +41,7 @@ async fn change(app: &ApiTestApp, user: &str, new_email: &str, code: Value) -> A
     let body = json!({
         "newEmail": new_email, "code": code, "srpSalt": "aa", "srpVerifier": "bb",
         "encryptedPrivateKey": "private", "encryptedVaultKeys": [],
-        "kdfParams": { "schemaVersion": 1, "algorithm": "pbkdf2-sha256", "iterations": 600000 }
+        "kdfParams": crate::test_support::current_kdf_params()
     });
     send(app, user, "email-changes", body).await
 }
@@ -249,7 +251,7 @@ async fn nobody_can_have_an_address_flooded_with_codes() {
 }
 
 #[tokio::test]
-async fn a_code_is_sent_only_after_a_recent_sign_in_and_to_an_address() {
+async fn a_code_is_sent_only_with_the_password_and_to_an_address() {
     with_api_test_app("email_change_request", |app| async move {
         seed(&app.pool).await;
         for no_address in ["", "alice", "@example.com", "alice@", "a b@example.com"] {
@@ -257,19 +259,19 @@ async fn a_code_is_sent_only_after_a_recent_sign_in_and_to_an_address() {
             assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{no_address}");
         }
         let session = app.issue_session("alice").await;
-        sqlx::query("UPDATE session SET password_proved_at = now() - interval '11 minutes'")
-            .execute(&app.pool)
-            .await
-            .unwrap();
-        let answer = app
-            .api_json(
-                Method::POST,
-                "/api/v1/users/me/email-change-codes",
-                Some(json!({ "newEmail": NEW })),
-                authenticated_json_headers(&session.token),
-            )
-            .await;
-        assert_eq!(answer.body["code"], "RECENT_SIGN_IN_REQUIRED");
+        let proof_of_bob = app.proof("bob").await;
+        for (body, status) in [
+            (json!({ "newEmail": NEW }), StatusCode::UNPROCESSABLE_ENTITY),
+            (
+                json!({ "newEmail": NEW, "proof": proof_of_bob }),
+                StatusCode::UNAUTHORIZED,
+            ),
+        ] {
+            let headers = authenticated_json_headers(&session.token);
+            let path = "/api/v1/users/me/email-change-codes";
+            let refused = app.api_json(Method::POST, path, Some(body), headers).await;
+            assert_eq!(refused.status, status, "{}", refused.body);
+        }
         let codes: i64 = query_scalar("SELECT COUNT(*) FROM verification_code")
             .fetch_one(&app.pool)
             .await

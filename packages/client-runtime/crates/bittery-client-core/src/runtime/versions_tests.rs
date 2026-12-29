@@ -1,9 +1,11 @@
 //! Two people changed the same Item, and the second one says which version counts.
+use super::passkeys::NewPasskey;
+use super::passkeys_tests::create_passkey;
 use super::test_runtime::*;
 use super::test_server::*;
 use super::*;
 use crate::{
-    protocol::{NewPasskey, OwnVersion, PasskeyPlace, PublicItemDraft, VersionToKeep},
+    protocol::{OwnVersion, PasskeyPlace, PublicItemDraft, VersionToKeep},
     ItemDraft,
 };
 use serde_json::{json, Value};
@@ -228,21 +230,17 @@ async fn without_the_item_or_the_right_there_is_no_question() {
 /// A website knows the passkey already, so it must be in the Item whatever the answer is.
 #[tokio::test]
 async fn no_answer_loses_a_passkey() {
-    let create = || RuntimeRequest::CreatePasskey {
-        account_id: account(),
-        passkey: NewPasskey {
-            origin: "https://mail.example".into(),
-            rp_id: None,
-            rp_name: "Mail".into(),
-            user_id: "dXNlci03".into(),
-            user_name: "mira".into(),
-            user_display_name: "Mira".into(),
-            challenge: "Zmlyc3Q".into(),
-            excluded: Vec::new(),
-            place: PasskeyPlace::Login {
-                item_id: "mail".into(),
-            },
-            master_password: None,
+    let create = || NewPasskey {
+        origin: "https://mail.example".into(),
+        rp_id: None,
+        rp_name: "Mail".into(),
+        user_id: "dXNlci03".into(),
+        user_name: "mira".into(),
+        user_display_name: "Mira".into(),
+        challenge: "Zmlyc3Q".into(),
+        excluded: Vec::new(),
+        place: PasskeyPlace::Login {
+            item_id: "mail".into(),
         },
     };
     let passkeys = |device: &TestRuntime| stored(device)["passkeys"].as_array().map(Vec::len);
@@ -250,7 +248,7 @@ async fn no_answer_loses_a_passkey() {
     for theirs in ["theirs", "first"] {
         let device = device().await;
         device.server.state().offline = true;
-        device.request(create()).await.unwrap();
+        create_passkey(&device, create()).await;
         device.server.edit_item("mail", &mail(theirs));
         device.server.state().offline = false;
         device.deliver().await;
@@ -319,4 +317,42 @@ async fn the_key_of_the_codes_survives_a_question_that_does_not_show_it() {
     )
     .await;
     assert_eq!(question(&device).unwrap().differs, ["totpSecret"]);
+}
+
+/// Whoever may write there can store something that nobody opens. The passkey waits then, and is not sent for ever.
+#[tokio::test]
+async fn a_passkey_beside_a_version_that_nobody_can_open_is_a_question() {
+    let create = NewPasskey {
+        origin: "https://mail.example".into(),
+        rp_id: None,
+        rp_name: "Mail".into(),
+        user_id: "dXNlci03".into(),
+        user_name: "mira".into(),
+        user_display_name: "Mira".into(),
+        challenge: "Zmlyc3Q".into(),
+        excluded: Vec::new(),
+        place: PasskeyPlace::Login {
+            item_id: "mail".into(),
+        },
+    };
+    let device = device().await;
+    device.server.state().offline = true;
+    create_passkey(&device, create).await;
+    device.server.edit_item("mail", &mail("theirs"));
+    device
+        .server
+        .change(|state| state.items[0].encryption_iv = "AAAAAAAAAAAAAAAA".into());
+    let before = device.server.state().received.len();
+    device.server.state().offline = false;
+    // Ends what would go on for ever.
+    let server = device.server.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        server.state().offline = true;
+    });
+    device.advance(1_000).await;
+
+    let sent = device.server.state().received.len() - before;
+    assert!(sent < 30, "{sent}");
+    assert_eq!(device.unsaved().len(), 1);
 }

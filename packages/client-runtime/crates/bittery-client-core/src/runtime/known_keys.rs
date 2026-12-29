@@ -7,7 +7,7 @@ use super::team_admin::require_identifier;
 use super::*;
 use crate::{
     account_keys::open_private_key,
-    known_keys::number,
+    known_keys::{number, KnownBefore},
     platform_storage::AccountMetadataDocument,
     words::{eight_words, WordLanguage},
     KeyWords,
@@ -43,6 +43,21 @@ impl Runtime {
             storage.store_known_keys(&now_known).await?;
         }
         Ok(keys)
+    }
+
+    /// Only for an Account that goes because the Server says so. What the person removes is gone.
+    pub(super) async fn keep_what_was_known(
+        &self,
+        state: &AccountState,
+    ) -> Result<(), RuntimeError> {
+        let storage = &self.platform_storage;
+        let metadata = storage.load_account_metadata(&state.account_id, &state.incarnation);
+        let Some(metadata) = metadata.await? else {
+            return Ok(());
+        };
+        let known = storage.load_known_keys(&metadata).await?;
+        let before = KnownBefore::new(&known, state);
+        storage.store_known_before(&metadata, &before).await
     }
 
     /// Without a User these are the own words, made from the private key. For somebody else they stand

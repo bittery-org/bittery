@@ -15,9 +15,11 @@ use crate::{
 };
 use async_trait::async_trait;
 use bittery_crypto_core::{
+    attachment_blob::{AttachmentBlobEncryptor, AttachmentBlobScope},
     decrypt_with_aad, encrypt_vault_key_for_member, encrypt_vault_key_with_muk, encrypt_with_aad,
-    rewrap_attachment_key, srp6a::Ephemeral, AadContext, EncryptedData, SrpServer,
-    VaultKeyWrapContext,
+    rewrap_attachment_key,
+    srp6a::Ephemeral,
+    AadContext, EncryptedData, SrpServer, VaultKeyWrapContext,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -172,10 +174,14 @@ pub(super) const SESSION_MS: u64 = 24 * 3_600_000;
 
 pub(super) struct ServerState {
     pub(super) credentials: Credentials,
+    /// The email address in the answer to a sign-in.
+    pub(super) names_email: String,
+    /// Where the files are, in every address for one.
+    pub(super) storage: String,
     /// What this User is called, and when they showed that they have their Emergency Kit.
     pub(super) name: String,
     pub(super) kit_checked_at: Option<&'static str>,
-    login_attempts: BTreeMap<String, Ephemeral>,
+    login_attempts: BTreeMap<String, (Ephemeral, String)>,
     /// The service that knows leaked passwords: whole hashes, and how often each was found.
     pub(super) leaks: Vec<(String, u64)>,
     pub(super) asked_about_leaks: Vec<Received>,
@@ -200,6 +206,8 @@ pub(super) struct ServerState {
     pub(super) renewals: usize,
     /// Requests whose method and path contain this get this answer, whatever they ask for.
     pub(super) strange: Option<(String, Value)>,
+    /// Says that it has taken an edit, counts it, and keeps the content that it had.
+    pub(super) keeps_old_content: bool,
     /// Requests that were refused because of their Session.
     pub(super) refused_sessions: usize,
     pub(super) vaults: Vec<ServerVault>,
@@ -362,6 +370,14 @@ pub(super) struct TestServer {
     calls: AtomicU64,
 }
 
+/// Whoever wrote the content is part of what it is sealed for.
+fn item_scope(item: &AuthorityItemRecord) -> AadContext {
+    AadContext {
+        user_id: item.encrypted_by_user_id.clone(),
+        ..seal_scope(&item.vault_id, &item.id, "item", item.encryption_version)
+    }
+}
+
 pub(super) fn seal_scope(vault_id: &str, id: &str, entity_type: &str, version: i32) -> AadContext {
     AadContext {
         vault_id: vault_id.into(),
@@ -448,6 +464,7 @@ fn take_sealed(item: &mut AuthorityItemRecord, body: &Value) {
     item.encrypted_data = text(body, "encryptedData");
     item.encryption_iv = text(body, "encryptionIv");
     item.encryption_version = item.version;
+    item.encrypted_by_user_id = USER.into();
 }
 
 impl ServerState {
@@ -551,13 +568,13 @@ impl ServerState {
 
     /// Whoever proves the password gets what the Server returns for it.
     fn prove(&mut self, attempt_id: &str, body: &Value) -> Option<String> {
-        let ephemeral = self.login_attempts.remove(attempt_id)?;
+        let (ephemeral, server_name) = self.login_attempts.remove(attempt_id)?;
         let srp = SrpServer::default();
         let session = srp.derive_session(
             &ephemeral.secret,
             body["clientPublicKey"].as_str()?,
             &self.credentials.srp_salt,
-            "",
+            &server_name,
             &self.credentials.srp_verifier,
             body["clientProof"].as_str()?,
         );
@@ -578,11 +595,14 @@ impl ServerState {
                 "serverPublicKey": ephemeral.public,
                 "kdfParams": {
                     "algorithm": kdf.algorithm,
+                    "memoryKib": kdf.memory_kib,
                     "iterations": self.kdf_iterations.unwrap_or(kdf.iterations),
+                    "parallelism": kdf.parallelism,
                     "schemaVersion": kdf.schema_version
                 }
             });
-            self.login_attempts.insert(id, ephemeral);
+            let server_name = text(&request.json(), "serverName");
+            self.login_attempts.insert(id, (ephemeral, server_name));
             return Some(completed(201, &answer));
         };
         let attempt_id = attempt_id.trim_end_matches("/finish");
@@ -608,7 +628,7 @@ impl ServerState {
                 "expiresAt": super::create::rfc3339(ends_at_ms).unwrap(),
                 "serverProof": proof, "sessionId": format!("session-of-{token}"), "token": token,
                 "user": {
-                    "id": USER, "email": EMAIL, "name": self.name,
+                    "id": USER, "email": self.names_email, "name": self.name,
                     "publicKey": own_key_pair().public_key,
                     "encryptedPrivateKey": self.credentials.encrypted_private_key,
                     "secretKeyHint": &SECRET_KEY[..9]
@@ -999,6 +1019,7 @@ impl ServerState {
             );
         }
         let now = super::create::rfc3339(self.now_ms).unwrap();
+        let keeps_old_content = self.keeps_old_content;
         let item = self.item_mut(item_id).unwrap();
         item.version += 1;
         item.updated_at = now.clone();
@@ -1010,6 +1031,7 @@ impl ServerState {
                 take_sealed(item, body);
                 move_files(item, body);
             }
+            _ if keeps_old_content => {}
             _ => take_sealed(item, body),
         }
         let answer = applied(item);
@@ -1084,7 +1106,7 @@ impl ServerState {
                         "attachmentId": id, "itemId": file.item_id, "vaultId": file.vault_id,
                         "blobVaultId": file.blob_vault_id, "storageKey": file.storage_key,
                         "envelopeVersion": file.envelope_version, "uploadedBy": file.uploaded_by,
-                        "downloadUrl": format!("https://objects.example.test/{id}?signature={}", self.received.len()),
+                        "downloadUrl": format!("{}/{id}?signature={}", self.storage, self.received.len()),
                         "encryptedName": file.encrypted_name, "encryptionIv": file.encryption_iv,
                         "encryptedContentType": file.encrypted_content_type,
                         "encryptedContentTypeIv": file.encrypted_content_type_iv,
@@ -1129,7 +1151,7 @@ impl ServerState {
                 let id = format!("uploaded-{}", self.received.len());
                 json!({
                     "attachmentId": id, "key": format!("attachments/{id}"),
-                    "uploadUrl": format!("https://objects.example.test/{id}")
+                    "uploadUrl": format!("{}/{id}", self.storage)
                 })
             }
             "register" => {
@@ -1463,7 +1485,7 @@ fn move_files(item: &mut AuthorityItemRecord, body: &Value) {
 
 pub(super) fn seal_item(item: &mut AuthorityItemRecord, content: &ItemDraft, key: &[u8; 32]) {
     let content = super::create::item_plaintext(content).unwrap();
-    let context = seal_scope(&item.vault_id, &item.id, "item", item.encryption_version);
+    let context = item_scope(item);
     let sealed = encrypt_with_aad(&content, key, &context).unwrap();
     item.encrypted_data = sealed.ciphertext;
     item.encryption_iv = sealed.iv;
@@ -1472,11 +1494,11 @@ pub(super) fn seal_item(item: &mut AuthorityItemRecord, content: &ItemDraft, key
 
 /// What is stored for the file of `add_file`.
 pub(super) fn stored_file(vault_id: &str) -> Vec<u8> {
-    use base64::Engine as _;
-    let content = base64::engine::general_purpose::STANDARD.encode("text");
-    let scope = seal_scope(vault_id, "file", "attachment_blob", 1);
-    let sealed = encrypt_with_aad(&content, &[13; 32], &scope).unwrap();
-    serde_json::to_vec(&sealed).unwrap()
+    let scope = AttachmentBlobScope::new(vault_id.into(), "file".into(), USER.into());
+    let mut encryptor = AttachmentBlobEncryptor::new(&[13; 32], &scope).unwrap();
+    let mut sealed = encryptor.push(b"text");
+    sealed.extend(encryptor.finish());
+    sealed
 }
 
 pub(super) fn json_network_failure() -> Value {
@@ -1528,6 +1550,8 @@ impl TestServer {
                 credentials: Credentials::first().clone(),
                 name: "User One".into(),
                 kit_checked_at: None,
+                names_email: EMAIL.into(),
+                storage: "https://objects.example.test".into(),
                 login_attempts: BTreeMap::new(),
                 kdf_iterations: None,
                 signed_out: Vec::new(),
@@ -1543,6 +1567,7 @@ impl TestServer {
                 now_ms: super::test_runtime::START_MS,
                 renewals: 0,
                 strange: None,
+                keeps_old_content: false,
                 team: Default::default(),
                 refused_sessions: 0,
                 vaults: Vec::new(),
@@ -1710,6 +1735,7 @@ impl TestServer {
             item.version += 1;
             item.encryption_version = item.version;
             item.last_modified_by = user_id.into();
+            item.encrypted_by_user_id = user_id.into();
             seal_item(item, content, &key);
             state.event("item_updated", "item", item_id, Some(&vault_id));
         });
@@ -1725,7 +1751,7 @@ impl TestServer {
                 .filter(|item| item.vault_id == vault_id)
             {
                 let content = open(item, &old).unwrap();
-                let context = seal_scope(vault_id, &item.id, "item", item.encryption_version);
+                let context = item_scope(item);
                 let sealed = encrypt_with_aad(&content, &new, &context).unwrap();
                 item.encrypted_data = sealed.ciphertext;
                 item.encryption_iv = sealed.iv;
@@ -1928,7 +1954,7 @@ fn open(item: &AuthorityItemRecord, key: &[u8; 32]) -> Option<String> {
             algorithm: item.encryption_algorithm.clone(),
         },
         key,
-        &seal_scope(&item.vault_id, &item.id, "item", item.encryption_version),
+        &item_scope(item),
     )
     .ok()
 }

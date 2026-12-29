@@ -7,6 +7,7 @@ use crate::{
 use async_trait::async_trait;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{collections::HashSet, sync::Arc};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
@@ -120,93 +121,14 @@ impl Drop for SecretString {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Zeroize)]
-pub(crate) struct SecretBytes32(Zeroizing<[u8; 32]>);
-
-impl SecretBytes32 {
-    pub(crate) fn new(value: [u8; 32]) -> Self {
-        Self(Zeroizing::new(value))
-    }
-}
-
-impl std::ops::Deref for SecretBytes32 {
-    type Target = [u8; 32];
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl Serialize for SecretBytes32 {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        serializer.collect_seq(self.0.iter())
-    }
-}
-
-impl ZeroizeOnDrop for SecretBytes32 {}
-
-impl Drop for SecretBytes32 {
-    fn drop(&mut self) {
-        self.zeroize();
-        #[cfg(test)]
-        if self.0.iter().all(|byte| *byte == 0) {
-            SECRET_BYTES_DROPS_AFTER_ZEROIZE.with(|drops| drops.set(drops.get() + 1));
-        }
-    }
-}
-
 #[cfg(test)]
 thread_local! {
     static SECRET_STRING_DROPS_AFTER_ZEROIZE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    static SECRET_BYTES_DROPS_AFTER_ZEROIZE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
-fn take_secret_drop_observations() -> (usize, usize) {
-    let strings = SECRET_STRING_DROPS_AFTER_ZEROIZE.with(|drops| drops.replace(0));
-    let bytes = SECRET_BYTES_DROPS_AFTER_ZEROIZE.with(|drops| drops.replace(0));
-    (strings, bytes)
-}
-
-impl<'de> Deserialize<'de> for SecretBytes32 {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        struct SecretBytesVisitor;
-
-        impl<'de> serde::de::Visitor<'de> for SecretBytesVisitor {
-            type Value = SecretBytes32;
-
-            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                formatter.write_str("an array of exactly 32 bytes")
-            }
-
-            fn visit_seq<A>(self, mut sequence: A) -> Result<Self::Value, A::Error>
-            where
-                A: serde::de::SeqAccess<'de>,
-            {
-                let mut bytes = Zeroizing::new([0_u8; 32]);
-                let mut length = 0;
-                while let Some(byte) = sequence.next_element::<u8>()? {
-                    if length == bytes.len() {
-                        return Err(serde::de::Error::invalid_length(length + 1, &self));
-                    }
-                    bytes[length] = byte;
-                    length += 1;
-                }
-                if length != bytes.len() {
-                    return Err(serde::de::Error::invalid_length(length, &self));
-                }
-                Ok(SecretBytes32(bytes))
-            }
-        }
-
-        deserializer.deserialize_seq(SecretBytesVisitor)
-    }
+fn take_secret_drop_observations() -> usize {
+    SECRET_STRING_DROPS_AFTER_ZEROIZE.with(|drops| drops.replace(0))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -223,10 +145,13 @@ pub(crate) enum PlatformStorageValue {
     DeviceCatalog,
     LocalSecurity,
     LastActivity,
+    LatestTime,
     AccountLocalSecurity(AccountId),
     WrongPasswords(AccountId),
     AccountMetadata(AccountId, Incarnation),
     KnownKeys(AccountId),
+    /// By a digest of the Server and the User, because the Account is gone.
+    KnownBefore(String),
     AccountQuickUnlock(AccountId, Incarnation),
     BiometricUnlock(AccountId, Incarnation),
     BrowserApprovals(AccountId, Incarnation),
@@ -239,9 +164,11 @@ impl PlatformStorageValue {
             Self::DeviceCatalog
             | Self::LocalSecurity
             | Self::LastActivity
+            | Self::LatestTime
             | Self::AccountLocalSecurity(..)
             | Self::WrongPasswords(..)
             | Self::KnownKeys(..)
+            | Self::KnownBefore(..)
             | Self::AccountMetadata(..) => PlatformStorageArea::DevicePlain,
             Self::AccountQuickUnlock(..)
             | Self::BiometricUnlock(..)
@@ -258,6 +185,7 @@ impl PlatformStorageValue {
             Self::DeviceCatalog => Ok(format!("{KEY_PREFIX}:device-catalog")),
             Self::LocalSecurity => Ok(format!("{KEY_PREFIX}:local-security")),
             Self::LastActivity => Ok(format!("{KEY_PREFIX}:last-activity")),
+            Self::LatestTime => Ok(format!("{KEY_PREFIX}:latest-time")),
             Self::AccountLocalSecurity(account_id) => {
                 Ok(format!("{}local-security", account_prefix(account_id)?))
             }
@@ -268,6 +196,7 @@ impl PlatformStorageValue {
                 account_key(account_id, incarnation, "metadata")
             }
             Self::KnownKeys(account_id) => Ok(format!("{}known-keys", account_prefix(account_id)?)),
+            Self::KnownBefore(digest) => Ok(format!("{KEY_PREFIX}:known-before:{digest}")),
             Self::AccountQuickUnlock(account_id, incarnation) => {
                 account_key(account_id, incarnation, "quick-unlock")
             }
@@ -282,6 +211,12 @@ impl PlatformStorageValue {
             }
         }
     }
+}
+
+fn known_before(metadata: &AccountMetadataDocument) -> PlatformStorageValue {
+    let (server, user) = (&metadata.normalized_server_url, &metadata.user_id);
+    let named = format!("bittery-known-before-v1\0{server}\0{user}");
+    PlatformStorageValue::KnownBefore(hex::encode(Sha256::digest(named)))
 }
 
 fn account_key(
@@ -460,6 +395,14 @@ pub(crate) struct LastActivityDocument {
     at_ms: u64,
 }
 
+/// The latest time that this Device has seen since somebody typed the master password.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct LatestTimeDocument {
+    version: u32,
+    at_ms: u64,
+}
+
 /// Wrong master passwords in a row on this Device. Every process and tab counts here.
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
@@ -583,31 +526,16 @@ impl AccountMetadataDocument {
 }
 
 /// The master unlock key, wrapped, and the Device key that opens it. Both exist only while biometric
-/// unlock is on for the Account. Where the system binds a key to biometrics, the Device key is here only
-/// as that key sealed it.
-#[derive(Clone, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+/// unlock is on for the Account. The Device key is here only as the key behind biometrics sealed it.
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct BiometricUnlockDocument {
-    #[zeroize(skip)]
     version: u32,
-    #[zeroize(skip)]
     pub(crate) account_id: AccountId,
-    #[zeroize(skip)]
     pub(crate) incarnation: Incarnation,
-    #[zeroize(skip)]
     #[serde(deserialize_with = "deserialize_object")]
     pub(crate) encrypted_master_unlock_key: bittery_crypto_core::EncryptedData,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    device_key: Option<SecretBytes32>,
-    #[zeroize(skip)]
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    sealed_device_key: Option<String>,
-}
-
-/// The Device key as it is stored.
-pub(crate) enum StoredDeviceKey<'a> {
-    Plain(&'a [u8; 32]),
-    Sealed(Vec<u8>),
+    sealed_device_key: String,
 }
 
 impl BiometricUnlockDocument {
@@ -615,41 +543,24 @@ impl BiometricUnlockDocument {
         account_id: AccountId,
         incarnation: Incarnation,
         encrypted_master_unlock_key: bittery_crypto_core::EncryptedData,
-        device_key: [u8; 32],
+        sealed_device_key: &[u8],
     ) -> Result<Self, RuntimeError> {
         let document = Self {
             version: DOCUMENT_VERSION,
             account_id,
             incarnation,
             encrypted_master_unlock_key,
-            device_key: Some(SecretBytes32::new(device_key)),
-            sealed_device_key: None,
+            sealed_device_key: BASE64.encode(sealed_device_key),
         };
         document.validate()?;
         Ok(document)
     }
 
-    pub(crate) fn device_key(&self) -> Result<StoredDeviceKey<'_>, RuntimeError> {
-        match (&self.device_key, &self.sealed_device_key) {
-            (Some(key), None) => Ok(StoredDeviceKey::Plain(key)),
-            (None, Some(sealed)) => BASE64
-                .decode(sealed)
-                .ok()
-                .filter(|sealed| !sealed.is_empty())
-                .map(StoredDeviceKey::Sealed)
-                .ok_or_else(|| RuntimeError::invariant("sealed Device key is invalid")),
-            _ => Err(RuntimeError::invariant(
-                "biometric unlock needs exactly one Device key",
-            )),
-        }
-    }
-
-    /// The same with its Device key as the system sealed it.
-    pub(crate) fn with_sealed_device_key(&self, sealed: &[u8]) -> Self {
-        let mut document = self.clone();
-        document.device_key = None;
-        document.sealed_device_key = Some(BASE64.encode(sealed));
-        document
+    pub(crate) fn sealed_device_key(&self) -> Result<Vec<u8>, RuntimeError> {
+        let sealed = BASE64.decode(&self.sealed_device_key).ok();
+        sealed
+            .filter(|sealed| !sealed.is_empty())
+            .ok_or_else(|| RuntimeError::invariant("sealed Device key is invalid"))
     }
 
     fn validate(&self) -> Result<(), RuntimeError> {
@@ -669,7 +580,7 @@ impl BiometricUnlockDocument {
                 "encrypted master unlock key algorithm is unsupported",
             ));
         }
-        self.device_key().map(|_| ())
+        self.sealed_device_key().map(|_| ())
     }
 }
 
@@ -764,6 +675,7 @@ map_only_serde!(
     AccountLocalSecurityDocument,
     LocalSecurityDocument,
     LastActivityDocument,
+    LatestTimeDocument,
     WrongPasswordsDocument,
     AccountMetadataDocument,
     BiometricUnlockDocument,
@@ -1239,6 +1151,26 @@ impl PlatformStorage {
         .await
     }
 
+    pub(crate) async fn load_latest_time(&self) -> Result<Option<u64>, RuntimeError> {
+        self.load_document(
+            PlatformStorageValue::LatestTime,
+            |value: &LatestTimeDocument| require_version(value.version, "Latest time"),
+        )
+        .await
+        .map(|document| document.map(|value| value.at_ms))
+    }
+
+    pub(crate) async fn store_latest_time(&self, at_ms: u64) -> Result<(), RuntimeError> {
+        self.store_document(
+            PlatformStorageValue::LatestTime,
+            &LatestTimeDocument {
+                version: DOCUMENT_VERSION,
+                at_ms,
+            },
+        )
+        .await
+    }
+
     pub(crate) async fn load_wrong_passwords(
         &self,
         account_id: &AccountId,
@@ -1347,16 +1279,18 @@ impl PlatformStorage {
         Ok(())
     }
 
+    /// One that this version cannot use counts as missing, because a new sign-in makes up for both.
     pub(crate) async fn load_account_metadata(
         &self,
         account_id: &AccountId,
         incarnation: &Incarnation,
     ) -> Result<Option<AccountMetadataDocument>, RuntimeError> {
-        self.load_document(
-            PlatformStorageValue::AccountMetadata(account_id.clone(), incarnation.clone()),
-            |value: &AccountMetadataDocument| value.validate_for(account_id, incarnation),
-        )
-        .await
+        let target = PlatformStorageValue::AccountMetadata(account_id.clone(), incarnation.clone());
+        let stored = self.get(target).await?;
+        let document = stored.and_then(|stored| serde_json::from_str(&stored).ok());
+        Ok(document
+            .map(|Object(document): Object<AccountMetadataDocument>| document)
+            .filter(|document| document.validate_for(account_id, incarnation).is_ok()))
     }
 
     pub(crate) async fn load_known_keys(
@@ -1403,6 +1337,37 @@ impl PlatformStorage {
             document,
         )
         .await
+    }
+
+    /// Something that cannot be read is worth no more than nothing. The sign-in goes on without it.
+    pub(crate) async fn load_known_before(
+        &self,
+        metadata: &AccountMetadataDocument,
+    ) -> Result<Option<crate::known_keys::KnownBefore>, RuntimeError> {
+        let validate = |value: &crate::known_keys::KnownBefore| {
+            let is_valid = value.is_valid().then_some(());
+            is_valid.ok_or_else(|| RuntimeError::invariant("what was known before is invalid"))
+        };
+        let document = self.load_document(known_before(metadata), validate).await;
+        match document {
+            Err(error) if error.code == RuntimeErrorCode::InvariantViolation => Ok(None),
+            document => document,
+        }
+    }
+
+    pub(crate) async fn store_known_before(
+        &self,
+        metadata: &AccountMetadataDocument,
+        document: &crate::known_keys::KnownBefore,
+    ) -> Result<(), RuntimeError> {
+        self.store_document(known_before(metadata), document).await
+    }
+
+    pub(crate) async fn remove_known_before(
+        &self,
+        metadata: &AccountMetadataDocument,
+    ) -> Result<(), RuntimeError> {
+        self.delete(known_before(metadata)).await
     }
 
     pub(crate) async fn load_account_metadata_for_authentication(
@@ -1961,11 +1926,7 @@ mod tests {
     }
 
     fn kdf_profile() -> bittery_crypto_core::KdfProfile {
-        bittery_crypto_core::KdfProfile {
-            schema_version: 1,
-            algorithm: "pbkdf2-sha256".into(),
-            iterations: 600_000,
-        }
+        bittery_crypto_core::current_kdf_profile()
     }
 
     fn metadata(account_id: &str, generation: &str) -> AccountMetadataDocument {
@@ -2007,7 +1968,7 @@ mod tests {
                 iv: "iv".into(),
                 algorithm: "AES-GCM-AAD-V1".into(),
             },
-            [7; 32],
+            b"sealed",
         )
         .expect("biometric unlock must be valid")
     }
@@ -2091,26 +2052,26 @@ mod tests {
         let mut positional_kdf = metadata.clone();
         positional_kdf["pinnedKdfProfile"] = positional(
             &metadata["pinnedKdfProfile"],
-            &["schemaVersion", "algorithm", "iterations"],
+            &[
+                "schemaVersion",
+                "algorithm",
+                "memoryKib",
+                "iterations",
+                "parallelism",
+            ],
         );
         assert!(serde_json::from_value::<AccountMetadataDocument>(positional_kdf).is_err());
 
-        // Exactly one Device key: as it is, or as the system sealed it.
-        let sealed = biometric_unlock_document().with_sealed_device_key(b"sealed");
-        sealed.validate().unwrap();
-        let sealed = serde_json::to_value(sealed).unwrap();
-        assert!(sealed.get("deviceKey").is_none());
-        let mut both = sealed.clone();
-        both["deviceKey"] = biometric_unlock["deviceKey"].clone();
-        let mut none = sealed;
-        none.as_object_mut().unwrap().remove("sealedDeviceKey");
-        for invalid in [both, none] {
-            let document: BiometricUnlockDocument = serde_json::from_value(invalid).unwrap();
-            assert!(document.validate().is_err());
-        }
-
-        // The array itself remains the intended representation for fixed key bytes.
-        assert!(serde_json::from_value::<BiometricUnlockDocument>(biometric_unlock).is_ok());
+        // Never a Device key that nothing has sealed.
+        let mut open = biometric_unlock.clone();
+        open["deviceKey"] = serde_json::json!(vec![7; 32]);
+        assert!(serde_json::from_value::<BiometricUnlockDocument>(open.clone()).is_err());
+        open.as_object_mut().unwrap().remove("sealedDeviceKey");
+        assert!(serde_json::from_value::<BiometricUnlockDocument>(open).is_err());
+        let mut nothing = biometric_unlock;
+        nothing["sealedDeviceKey"] = "".into();
+        let nothing: BiometricUnlockDocument = serde_json::from_value(nothing).unwrap();
+        assert!(nothing.validate().is_err());
     }
 
     #[test]
@@ -2121,7 +2082,7 @@ mod tests {
         ))
         .is_err());
         assert!(serde_json::from_str::<AccountMetadataDocument>(
-            r#"{"version":1,"accountId":"account","incarnation":"generation","userId":"user","email":"user@example.com","name":"User","normalizedServerUrl":"https://example.test","teamName":null,"teamAvatarUrl":null,"secretKeyHint":"A3-TEST","addedAtMs":10,"lastActiveAtMs":20,"insecureTransportConfirmed":false,"pinnedKdfProfile":{"schemaVersion":1,"algorithm":"pbkdf2-sha256","algorithm":"pbkdf2-sha512","iterations":600000}}"#,
+            r#"{"version":1,"accountId":"account","incarnation":"generation","userId":"user","email":"user@example.com","name":"User","normalizedServerUrl":"https://example.test","teamName":null,"teamAvatarUrl":null,"secretKeyHint":"A3-TEST","addedAtMs":10,"lastActiveAtMs":20,"insecureTransportConfirmed":false,"pinnedKdfProfile":{"schemaVersion":2,"algorithm":"argon2id","algorithm":"argon2i","memoryKib":49152,"iterations":6,"parallelism":1}}"#,
         )
         .is_err());
     }
@@ -2182,17 +2143,10 @@ mod tests {
         fn assert_zeroize_on_drop<T: ZeroizeOnDrop>() {}
 
         assert_zeroize_on_drop::<SecretString>();
-        assert_zeroize_on_drop::<SecretBytes32>();
-        assert_zeroize_on_drop::<BiometricUnlockDocument>();
         assert_zeroize_on_drop::<QuickUnlockDocument>();
         assert_zeroize_on_drop::<CurrentSessionDocument>();
         assert_zeroize_on_drop::<PlatformStorageRequest>();
         assert_zeroize_on_drop::<PlatformStorageResponse>();
-
-        let mut biometric_unlock = biometric_unlock_document();
-        biometric_unlock.zeroize();
-        assert!(biometric_unlock.device_key.is_none());
-        assert_eq!(biometric_unlock.account_id, account("account"));
 
         let mut quick_unlock = quick_unlock_document().clone();
         quick_unlock.zeroize();
@@ -2239,32 +2193,25 @@ mod tests {
             r#"{"type":"set","area":"sessionSecret","key":"session","value":"request-secret","unexpected":true}"#,
         )
         .is_err());
-        assert_eq!(take_secret_drop_observations(), (1, 0));
+        assert_eq!(take_secret_drop_observations(), 1);
 
         assert!(serde_json::from_str::<PlatformStorageResponse>(
             r#"{"type":"value","value":"response-secret","unexpected":true}"#,
         )
         .is_err());
-        assert_eq!(take_secret_drop_observations(), (1, 0));
+        assert_eq!(take_secret_drop_observations(), 1);
 
         assert!(serde_json::from_str::<QuickUnlockDocument>(
             r#"{"version":1,"accountId":"account","incarnation":"generation","secretKey":"A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2","unexpected":true}"#,
         )
         .is_err());
-        assert_eq!(take_secret_drop_observations(), (1, 0));
+        assert_eq!(take_secret_drop_observations(), 1);
 
         assert!(serde_json::from_str::<CurrentSessionDocument>(
             r#"{"version":1,"accountId":"account","incarnation":"generation","token":"session-token","unexpected":true}"#,
         )
         .is_err());
-        assert_eq!(take_secret_drop_observations(), (1, 0));
-
-        let raw_biometric_unlock = format!(
-            r#"{{"version":1,"deviceKey":[{}],"unexpected":true}}"#,
-            ["7"; 32].join(",")
-        );
-        assert!(serde_json::from_str::<BiometricUnlockDocument>(&raw_biometric_unlock).is_err());
-        assert_eq!(take_secret_drop_observations(), (0, 1));
+        assert_eq!(take_secret_drop_observations(), 1);
     }
 
     #[test]
@@ -2281,7 +2228,7 @@ mod tests {
             r#"{"type":"set","area":"sessionSecret","key":"session","value":"{\"token\":\"request-secret\"}","#,
         ] {
             assert!(serde_json::from_str::<PlatformStorageRequest>(request).is_err());
-            assert_eq!(take_secret_drop_observations(), (1, 0));
+            assert_eq!(take_secret_drop_observations(), 1);
         }
 
         for response in [
@@ -2291,7 +2238,7 @@ mod tests {
             r#"{"type":"value","value":"{\"token\":\"response-secret\"}","#,
         ] {
             assert!(serde_json::from_str::<PlatformStorageResponse>(response).is_err());
-            assert_eq!(take_secret_drop_observations(), (1, 0));
+            assert_eq!(take_secret_drop_observations(), 1);
         }
     }
 
@@ -2302,13 +2249,13 @@ mod tests {
             r#"{"version":1,"accountId":"account","incarnation":"generation","secretKey":"A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2"}"#,
         )
         .is_err());
-        assert_eq!(take_secret_drop_observations(), (1, 0));
+        assert_eq!(take_secret_drop_observations(), 1);
 
         assert!(serde_json::from_str::<CurrentSessionDocument>(
             r#"{"version":1,"accountId":"account","incarnation":"generation","token":"session-token"}"#,
         )
         .is_err());
-        assert_eq!(take_secret_drop_observations(), (1, 0));
+        assert_eq!(take_secret_drop_observations(), 1);
     }
 
     #[tokio::test]
@@ -2356,7 +2303,7 @@ mod tests {
                 "iv": "iv",
                 "algorithm": "AES-GCM-AAD-V1",
             },
-            "deviceKey": vec![7; 32],
+            "sealedDeviceKey": "c2VhbGVk",
         });
         let quick_unlock = serde_json::json!({
             "version": 1,
@@ -2451,25 +2398,6 @@ mod tests {
 
     #[test]
     fn typed_secret_material_uses_the_unchanged_crypto_validators() {
-        let encoded =
-            serde_json::to_value(biometric_unlock_document()).expect("document must serialize");
-        assert_eq!(encoded["version"], DOCUMENT_VERSION);
-        assert_eq!(
-            encoded["deviceKey"]
-                .as_array()
-                .expect("Device key must be a byte array")
-                .len(),
-            32
-        );
-        for invalid_device_key in [
-            serde_json::json!(vec![7; 31]),
-            serde_json::json!("master-password-shaped-string"),
-        ] {
-            let mut document = encoded.clone();
-            document["deviceKey"] = invalid_device_key;
-            assert!(serde_json::from_value::<BiometricUnlockDocument>(document).is_err());
-        }
-
         let invalid_secret_key = QuickUnlockDocument::new(
             account("account"),
             incarnation("generation"),
@@ -2487,7 +2415,7 @@ mod tests {
                 iv: "iv".into(),
                 algorithm: "AES-GCM".into(),
             },
-            [7; 32],
+            b"sealed",
         );
         assert!(invalid_envelope.is_err());
 
@@ -2903,7 +2831,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn load_rejects_other_versions_and_cross_account_documents() {
+    async fn metadata_of_another_version_or_account_counts_as_missing() {
         for invalid in [
             {
                 let mut value = serde_json::to_value(metadata("account", "generation"))
@@ -2926,11 +2854,10 @@ mod tests {
                 });
             let storage = PlatformStorage::new(executor);
 
-            let error = storage
+            let loaded = storage
                 .load_account_metadata(&account("account"), &incarnation("generation"))
-                .await
-                .expect_err("invalid document must fail closed");
-            assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
+                .await;
+            assert_eq!(loaded, Ok(None));
         }
     }
 

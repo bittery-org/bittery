@@ -255,3 +255,50 @@ It no longer needs a Session of its own. Desktop and the Extension ship together
 no longer issues Sessions for the old handoff.
 
 - POST /api/v1/sessions/current/extension api path removed without deprecation
+
+## Argon2id, and a sign-in for one Server
+
+A profile of the derivation names the memory and the lanes, and a sign-in and a signup name the Server that they are for
+([ADR 0021](adr/0021-argon2id-and-a-sign-in-for-one-server.md)). Clients of before cannot sign in with an Account of now anyway.
+
+- POST /api/v1/auth/login-attempts added the new required request property `serverName`
+- POST /api/v1/auth/recovery-sessions/reset-password added the new required request property `kdfParams/memoryKib`
+- POST /api/v1/auth/recovery-sessions/reset-password added the new required request property `kdfParams/parallelism`
+- POST /api/v1/auth/signups added the new required request property `kdfParams/memoryKib`
+- POST /api/v1/auth/signups added the new required request property `kdfParams/parallelism`
+- POST /api/v1/auth/signups added the new required request property `serverName`
+- POST /api/v1/users/me/email-changes added the new required request property `kdfParams/memoryKib`
+- POST /api/v1/users/me/email-changes added the new required request property `kdfParams/parallelism`
+- POST /api/v1/users/me/password-changes added the new required request property `kdfParams/memoryKib`
+- POST /api/v1/users/me/password-changes added the new required request property `kdfParams/parallelism`
+- POST /api/v1/users/me/secret-key-rotations added the new required request property `kdfParams/memoryKib`
+- POST /api/v1/users/me/secret-key-rotations added the new required request property `kdfParams/parallelism`
+
+## A Session alone changes no credentials
+
+Each of these requests proves the master password itself, and the Server no longer asks how old the sign-in of the
+Session is ([SECURITY.md](../SECURITY.md#session-management)). Core sends the proof, and it ships with the Server.
+
+- POST /api/v1/users/me/email-change-codes added the new required request property `proof`
+- POST /api/v1/users/me/email-changes added the new required request property `proof`
+- POST /api/v1/users/me/password-changes added the new required request property `proof`
+- POST /api/v1/users/me/secret-key-rotations added the new required request property `proof`
+- PUT /api/v1/users/me/recovery-key added the new required request property `proof`
+
+## A Vault and a person have limits
+
+An Operation can be refused with `limit_reached`. Each Client is generated from the contract of its own Server.
+
+- DELETE /api/v1/items/{itemId} added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #9, subschema #12` to the response body `oneOf` list for the response status `200`
+- PATCH /api/v1/items/{itemId} added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #9, subschema #12` to the response body `oneOf` list for the response status `200`
+- PATCH /api/v1/items/{itemId}/favorite added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #9, subschema #12` to the response body `oneOf` list for the response status `200`
+- POST /api/v1/items/{itemId}/moves added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #9, subschema #12` to the response body `oneOf` list for the response status `200`
+- DELETE /api/v1/items/{itemId}/permanent added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #9, subschema #12` to the response body `oneOf` list for the response status `200`
+- POST /api/v1/items/{itemId}/restore added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #9, subschema #12` to the response body `oneOf` list for the response status `200`
+- POST /api/v1/items/{itemId}/share-links added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #9, subschema #12` to the response body `oneOf` list for the response status `200`
+- GET /api/v1/operations/{operationId} added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #9, subschema #12` to the response body `oneOf` list for the response status `200`
+- PUT /api/v1/vaults/{vaultId} added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #9, subschema #12` to the response body `oneOf` list for the response status `200`
+- POST /api/v1/vaults/{vaultId}/deletions added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #9, subschema #12` to the response body `oneOf` list for the response status `200`
+- POST /api/v1/vaults/{vaultId}/item-imports added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #9, subschema #12` to the response body `oneOf` list for the response status `200`
+- PUT /api/v1/vaults/{vaultId}/items/{itemId} added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #9, subschema #12` to the response body `oneOf` list for the response status `200`
+- POST /api/v1/vaults/{vaultId}/metadata-updates added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #9, subschema #12` to the response body `oneOf` list for the response status `200`

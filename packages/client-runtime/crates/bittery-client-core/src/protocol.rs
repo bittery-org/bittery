@@ -60,9 +60,7 @@ pub use logins::{
 };
 pub use made_passwords::MadePassword;
 pub use my_invitations::{MyInvitationAction, MyTeamInvitation};
-pub use passkeys::{
-    CreatedPasskey, NewPasskey, PasskeyAssertion, PasskeyChoice, PasskeyPlace, PasskeyUse,
-};
+pub use passkeys::{CreatedPasskey, PasskeyAssertion, PasskeyChoice, PasskeyPlace};
 #[cfg(feature = "mobile")]
 pub use password_report::{
     LeakProgress, PasswordGroup, PasswordProblem, PasswordReportProjection, Protects,
@@ -199,6 +197,13 @@ pub enum RuntimeRequest {
         account_id: AccountId,
         vault_id: String,
         key_id: String,
+    },
+    /// The person was shown these people and says that they belong in the Vault. Whoever they were not
+    /// shown is not confirmed by accident.
+    ConfirmVaultMembers {
+        account_id: AccountId,
+        vault_id: String,
+        user_ids: Vec<String>,
     },
     ListMyTeamInvitations {
         account_id: AccountId,
@@ -805,31 +810,6 @@ pub enum RuntimeRequest {
         item_id: String,
         link: crate::SecretString,
     },
-    /// The passkeys that a website may be signed in with, in every open Account. The host takes
-    /// `origin` from the browser or the system. Without `allowed` every one of them fits.
-    FindPasskeys {
-        origin: String,
-        #[serde(default)]
-        rp_id: Option<String>,
-        allowed: Vec<String>,
-    },
-    /// Where a new passkey could go: the Logins of this website, the one of the same user first, and
-    /// then a new Login in each Vault. Nothing that this person may only read.
-    FindPasskeyPlaces {
-        origin: String,
-        #[serde(default)]
-        rp_id: Option<String>,
-        user_name: String,
-    },
-    UsePasskey {
-        account_id: AccountId,
-        passkey: PasskeyUse,
-    },
-    /// Answers once the passkey is stored here.
-    CreatePasskey {
-        account_id: AccountId,
-        passkey: NewPasskey,
-    },
     /// The Logins for another app on the phone: those whose website names it, and those that the person
     /// wants for it.
     #[cfg(feature = "mobile")]
@@ -875,7 +855,7 @@ pub enum RuntimeRequest {
         item_id: String,
         package_name: String,
     },
-    /// `FindPasskeys` for whatever asks a phone.
+    /// The passkeys that a website or an app may be signed in with, in every open Account.
     #[cfg(feature = "mobile")]
     #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
     FindPhonePasskeys {
@@ -1206,7 +1186,8 @@ impl RuntimeRequest {
             | Self::RemoveTeamMember { account_id, .. }
             | Self::RemoveVaultMember { account_id, .. }
             | Self::ReplaceVaultKey { account_id, .. }
-            | Self::ConfirmVaultKey { account_id, .. } => Some(account_id),
+            | Self::ConfirmVaultKey { account_id, .. }
+            | Self::ConfirmVaultMembers { account_id, .. } => Some(account_id),
             Self::ListMyTeamInvitations { account_id }
             | Self::AcceptMyTeamInvitation { account_id, .. }
             | Self::DeclineMyTeamInvitation { account_id, .. } => Some(account_id),
@@ -1293,8 +1274,6 @@ impl RuntimeRequest {
             | Self::ReadTotpLink { .. }
             | Self::FindWhatToSave { .. }
             | Self::FillInNext { .. }
-            | Self::FindPasskeys { .. }
-            | Self::FindPasskeyPlaces { .. }
             | Self::QuickUnlockAccounts { .. }
             | Self::BiometricAvailability { .. }
             | Self::BiometricUnlockAccounts { .. }
@@ -1326,8 +1305,6 @@ impl RuntimeRequest {
             | Self::SetLoginAddress { account_id, .. }
             | Self::SetLoginPassword { account_id, .. }
             | Self::SetLoginCode { account_id, .. }
-            | Self::UsePasskey { account_id, .. }
-            | Self::CreatePasskey { account_id, .. }
             | Self::DuplicateItem { account_id, .. }
             | Self::SetItemFavorite { account_id, .. }
             | Self::NoteItemUsed { account_id, .. }
@@ -2306,14 +2283,18 @@ pub enum RuntimeResponse {
         vault_ids_due: Vec<String>,
         #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
         vaults_due_for_others: u32,
-        /// One of these Vaults kept its key because somebody is in it who was not in the list when the
-        /// person started. They look at the list first and then replace the key.
+        /// One of these Vaults kept its key because somebody is in it whom the person has not confirmed on
+        /// this Device. They look at the list first and then replace the key.
         members_changed: bool,
     },
     VaultKeyReplaced {
         vault_id: String,
     },
     VaultKeyConfirmed {
+        account_id: AccountId,
+        vault_id: String,
+    },
+    VaultMembersConfirmed {
         account_id: AccountId,
         vault_id: String,
     },
@@ -3337,6 +3318,10 @@ pub struct VaultMemberProjection {
     pub role: VaultRole,
     /// This is the person who looks at it.
     pub is_you: bool,
+    /// The Server lists them, and the person has not said on this Device that they belong here. The Vault
+    /// gets no new key until `ConfirmVaultMembers` names them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_unconfirmed: bool,
 }
 
 /// Who changed an Item last.
@@ -3835,6 +3820,9 @@ pub enum RuntimeErrorCode {
     ServerClosed,
     /// No request went out. Ask for the Server code again.
     ServerKeyMismatch,
+    /// The Server does not go by the address that this client uses, so it takes no sign-in here. Whoever runs it
+    /// has to name that address.
+    ServerNameUnknown,
     ReadOnly,
     /// The Server holds a newer key of the Vault. It changed nothing.
     VaultKeySuperseded,
@@ -3895,6 +3883,7 @@ impl RuntimeError {
             RuntimeErrorCode::RateLimited
                 | RuntimeErrorCode::ServerClosed
                 | RuntimeErrorCode::ServerKeyMismatch
+                | RuntimeErrorCode::ServerNameUnknown
         )
     }
 }

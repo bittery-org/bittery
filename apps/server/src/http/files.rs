@@ -77,6 +77,7 @@ async fn upload(State(state): State<AppState>, request: Request) -> StatusCode {
         Ok(()) => StatusCode::OK,
         Err(UploadError::NotWhole) => StatusCode::BAD_REQUEST,
         Err(UploadError::Twice) => StatusCode::CONFLICT,
+        Err(UploadError::Stored) => StatusCode::PRECONDITION_FAILED,
         Err(UploadError::Disk(error)) => {
             error!(%error, "An upload could not be written");
             StatusCode::INSUFFICIENT_STORAGE

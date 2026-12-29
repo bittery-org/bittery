@@ -15,7 +15,11 @@ The list shows each device’s name, app, browser, operating system, IP address,
 
 ## Add a device
 
-Below the list, you’ll find your full server address and a code you can scan with a phone. On the new device, sign in with your email address, Secret Key, and master password.
+**Running the server in Desktop?** Open **Settings → Access for other devices** on that computer and [allow access over your Wi-Fi](/docs/self-hosting/desktop). Use the link or QR code shown there. The local address on your Emergency Kit works only on the first computer.
+
+**Running a separate server?** Find the whole address and QR code below the device list.
+
+On another computer, choose **I have an address** and paste the whole link. Sign in with your email address, Secret Key and master password.
 
 Bittery then loads your items. If it says nothing is here yet, the server hasn’t sent them. Bittery tries again on its own. Your items aren’t gone.
 
@@ -43,4 +47,4 @@ Sessions last 24 hours on the web and 30 days in desktop and mobile apps. An act
 
 Your **master unlock key** exists in plain text only in memory. Depending on your device, you can unlock Bittery with a fingerprint or a Windows Hello PIN.
 
-While this option is on, Bittery stores an encrypted copy of the master unlock key and a separate device key to open it. Bittery doesn’t store your master password. The web app doesn’t store a copy of the master unlock key.
+While this option is on, Bittery stores an encrypted copy of the master unlock key and a separate device key to open it. Your system releases that device key only after you answer its prompt. Bittery doesn’t store your master password. The web app doesn’t store a copy of the master unlock key.

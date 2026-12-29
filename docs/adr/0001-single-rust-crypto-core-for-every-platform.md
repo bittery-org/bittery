@@ -1,17 +1,19 @@
-# All cryptography lives in one Rust core, compiled per platform
+# One Rust implementation of account and vault cryptography
 
-Every primitive — PBKDF2/HKDF derivation, `AES-GCM-AAD-V1`, SRP-6a, Secret Key generation, and what
-wraps a Vault key for a person ([ADR 0019](0019-vault-keys-for-people-use-x25519-and-ml-kem.md)) — is implemented once in `packages/crypto/core/crates/bittery-crypto-core`.
-Web runs the Runtime in a WASM worker. Desktop, Android and iOS run it natively.
-The Extension uses Desktop’s Runtime through the local browser connection
-([ADR 0004](0004-reachable-desktop-app-owns-lock-state.md)). The Rust server uses a direct
-crate dependency. No JavaScript
-implementation of any of it exists, not even as a fallback: a divergence between two
-implementations of the same format is unrecoverable once ciphertext is at rest, and
-per-platform crypto is where that divergence would appear first. (WebCrypto is used only
-where nothing of ours is encrypted — the TOTP HMAC in `packages/shared/src/totp.ts`, and
-checksums of files.)
+The [crypto core](../../packages/crypto/core/crates/bittery-crypto-core/src) defines the
+cryptographic formats shared by Bittery clients. It implements key derivation, SRP, encryption,
+vault key wrapping and the other primitives those formats require. The server uses the same
+crate for its part of the protocol.
 
-The cost is paid up front and knowingly — a Rust toolchain and platform build steps for
-every client (`packages/crypto/core/BUILD.md`), and a WASM payload for Web. See `SECURITY.md` § "All Crypto in
-Rust" for the binding table and the formats themselves.
+A second implementation per platform could silently produce data another device cannot open.
+We accept a Rust toolchain for each target and a WebAssembly build for the web app. Fixed
+[format vectors](../../packages/crypto/core/crates/bittery-crypto-core/src/format_vectors.rs)
+check that existing data stays readable.
+
+The [client runtime](0014-evolve-the-existing-product-around-a-shared-rust-runtime.md) calls
+the crate natively on Desktop, Android and iOS, and in a WebAssembly worker on Web. The
+[extension](0004-reachable-desktop-app-owns-lock-state.md) asks Desktop to perform browser actions.
+
+This decision concerns account and vault formats. Platform key stores, transport security,
+[one-time code display](../../packages/shared/src/totp.ts) and
+[server backup encryption](0020-one-container-brings-its-own-postgres.md) have distinct jobs.

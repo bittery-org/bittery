@@ -855,7 +855,8 @@ async fn the_items_of_a_vault_that_is_not_in_the_backup_go_where_the_person_says
     assert!(device.unsaved().is_empty());
 }
 
-/// The person chooses a place for what has none. An Item that waits for a key has one, so it stays.
+/// The person chooses a place for what has none. A Vault that waits for a key keeps its Items, and only then it
+/// turns out what the Server has lost of it.
 #[tokio::test]
 async fn an_item_whose_vault_waits_for_a_key_is_not_put_somewhere_else() {
     let device = device().await;
@@ -872,12 +873,22 @@ async fn an_item_whose_vault_waits_for_a_key_is_not_put_somewhere_else() {
     device.server.replace_key("shared", [41; 32]);
     device.wait_a_while().await;
     assert!(device.unconfirmed_key("shared").is_some());
-    assert_eq!(newer(&device), ["Door of today", "Plan"]);
+    assert_eq!(newer(&device), ["Plan"]);
 
-    assert_eq!(save_all(&device, Some(WORK)).await, (1, 1));
-    assert_eq!(newer(&device), ["Door of today"]);
+    assert_eq!(save_all(&device, Some(WORK)).await, (1, 0));
     device.deliver().await;
     assert_eq!(device.item("plan").unwrap().vault_id, WORK);
+    let door = device.item("door").unwrap();
+    assert_eq!((door.vault_id.as_str(), door.unsaved), ("shared", None));
+
+    let confirm = RuntimeRequest::ConfirmVaultKey {
+        account_id: account(),
+        vault_id: "shared".into(),
+        key_id: device.unconfirmed_key("shared").unwrap(),
+    };
+    device.request(confirm).await.unwrap();
+    device.settle().await;
+    assert_eq!(newer(&device), ["Door of today"]);
 }
 
 /// It is not lost, because the Server still says the same, or because the person did not want it.
@@ -1008,6 +1019,144 @@ async fn an_older_version_of_an_item_is_not_taken_over_in_silence() {
         assert!(device.unsaved()[0].is_question);
         assert_eq!(titles(&device), ["Mail", "Wiki"]);
     }
+}
+
+/// The number of an Item is only a number. What its content was sealed as is bound to the content, so an old
+/// content is still an old one under a new number.
+#[tokio::test]
+async fn an_older_content_under_a_new_number_is_not_taken_over_in_silence() {
+    for hears_of_it in [true, false] {
+        let device = device().await;
+        let old = device.server.state().items[0].clone();
+        device.accept(device.edit("mail", "Mail of today")).await;
+        device.deliver().await;
+        device.wait_a_while().await;
+        device.server.change(|state| {
+            let version = state.items[0].version + 1;
+            state.items[0] = old;
+            state.items[0].version = version;
+            if hears_of_it {
+                state.event("item_updated", "item", "mail", Some(HOME));
+            } else {
+                let cursor = state.last_event();
+                state.forgotten_cursors.push(cursor);
+            }
+        });
+        device.server.hint();
+        device.wait_a_while().await;
+
+        assert_eq!(newer(&device), ["Mail of today"], "{hears_of_it}");
+        assert_eq!(titles(&device), ["Mail", "Wiki"]);
+    }
+}
+
+/// The Server says what lies in the Trash. So that does not mean that the person does not miss it.
+#[tokio::test]
+async fn a_way_through_the_trash_brings_no_older_content_in_silence() {
+    for stays_there in [true, false] {
+        let device = device().await;
+        let old = device.server.state().items[0].clone();
+        device.accept(device.edit("mail", "Mail of today")).await;
+        device.deliver().await;
+        device.wait_a_while().await;
+        for step in ["trash", "older", "back"] {
+            device.server.change(|state| {
+                let version = state.items[0].version + 1;
+                let trashed_at = Some("2026-08-22T10:00:00.000Z".to_owned());
+                match step {
+                    "trash" => state.items[0].deleted_at = trashed_at,
+                    "older" => {
+                        state.items[0] = old.clone();
+                        state.items[0].deleted_at = trashed_at.filter(|_| stays_there);
+                    }
+                    _ => state.items[0].deleted_at = None,
+                }
+                state.items[0].version = version;
+                state.event("item_updated", "item", "mail", Some(HOME));
+            });
+            device.server.hint();
+            device.wait_a_while().await;
+        }
+        assert_eq!(newer(&device), ["Mail of today"], "{stays_there}");
+    }
+}
+
+/// Two people have changed the same version. An honest Server takes one of them, and never another one under its numbers.
+#[tokio::test]
+async fn another_content_under_the_same_numbers_is_not_taken_over_in_silence() {
+    for hears_of_it in [true, false] {
+        let device = device().await;
+        device.accept(device.edit("mail", "Mail of today")).await;
+        device.deliver().await;
+        device.wait_a_while().await;
+        device.server.change(|state| {
+            let key = state.vault_mut(HOME).key;
+            seal_item(&mut state.items[0], &login("Rival"), &key);
+            if hears_of_it {
+                state.event("item_updated", "item", "mail", Some(HOME));
+            } else {
+                let cursor = state.last_event();
+                state.forgotten_cursors.push(cursor);
+            }
+        });
+        device.server.hint();
+        device.wait_a_while().await;
+        assert_eq!(newer(&device), ["Mail of today"], "{hears_of_it}");
+    }
+}
+
+/// It says that it has taken the edit, and has the one of somebody else under that number.
+#[tokio::test]
+async fn an_edit_that_lost_against_another_is_not_called_saved() {
+    let device = device().await;
+    device.server.change(|state| {
+        let key = state.vault_mut(HOME).key;
+        let item = &mut state.items[0];
+        item.encryption_version = item.version + 1;
+        seal_item(item, &login("Rival"), &key);
+        state.keeps_old_content = true;
+    });
+    device.accept(device.edit("mail", "Mail of today")).await;
+    device.deliver().await;
+    device.wait_a_while().await;
+    assert_eq!(newer(&device), ["Mail of today"]);
+}
+
+/// After a restore the number says nothing about what an Item was built on, however often somebody has changed it since.
+#[tokio::test]
+async fn an_own_edit_is_asked_about_whatever_others_wrote_since_the_restore() {
+    for edits in [1, 2, 3] {
+        let device = device().await;
+        let backup = device.server.state().backup();
+        device.accept(device.edit("mail", "Mail of today")).await;
+        device.deliver().await;
+        device.wait_a_while().await;
+        device.lock().await;
+        device.server.change(|state| state.restore(&backup));
+        for number in 0..edits {
+            let rival = login(&format!("Rival {number}"));
+            device.server.edit_item("mail", &rival);
+        }
+        unlock_again(&device).await;
+        assert_eq!(newer(&device), ["Mail of today"], "{edits}");
+    }
+}
+
+/// The Server says that it has taken an edit, and still has what was there before.
+#[tokio::test]
+async fn an_edit_that_the_server_only_claims_to_have_is_not_lost_in_silence() {
+    let device = device().await;
+    let old = device.server.state().items[0].clone();
+    device.server.change(|state| state.keeps_old_content = true);
+    device.accept(device.edit("mail", "Mail of today")).await;
+    device.deliver().await;
+    device.wait_a_while().await;
+    let there = device.server.state().items[0].clone();
+    assert_eq!(there.encrypted_data, old.encrypted_data);
+    assert_eq!(there.version, old.version + 1);
+
+    assert_eq!(newer(&device), ["Mail of today"]);
+    assert_eq!(titles(&device), ["Mail", "Wiki"]);
 }
 
 /// Everything that raises or keeps a version, while a second Device looks on and while it does not.

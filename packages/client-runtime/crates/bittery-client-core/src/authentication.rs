@@ -2,32 +2,20 @@ use crate::{
     auth_http::AuthHttpClient,
     server_address::DoorSecret,
     server_contract::{
-        AuthVaultKeyResponse, FinishLoginRequest, LoginUserResponse, StartLoginRequest,
-        TravelModeResponse,
+        AuthVaultKeyResponse, FinishLoginRequest, LoginUserResponse, PasswordProofRequest,
+        StartLoginRequest, TravelModeResponse,
     },
     RequestCancellation, RuntimeError, RuntimeErrorCode,
 };
 use bittery_crypto_core::{
-    derive_keys, validate_kdf_profile, validate_secret_key, CryptoError, KdfProfile, SrpClient,
+    derive_keys, normalize_email,
+    srp6a::{Ephemeral, Session},
+    validate_kdf_profile, validate_secret_key, KdfProfile, SrpClient,
 };
 use zeroize::Zeroizing;
 
-const SRP_USERNAME: &str = "";
-
 pub(crate) fn srp_client() -> SrpClient {
     SrpClient::default()
-}
-
-/// The SRP password is the auth key read as lossy UTF-8, as the Web client has always done it.
-/// `None` keeps SHA-256's default of 310,000 PBKDF2 iterations.
-pub(crate) fn srp_private_key(
-    srp: &SrpClient,
-    salt: &str,
-    auth_key: &[u8; 32],
-) -> Result<Zeroizing<String>, CryptoError> {
-    let password = Zeroizing::new(String::from_utf8_lossy(auth_key).into_owned());
-    srp.derive_safe_private_key(salt, &password, None)
-        .map(Zeroizing::new)
 }
 
 /// Credentials and local downgrade evidence for one complete authentication ceremony.
@@ -36,6 +24,8 @@ pub(crate) struct AuthenticationInput<'input> {
     pub(crate) master_password: &'input str,
     pub(crate) secret_key: &'input str,
     pub(crate) pinned_kdf_profile: Option<&'input KdfProfile>,
+    /// The Session that this Device has already. The Server does not count what strangers do against it.
+    pub(crate) session: Option<&'input str>,
 }
 
 /// A result is constructible only after every remote proof and authenticated follow-up succeeds.
@@ -44,6 +34,7 @@ pub(crate) struct VerifiedAuthentication {
     pub(crate) normalized_server_url: String,
     pub(crate) door: Option<DoorSecret>,
     pub(crate) kdf_profile: KdfProfile,
+    pub(crate) auth_key: Zeroizing<[u8; 32]>,
     pub(crate) master_unlock_key: Zeroizing<[u8; 32]>,
     pub(crate) token: Zeroizing<String>,
     pub(crate) session_id: String,
@@ -57,8 +48,9 @@ pub(crate) struct VerifiedAuthentication {
 pub(crate) struct PreparedPasswordProof {
     pub(crate) attempt_id: String,
     pub(crate) client_public_key: String,
-    client_session: bittery_crypto_core::srp6a::Session,
+    client_session: Session,
     kdf_profile: KdfProfile,
+    auth_key: Zeroizing<[u8; 32]>,
     master_unlock_key: Zeroizing<[u8; 32]>,
     srp: SrpClient,
 }
@@ -72,6 +64,86 @@ impl PreparedPasswordProof {
 /// As `SECURITY.md` says.
 const MIN_SALT_BYTES: usize = 16;
 
+/// What the Server answers to the beginning of a sign-in, with what the proof needs of this side.
+struct Challenge {
+    srp: SrpClient,
+    server_name: String,
+    client_ephemeral: Ephemeral,
+    attempt_id: String,
+    salt: String,
+    server_public_key: String,
+    kdf_profile: KdfProfile,
+}
+
+impl Challenge {
+    async fn ask_for(
+        http: &AuthHttpClient<'_>,
+        email: &str,
+        session: Option<&str>,
+        cancellation: RequestCancellation,
+    ) -> Result<Self, RuntimeError> {
+        let srp = srp_client();
+        // The proof is for this Server alone, so one that only passes it on gets nowhere with it.
+        let server_name = http.server_name();
+        let client_ephemeral = srp.generate_ephemeral();
+        let attempt = http
+            .start_login(
+                &StartLoginRequest {
+                    email: email.to_owned(),
+                    client_public_key: client_ephemeral.public.clone(),
+                    server_name: server_name.clone(),
+                },
+                session,
+                cancellation.clone(),
+            )
+            .await?;
+        ensure_not_cancelled(&cancellation)?;
+
+        // Checked conversion is part of treating the Server profile as untrusted wire input.
+        let number = |value: i32| {
+            u32::try_from(value)
+                .map_err(|_| authentication_failure("Server KDF profile is invalid"))
+        };
+        Ok(Self {
+            srp,
+            server_name,
+            client_ephemeral,
+            attempt_id: attempt.attempt_id,
+            salt: attempt.salt,
+            server_public_key: attempt.server_public_key,
+            kdf_profile: KdfProfile {
+                schema_version: number(attempt.kdf_params.schema_version)?,
+                algorithm: attempt.kdf_params.algorithm,
+                memory_kib: number(attempt.kdf_params.memory_kib)?,
+                iterations: number(attempt.kdf_params.iterations)?,
+                parallelism: number(attempt.kdf_params.parallelism)?,
+            },
+        })
+    }
+
+    fn prove(&self, auth_key: &[u8; 32]) -> Result<Session, RuntimeError> {
+        // Whitespace is no digit here, so the length says how many bytes there are.
+        let is_salt = self.salt.len() >= 2 * MIN_SALT_BYTES
+            && self.salt.bytes().all(|digit| digit.is_ascii_hexdigit());
+        if !is_salt {
+            return Err(authentication_failure("SRP challenge is invalid"));
+        }
+        let private_key = self
+            .srp
+            .private_key_of(&self.salt, auth_key)
+            .map_err(|_| authentication_failure("SRP challenge is invalid"))?;
+        self.srp
+            .derive_session(
+                &self.client_ephemeral.secret,
+                &self.server_public_key,
+                &self.salt,
+                &self.server_name,
+                &private_key,
+            )
+            .map_err(|_| authentication_failure("SRP challenge is invalid"))
+    }
+}
+
 pub(crate) async fn prepare_password_proof(
     http: &AuthHttpClient<'_>,
     input: AuthenticationInput<'_>,
@@ -83,28 +155,9 @@ pub(crate) async fn prepare_password_proof(
     }
     ensure_not_cancelled(&cancellation)?;
 
-    let srp = srp_client();
-    let client_ephemeral = srp.generate_ephemeral();
-    let attempt = http
-        .start_login(
-            &StartLoginRequest {
-                email: input.email.to_owned(),
-                client_public_key: client_ephemeral.public.clone(),
-            },
-            cancellation.clone(),
-        )
-        .await?;
-    ensure_not_cancelled(&cancellation)?;
-
-    // Checked conversion is part of treating the Server profile as untrusted wire input.
-    let kdf_profile = KdfProfile {
-        schema_version: u32::try_from(attempt.kdf_params.schema_version)
-            .map_err(|_| authentication_failure("Server KDF profile is invalid"))?,
-        algorithm: attempt.kdf_params.algorithm,
-        iterations: u32::try_from(attempt.kdf_params.iterations)
-            .map_err(|_| authentication_failure("Server KDF profile is invalid"))?,
-    };
-    validate_kdf_profile(&kdf_profile, input.pinned_kdf_profile)
+    let challenge =
+        Challenge::ask_for(http, input.email, input.session, cancellation.clone()).await?;
+    validate_kdf_profile(&challenge.kdf_profile, input.pinned_kdf_profile)
         .map_err(|_| authentication_failure("Server KDF profile is invalid"))?;
     ensure_not_cancelled(&cancellation)?;
 
@@ -112,37 +165,43 @@ pub(crate) async fn prepare_password_proof(
         input.master_password,
         input.secret_key,
         input.email,
-        &kdf_profile,
+        &challenge.kdf_profile,
     )
     .map_err(|_| authentication_failure("Account keys could not be derived"))?;
     ensure_not_cancelled(&cancellation)?;
 
-    // Whitespace is no digit here, so the length says how many bytes there are.
-    let is_salt = attempt.salt.len() >= 2 * MIN_SALT_BYTES
-        && attempt.salt.bytes().all(|digit| digit.is_ascii_hexdigit());
-    if !is_salt {
-        return Err(authentication_failure("SRP challenge is invalid"));
-    }
-    let private_key = srp_private_key(&srp, &attempt.salt, &derived.auth_key)
-        .map_err(|_| authentication_failure("SRP challenge is invalid"))?;
-    let client_session = srp
-        .derive_session(
-            &client_ephemeral.secret,
-            &attempt.server_public_key,
-            &attempt.salt,
-            SRP_USERNAME,
-            &private_key,
-        )
-        .map_err(|_| authentication_failure("SRP challenge is invalid"))?;
+    let client_session = challenge.prove(&derived.auth_key)?;
     ensure_not_cancelled(&cancellation)?;
 
     Ok(PreparedPasswordProof {
-        attempt_id: attempt.attempt_id,
-        client_public_key: client_ephemeral.public.clone(),
+        attempt_id: challenge.attempt_id,
+        client_public_key: challenge.client_ephemeral.public.clone(),
         client_session,
-        kdf_profile,
+        kdf_profile: challenge.kdf_profile,
+        auth_key: Zeroizing::new(derived.auth_key),
         master_unlock_key: Zeroizing::new(derived.master_unlock_key),
-        srp,
+        srp: challenge.srp,
+    })
+}
+
+/// Proves the master password for one more request, with the auth key of the sign-in before it. A proof counts once, and
+/// deriving the key again would take as long as the first time.
+pub(crate) async fn prove_again(
+    http: &AuthHttpClient<'_>,
+    email: &str,
+    session: &str,
+    kdf_profile: &KdfProfile,
+    auth_key: &[u8; 32],
+    cancellation: RequestCancellation,
+) -> Result<PasswordProofRequest, RuntimeError> {
+    let challenge = Challenge::ask_for(http, email, Some(session), cancellation).await?;
+    if challenge.kdf_profile != *kdf_profile {
+        return Err(authentication_failure("Server KDF profile is invalid"));
+    }
+    Ok(PasswordProofRequest {
+        client_proof: challenge.prove(auth_key)?.proof.clone(),
+        client_public_key: challenge.client_ephemeral.public.clone(),
+        attempt_id: challenge.attempt_id,
     })
 }
 
@@ -164,6 +223,7 @@ pub(crate) async fn try_authenticate(
     input: AuthenticationInput<'_>,
     cancellation: RequestCancellation,
 ) -> Result<Option<VerifiedAuthentication>, RuntimeError> {
+    let AuthenticationInput { email, session, .. } = input;
     let prepared = prepare_password_proof(http, input, cancellation.clone()).await?;
     let Some(finish) = http
         .finish_login(
@@ -172,6 +232,7 @@ pub(crate) async fn try_authenticate(
                 client_public_key: prepared.client_public_key.clone(),
                 client_proof: prepared.client_proof().to_owned(),
             },
+            session,
             cancellation.clone(),
         )
         .await?
@@ -190,6 +251,10 @@ pub(crate) async fn try_authenticate(
             &finish.server_proof,
         )
         .map_err(|_| authentication_failure("Server SRP proof is invalid"))?;
+    // It is stored, and the next sign-in derives the keys with it.
+    if normalize_email(&finish.user.email) != normalize_email(email) {
+        return Err(authentication_failure("Server names another email address"));
+    }
     ensure_not_cancelled(&cancellation)?;
 
     let vault_keys = http
@@ -202,6 +267,7 @@ pub(crate) async fn try_authenticate(
         normalized_server_url: http.normalized_server_url(),
         door: http.door().cloned(),
         kdf_profile: prepared.kdf_profile,
+        auth_key: prepared.auth_key,
         master_unlock_key: prepared.master_unlock_key,
         token,
         session_id: finish.session_id,
@@ -249,6 +315,7 @@ mod tests {
     const EMAIL: &str = "alice@example.test";
     const PASSWORD: &str = "correct horse battery staple";
     const SECRET_KEY: &str = "A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2";
+    const SERVER_NAME: &str = "origin:https://vault.example.test";
     const SALT: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
 
     struct ScriptedExecutor {
@@ -308,9 +375,7 @@ mod tests {
             let srp = SrpClient::default();
             let server = SrpServer::default();
             let derived = derive_keys(PASSWORD, SECRET_KEY, EMAIL, &kdf_profile).unwrap();
-            let password = Zeroizing::new(String::from_utf8_lossy(&derived.auth_key).into_owned());
-            let private_key =
-                Zeroizing::new(srp.derive_safe_private_key(SALT, &password, None).unwrap());
+            let private_key = srp.private_key_of(SALT, &derived.auth_key).unwrap();
             let verifier = srp.derive_verifier(&private_key).unwrap();
             let server_ephemeral = server.generate_ephemeral(&verifier).unwrap();
             Self {
@@ -350,7 +415,9 @@ mod tests {
                         "attemptId": "attempt-1",
                         "kdfParams": {
                             "algorithm": self.kdf_profile.algorithm,
+                            "memoryKib": self.kdf_profile.memory_kib,
                             "iterations": self.kdf_profile.iterations,
+                            "parallelism": self.kdf_profile.parallelism,
                             "schemaVersion": self.kdf_profile.schema_version
                         },
                         "salt": SALT,
@@ -369,7 +436,7 @@ mod tests {
                         &state.server_ephemeral.secret,
                         public,
                         SALT,
-                        SRP_USERNAME,
+                        SERVER_NAME,
                         &state.verifier,
                         proof,
                     )
@@ -418,6 +485,7 @@ mod tests {
             master_password: PASSWORD,
             secret_key: SECRET_KEY,
             pinned_kdf_profile,
+            session: None,
         }
     }
 
@@ -517,13 +585,49 @@ mod tests {
                 &state.server_ephemeral.secret,
                 &proof.client_public_key,
                 SALT,
-                SRP_USERNAME,
+                SERVER_NAME,
                 &state.verifier,
                 &proof.client_session.proof,
             )
             .expect("the unchanged Server verifier must accept the prepared proof");
         fn requires_zeroizing_muk(_: &Zeroizing<[u8; 32]>) {}
         requires_zeroizing_muk(&proof.master_unlock_key);
+    }
+
+    /// It takes no password, so nothing is derived a second time.
+    #[tokio::test]
+    async fn the_auth_key_of_a_sign_in_proves_the_password_once_more() {
+        let profile = current_kdf_profile();
+        let executor = Arc::new(RealSrpExecutor::new(profile.clone(), false));
+        let (transport, server_url) = client(executor.clone());
+        let http = AuthHttpClient::new(&transport, &server_url, false, metadata()).unwrap();
+        let never = RequestCancellation::new;
+        let verified = authenticate(&http, input(None), never()).await.unwrap();
+
+        let again = prove_again(&http, EMAIL, "token", &profile, &verified.auth_key, never()).await;
+
+        let again = again.unwrap();
+        let first = request_body(&executor.requests()[0]);
+        assert_ne!(first["clientPublicKey"], again.client_public_key);
+        let is_right = {
+            let state = executor.state.lock().unwrap();
+            let checked = state.server.derive_session(
+                &state.server_ephemeral.secret,
+                &again.client_public_key,
+                SALT,
+                SERVER_NAME,
+                &state.verifier,
+                &again.client_proof,
+            );
+            checked.is_ok()
+        };
+        assert!(is_right);
+        let another = KdfProfile {
+            iterations: profile.iterations + 1,
+            ..profile
+        };
+        let other = prove_again(&http, EMAIL, "token", &another, &verified.auth_key, never()).await;
+        assert!(other.is_err());
     }
 
     #[tokio::test]
@@ -621,13 +725,15 @@ mod tests {
         let pinned = current_kdf_profile();
         for kdf in [
             json!({
-                "algorithm": "pbkdf2-sha256",
-                "iterations": -1,
-                "schemaVersion": 1
+                "algorithm": "argon2id", "memoryKib": 49152, "iterations": -1, "parallelism": 1,
+                "schemaVersion": 2
             }),
             json!({
-                "algorithm": "pbkdf2-sha256",
-                "iterations": 600000,
+                "algorithm": "argon2id", "memoryKib": 1024, "iterations": 6, "parallelism": 1,
+                "schemaVersion": 2
+            }),
+            json!({
+                "algorithm": "argon2id", "memoryKib": 49152, "iterations": 6, "parallelism": 1,
                 "schemaVersion": -1
             }),
         ] {
@@ -647,7 +753,9 @@ mod tests {
         };
         let executor = Arc::new(ScriptedExecutor::new(vec![start_response(json!({
             "algorithm": pinned.algorithm,
+            "memoryKib": pinned.memory_kib,
             "iterations": pinned.iterations,
+            "parallelism": pinned.parallelism,
             "schemaVersion": pinned.schema_version
         }))]));
         let (transport, server_url) = client(executor.clone());
@@ -704,7 +812,9 @@ mod tests {
             let profile = current_kdf_profile();
             json!({
                 "algorithm": profile.algorithm,
+                "memoryKib": profile.memory_kib,
                 "iterations": profile.iterations,
+                "parallelism": profile.parallelism,
                 "schemaVersion": profile.schema_version
             })
         };

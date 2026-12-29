@@ -140,7 +140,7 @@ struct VaultHead: View {
 
 	/// Somebody lost access, and the Vault needs a new key.
 	@ViewBuilder private var rotation: some View {
-		let strangers = deeds.memory.strangers(in: vault)
+		let strangers = vault.strangers
 		if strangers.isEmpty {
 			VaultNotice(sign: .lucideKeyRound, title: .vaultKeyNoticeTitle, text: .vaultKeyNoticeDescription) {
 				Button { Task { await deeds.replaceKey(of: vault, onLook: onMembers) } } label: { Text(.vaultKeyNoticeActionReplace) }

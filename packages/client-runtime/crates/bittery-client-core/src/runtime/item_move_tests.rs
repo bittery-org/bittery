@@ -9,6 +9,7 @@ use crate::{
 };
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use bittery_crypto_core::{
+    attachment_blob::{AttachmentBlobEncryptor, AttachmentBlobScope},
     decrypt_with_aad, encrypt_vault_key_with_muk, encrypt_with_aad, rewrap_attachment_key,
     AadContext, EncryptedData, VaultKeyWrapContext,
 };
@@ -58,13 +59,11 @@ fn uploaded_file(id: &str, name: &str) -> AuthorityAttachmentRecord {
 
 /// The stored object. No test replaces it: a Move must not need that.
 fn stored_object(id: &str) -> Vec<u8> {
-    let sealed = encrypt_with_aad(
-        &BASE64.encode(CONTENT),
-        &FILE_KEY,
-        &scope(TEST_VAULT_ID, id, "attachment_blob", 1),
-    )
-    .unwrap();
-    serde_json::to_vec(&sealed).unwrap()
+    let scope = AttachmentBlobScope::new(TEST_VAULT_ID.into(), id.into(), USER.into());
+    let mut encryptor = AttachmentBlobEncryptor::new(&FILE_KEY, &scope).unwrap();
+    let mut sealed = encryptor.push(CONTENT);
+    sealed.extend(encryptor.finish());
+    sealed
 }
 
 async fn item_with_file() -> Harness {

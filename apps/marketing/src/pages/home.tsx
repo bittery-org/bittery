@@ -978,8 +978,8 @@ export function Home({ lang }: { lang: Lang }) {
 					<div className="options">
 						<p>
 							{t(
-								"For a Linux server with Docker on your private network. Available after 0.6.0.",
-								"Für einen Linux-Server mit Docker im privaten Netz. Verfügbar nach 0.6.0.",
+								"For a Linux server with Docker on your private network.",
+								"Für einen Linux-Server mit Docker im privaten Netz.",
 							)}
 						</p>
 						<p>

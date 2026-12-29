@@ -36,6 +36,8 @@ import com.bittery.mobile.AppGraph
 import com.bittery.mobile.R
 import com.bittery.mobile.autofill.Asking
 import com.bittery.mobile.autofill.FieldUse
+import com.bittery.mobile.autofill.placeOf
+import com.bittery.mobile.autofill.savedFor
 import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.core.protocol.ItemCategory
 import com.bittery.mobile.platform.LocalIconServer
@@ -71,9 +73,6 @@ val Asking.name
 		is Asking.Page -> address?.let(::nameOfServer) ?: label
 	}
 
-/** Host and port of a saved address. Somebody has typed it, so it can be anything. */
-private fun placeOf(address: String) = address.substringAfter("://").substringBefore('/')
-
 /** All Logins, for a field of another app. */
 @Composable
 fun ChooseScreen(graph: AppGraph, account: AccountStatus, asking: Asking, uses: Set<FieldUse>, onFill: (Map<FieldUse, String>) -> Unit, onLeave: () -> Unit) {
@@ -103,8 +102,7 @@ fun ChooseScreen(graph: AppGraph, account: AccountStatus, asking: Asking, uses: 
 					items(first, key = { "first ${it.accountId} ${it.itemId}" }) { login ->
 						if (login !== first.first()) RowLine()
 						val item = logins.find { login.accountId == account.accountId && it.itemId == login.itemId }
-						// Several services of one machine differ only in their address.
-						val below = listOfNotNull(login.userName, login.address.takeIf { model.isPortOpen }?.let(::placeOf), login.vaultName)
+						val below = listOfNotNull(login.userName, login.savedFor, login.vaultName)
 						LoginRow(login.title, "", below, { if (item != null) ItemTile(item) else Tile(login.title) }) { model.pick(login) }
 					}
 					item { GroupWord(stringResource(R.string.list_other)) }
@@ -114,7 +112,7 @@ fun ChooseScreen(graph: AppGraph, account: AccountStatus, asking: Asking, uses: 
 				items(others, key = { it.itemId }) { item ->
 					if (item !== others.first()) RowLine()
 					val vault = places?.vaults?.find { it.vaultId == item.vaultId }
-					LoginRow(item.title, result?.result?.marked.orEmpty(), listOf(detailOf(item), vault?.name.orEmpty()), { ItemTile(item) }) { model.pick(account.accountId, item) }
+					LoginRow(item.title, result?.result?.marked.orEmpty(), listOfNotNull(detailOf(item), model.savedFor(account.accountId, item), vault?.name.orEmpty()), { ItemTile(item) }) { model.pick(account.accountId, item) }
 				}
 			}
 		}

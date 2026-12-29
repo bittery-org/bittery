@@ -15,7 +15,11 @@ Die Liste zeigt den Namen, die verwendete App, Browser, Betriebssystem, IP-Adres
 
 ## Gerät hinzufügen
 
-Unter der Liste steht die ganze Adresse deines Servers, für das Telefon auch als Code zum Scannen. Melde dich auf dem neuen Gerät mit E-Mail-Adresse, Secret Key und Master-Passwort an.
+**Läuft dein Server in der Desktop-App?** Öffne dort **Einstellungen → Zugriff für andere Geräte** und [gib dein WLAN frei](/de/docs/self-hosting/desktop). Verwende den Link oder den QR-Code aus diesen Einstellungen. Die lokale Adresse auf deinem Notfall-Kit gilt nur auf dem ersten Computer.
+
+**Betreibst du den Server separat?** Unter der Geräteliste findest du die ganze Serveradresse und einen QR-Code.
+
+Wähle auf einem weiteren Computer **Ich habe eine Adresse** und füge den ganzen Link ein. Melde dich mit E-Mail-Adresse, Secret Key und Master-Passwort an.
 
 Danach lädt Bittery deine Einträge. Steht dort, dass noch nichts da ist, hat der Server sie noch nicht geschickt. Bittery versucht es von selbst noch einmal. Deine Einträge sind nicht weg.
 
@@ -43,4 +47,4 @@ Eine Sitzung gilt in der Web-App 24 Stunden und in den Apps für Desktop und Tel
 
 Der **Master Unlock Key** liegt im Klartext nur im Arbeitsspeicher. Wenn dein Gerät es unterstützt, kannst du Bittery zum Beispiel mit deinem Fingerabdruck oder über Windows Hello mit deiner PIN entsperren.
 
-Nur solange diese Funktion aktiv ist, speichert Bittery eine verschlüsselte Kopie des Master Unlock Key und einen eigenen Geräteschlüssel zum Öffnen dieser Kopie. Dein Master-Passwort wird dabei nicht gespeichert. Die Web-App speichert keine Kopie des Master Unlock Key.
+Nur solange diese Funktion aktiv ist, speichert Bittery eine verschlüsselte Kopie des Master Unlock Key und einen eigenen Geräteschlüssel zum Öffnen dieser Kopie. Dein System gibt diesen Geräteschlüssel erst frei, wenn du seine Abfrage bestätigst. Dein Master-Passwort wird dabei nicht gespeichert. Die Web-App speichert keine Kopie des Master Unlock Key.

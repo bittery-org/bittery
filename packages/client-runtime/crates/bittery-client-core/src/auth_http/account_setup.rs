@@ -4,10 +4,10 @@ use super::*;
 use crate::server_contract::{
     ApiMetadata, DeleteAccountRequest, DeleteAccountResponse, EmailChangeCodeRequest,
     EmailChangeCodeResponse, EmailChangeRequest, EmailCheckRequest, EmailCheckResponse, ErrorCode,
-    PasswordChangeRequest, RecoveryDataResponse, RecoveryKeyRequest, RecoverySessionRequest,
-    RecoveryVerificationRequest, RecoveryVerificationResponse, ResetPasswordRequest,
-    SecretKeyRotationRequest, ServerAddressResponse, SignupRequest, VerifyRecoveryRequest,
-    VerifyRecoveryResponse,
+    PasswordChangeRequest, PasswordProofRequest, RecoveryDataResponse, RecoveryKeyRequest,
+    RecoverySessionRequest, RecoveryVerificationRequest, RecoveryVerificationResponse,
+    ResetPasswordRequest, SecretKeyRotationRequest, ServerAddressResponse, SignupRequest,
+    VerifyRecoveryRequest, VerifyRecoveryResponse,
 };
 use zeroize::{Zeroize, Zeroizing};
 
@@ -48,12 +48,14 @@ impl ApiMetadata {
 }
 
 impl AuthHttpClient<'_> {
-    /// The Server decides each `request_id` once, and repeats that answer to the same Session.
+    /// The Server decides each `request_id` once, and repeats that answer to the same Session. Without a proof of the
+    /// master password this only asks for it and deletes nothing.
     pub(crate) async fn delete_account(
         &self,
         token: &str,
         request_id: &str,
         confirm_email: &str,
+        proof: Option<PasswordProofRequest>,
         cancellation: RequestCancellation,
     ) -> Result<DeletionAnswer, RuntimeError> {
         let dispatch = self
@@ -63,6 +65,7 @@ impl AuthHttpClient<'_> {
                 Some(token),
                 &DeleteAccountRequest {
                     confirm_email: confirm_email.to_owned(),
+                    proof,
                 },
             )?
             .with_header("Idempotency-Key", request_id);
@@ -130,6 +133,7 @@ impl AuthHttpClient<'_> {
     pub(crate) async fn request_email_change_code(
         &self,
         token: &str,
+        proof: PasswordProofRequest,
         new_email: String,
         cancellation: RequestCancellation,
     ) -> Result<bool, RuntimeError> {
@@ -137,7 +141,7 @@ impl AuthHttpClient<'_> {
             .account_read(
                 &["api", "v1", "users", "me", "email-change-codes"],
                 Some(token),
-                &EmailChangeCodeRequest { new_email },
+                &EmailChangeCodeRequest { proof, new_email },
                 cancellation,
             )
             .await?;

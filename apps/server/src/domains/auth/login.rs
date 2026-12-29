@@ -1,34 +1,30 @@
 use super::{
-    enforce_window_limit, hash_normalized_email, request_ip_key, sign_in_log::record_failure,
-    validate_hex_string, AuthVaultKeyResponse, FinishLoginInput, FinishLoginResponse,
-    KdfParamsResponse, LoginAttemptResponse, LoginUserResponse, StartLoginInput,
-    CURRENT_KDF_ALGORITHM, CURRENT_KDF_ITERATIONS, CURRENT_KDF_SCHEMA_VERSION,
+    credentials::validated_email, enforce_window_limit, hash_normalized_email, request_ip_key,
+    require_own_name, sign_in_log::record_failure, validate_hex_string, AuthVaultKeyResponse,
+    FinishLoginInput, FinishLoginResponse, LoginAttemptResponse, LoginUserResponse,
+    StartLoginInput,
 };
-use crate::shared::format_timestamp;
-use bittery_crypto_core::{normalize_email, srp6a::SrpServer};
+use crate::shared::{format_timestamp, keyed_digest};
+use bittery_crypto_core::{current_kdf_profile, srp6a::SrpServer};
 use regex::Regex;
-use sha2::{Digest, Sha256};
 use sqlx::{query, query_as, FromRow, PgPool};
 use std::sync::LazyLock;
 use time::{Duration, OffsetDateTime};
 
 const LOGIN_ATTEMPT_TTL_SECONDS: i64 = 60;
-const FAKE_SRP_VERIFIER: &str = concat!(
-    "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
-    "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
-    "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
-    "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
-);
+/// For an address without an Account. It is as long as every number of the group, and smaller than its prime.
+pub(super) static FAKE_SRP_VERIFIER: LazyLock<String> =
+    LazyLock::new(|| "1234567890abcdef".repeat(64));
 
 use crate::{
     db::enums::{VaultRole, VaultType},
     db::pages::{page_ids, Page, PageWeight, PAGE_QUERY_BYTES},
-    domains::sessions::service::RequestMetadata,
+    domains::sessions::service::{RequestMetadata, VerifiedSession},
     error::AppError,
     integrations::storage,
     shared::{
         rate_limit::{
-            self, login_email_limit, login_ip_limit, login_start_limit,
+            self, login_email_limit, login_ip_limit, login_start_limit, WindowLimit,
             LOGIN_EMAIL_EVERYWHERE_LIMIT,
         },
         transaction::database_error,
@@ -43,11 +39,15 @@ fn build_login_attempt_id(normalized_email_hash: &str) -> String {
     )
 }
 
-fn build_fake_login_salt(jwt_secret: &str, normalized_email: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(jwt_secret.as_bytes());
-    hasher.update(normalized_email.as_bytes());
-    hex::encode(hasher.finalize())
+fn build_fake_login_salt(jwt_secret: &str, normalized_email_hash: &str) -> String {
+    let parts = [normalized_email_hash];
+    hex::encode(keyed_digest(jwt_secret, "bittery-made-up-salt-v1", &parts))
+}
+
+/// The secret number `b` of a sign-in. With it and a verifier somebody signs in as that User, so it is calculated
+/// whenever it is needed and stands in no table.
+fn ephemeral_secret(jwt_secret: &str, attempt_id: &str) -> [u8; 32] {
+    keyed_digest(jwt_secret, "bittery-sign-in-ephemeral-v1", &[attempt_id])
 }
 
 pub(super) fn validate_login_attempt_id(value: &str) -> Result<(), AppError> {
@@ -67,15 +67,21 @@ pub(crate) async fn start_login(
     input: StartLoginInput,
 ) -> Result<LoginAttemptResponse, AppError> {
     validate_hex_string(&input.client_public_key, "Invalid client public key")?;
+    require_own_name(app_state, &input.server_name)?;
     let pool = &app_state.db_pool;
-    let normalized_email = normalize_email(&input.email);
+    let normalized_email = validated_email(&input.email)?;
     let normalized_email_hash = hash_normalized_email(&normalized_email);
 
     let limiter = app_state.rate_limiter.as_ref();
+    let session = signed_in_device(app_state, request).await?;
+    let counted_for = match &session {
+        Some(session) => session_key(session),
+        None => request_ip_key(request),
+    };
     enforce_window_limit(
         limiter,
         rate_limit::SCOPE_LOGIN_START_IP,
-        &request_ip_key(request),
+        &counted_for,
         login_start_limit(&app_state.config.rate_limit),
     )
     .await?;
@@ -90,7 +96,7 @@ pub(crate) async fn start_login(
         .map_err(|error| database_error(error, "Failed to prune login attempts"))?;
 
     let user = query_as::<_, DbLoginUserRow>(
-		"SELECT id, email, name, secret_key_hint, srp_salt, srp_verifier, public_key, encrypted_private_key, kdf_algorithm, kdf_iterations, kdf_schema_version FROM \"user\" WHERE LOWER(email) = $1 LIMIT 1",
+		"SELECT id, email, name, secret_key_hint, srp_salt, srp_verifier, public_key, encrypted_private_key FROM \"user\" WHERE email = $1",
 	)
 	.bind(&normalized_email)
 	.fetch_optional(pool)
@@ -101,53 +107,37 @@ pub(crate) async fn start_login(
         .as_ref()
         .map(|existing| existing.srp_salt.clone())
         .unwrap_or_else(|| {
-            build_fake_login_salt(&app_state.config.auth.jwt_secret, &normalized_email)
+            build_fake_login_salt(&app_state.config.auth.jwt_secret, &normalized_email_hash)
         });
     let verifier = user
         .as_ref()
         .map(|existing| existing.srp_verifier.clone())
         .unwrap_or_else(|| FAKE_SRP_VERIFIER.to_string());
-    let ephemeral = server.generate_ephemeral(&verifier).map_err(|error| {
+    let attempt_id = build_login_attempt_id(&normalized_email_hash);
+    let secret = ephemeral_secret(&app_state.config.auth.jwt_secret, &attempt_id);
+    let ephemeral = server.ephemeral_from(&secret, &verifier).map_err(|error| {
         tracing::error!(error = %error, "Failed to create login challenge");
         AppError::internal("Failed to create login challenge")
     })?;
-    let attempt_id = build_login_attempt_id(&normalized_email_hash);
 
     query(
-		"INSERT INTO login_attempt (id, user_id, normalized_email_hash, client_public_key, server_ephemeral_secret, expires_at) VALUES ($1, $2, $3, $4, $5, $6)",
+		"INSERT INTO login_attempt (id, user_id, normalized_email_hash, client_public_key, server_name, expires_at) VALUES ($1, $2, $3, $4, $5, $6)",
 	)
 	.bind(&attempt_id)
 	.bind(user.as_ref().map(|existing| existing.id.as_str()))
 	.bind(&normalized_email_hash)
 	.bind(&input.client_public_key)
-	.bind(&ephemeral.secret)
+	.bind(&input.server_name)
 	.bind(now + Duration::seconds(LOGIN_ATTEMPT_TTL_SECONDS))
 	.execute(pool)
 	.await
 	.map_err(|error| database_error(error, "Failed to create login attempt"))?;
 
-    // The database constraint and verifier-write validation guarantee that a
-    // real account uses the same profile as this decoy. Do not introduce a
-    // second stored profile without redesigning enumeration-resistant decoys.
-    let kdf_params = match user.as_ref() {
-        Some(existing) => KdfParamsResponse {
-            schema_version: u32::try_from(existing.kdf_schema_version)
-                .map_err(|_| AppError::internal("Stored KDF profile violates server policy"))?,
-            algorithm: existing.kdf_algorithm.clone(),
-            iterations: u32::try_from(existing.kdf_iterations)
-                .map_err(|_| AppError::internal("Stored KDF profile violates server policy"))?,
-        },
-        None => KdfParamsResponse {
-            schema_version: CURRENT_KDF_SCHEMA_VERSION,
-            algorithm: CURRENT_KDF_ALGORITHM.to_string(),
-            iterations: CURRENT_KDF_ITERATIONS,
-        },
-    };
     Ok(LoginAttemptResponse {
         attempt_id,
         salt,
         server_public_key: ephemeral.public.clone(),
-        kdf_params,
+        kdf_params: current_kdf_profile().into(),
     })
 }
 
@@ -164,29 +154,48 @@ enum LoginProof {
     },
 }
 
+type Counted = (&'static str, String, WindowLimit);
+
 /// Counts a proof as refused before anybody looks at it, so that many at once do not get past a limit.
 /// Answers what to take back once it was right.
 async fn count_as_refused(
     app_state: &AppState,
     request: &RequestMetadata,
-    email_hash: &str,
-) -> Result<[(&'static str, String); 3], AppError> {
+    attempt: &DbLoginAttemptRow,
+) -> Result<Vec<Counted>, AppError> {
     let config = &app_state.config.rate_limit;
+    let email_hash = &attempt.normalized_email_hash;
     let address = request_ip_key(request);
-    let email_from_here = format!("{email_hash}:{address}");
-    let counts = [
-        (rate_limit::SCOPE_LOGIN_IP, address),
-        (rate_limit::SCOPE_LOGIN_EMAIL_IP, email_from_here),
-        (rate_limit::SCOPE_LOGIN_EMAIL, email_hash.to_owned()),
-    ];
-    let limits = [
-        login_ip_limit(config),
-        login_email_limit(config),
-        LOGIN_EMAIL_EVERYWHERE_LIMIT,
-    ];
+    let session = signed_in_device(app_state, request).await?;
+    let session = session.filter(|session| Some(&session.user_id) == attempt.user_id.as_ref());
+    // Strangers and neighbours can use up the others, and must not keep a device from unlocking that is signed in.
+    let counts = match session {
+        Some(session) => vec![(
+            rate_limit::SCOPE_LOGIN_EMAIL_IP,
+            session_key(&session),
+            login_email_limit(config),
+        )],
+        None => vec![
+            (
+                rate_limit::SCOPE_LOGIN_IP,
+                address.clone(),
+                login_ip_limit(config),
+            ),
+            (
+                rate_limit::SCOPE_LOGIN_EMAIL_IP,
+                format!("{email_hash}:{address}"),
+                login_email_limit(config),
+            ),
+            (
+                rate_limit::SCOPE_LOGIN_EMAIL,
+                email_hash.clone(),
+                LOGIN_EMAIL_EVERYWHERE_LIMIT,
+            ),
+        ],
+    };
     let limiter = app_state.rate_limiter.as_ref();
-    for (index, ((scope, key), limit)) in counts.iter().zip(limits).enumerate() {
-        let allowed = enforce_window_limit(limiter, scope, key, limit).await;
+    for (index, (scope, key, limit)) in counts.iter().enumerate() {
+        let allowed = enforce_window_limit(limiter, scope, key, *limit).await;
         if allowed.is_err() {
             // Nobody looks at this proof, so it is not refused either.
             take_back(app_state, &counts[..index]).await?;
@@ -196,8 +205,24 @@ async fn count_as_refused(
     Ok(counts)
 }
 
-async fn take_back(app_state: &AppState, counts: &[(&str, String)]) -> Result<(), AppError> {
-    for (scope, key) in counts {
+/// The live Session that a sign-in came with, if any.
+async fn signed_in_device(
+    app_state: &AppState,
+    request: &RequestMetadata,
+) -> Result<Option<VerifiedSession>, AppError> {
+    match &request.auth_token {
+        Some(token) => app_state.sessions.verify_token(token).await,
+        None => Ok(None),
+    }
+}
+
+/// Such a device has counters of its own.
+fn session_key(session: &VerifiedSession) -> String {
+    format!("session:{}", session.session_id)
+}
+
+async fn take_back(app_state: &AppState, counts: &[Counted]) -> Result<(), AppError> {
+    for (scope, key, _) in counts {
         app_state.rate_limiter.take_back(scope, key).await?;
     }
     Ok(())
@@ -214,7 +239,7 @@ async fn check_login_proof(
     validate_hex_string(&input.client_public_key, "Invalid client public key")?;
     validate_hex_string(&input.client_proof, "Invalid client proof")?;
     let attempt = query_as::<_, DbLoginAttemptRow>(
-		"DELETE FROM login_attempt WHERE id = $1 RETURNING id, user_id, normalized_email_hash, client_public_key, server_ephemeral_secret, expires_at",
+		"DELETE FROM login_attempt WHERE id = $1 RETURNING id, user_id, normalized_email_hash, client_public_key, server_name, expires_at",
 	)
 	.bind(&input.attempt_id)
 	.fetch_optional(pool)
@@ -222,7 +247,7 @@ async fn check_login_proof(
 	.map_err(|error| database_error(error, "Failed to consume login attempt"))?
 	.ok_or_else(|| AppError::unauthorized("Invalid credentials"))?;
 
-    let counted = count_as_refused(app_state, request, &attempt.normalized_email_hash).await?;
+    let counted = count_as_refused(app_state, request, &attempt).await?;
     if attempt.expires_at <= OffsetDateTime::now_utc()
         || attempt.client_public_key != input.client_public_key
     {
@@ -230,7 +255,7 @@ async fn check_login_proof(
     }
 
     let user = query_as::<_, DbLoginUserRow>(
-		"SELECT u.id, u.email, u.name, u.secret_key_hint, u.srp_salt, u.srp_verifier, u.public_key, u.encrypted_private_key, u.kdf_algorithm, u.kdf_iterations, u.kdf_schema_version, t.name AS team_name, t.image_key AS team_image_key FROM \"user\" u LEFT JOIN team t ON u.team_id = t.id WHERE u.id = $1 LIMIT 1",
+		"SELECT u.id, u.email, u.name, u.secret_key_hint, u.srp_salt, u.srp_verifier, u.public_key, u.encrypted_private_key, t.name AS team_name, t.image_key AS team_image_key FROM \"user\" u LEFT JOIN team t ON u.team_id = t.id WHERE u.id = $1 LIMIT 1",
 	)
 	.bind(&attempt.user_id)
 	.fetch_optional(pool)
@@ -243,14 +268,15 @@ async fn check_login_proof(
                 &app_state.config.auth.jwt_secret,
                 &attempt.normalized_email_hash,
             ),
-            FAKE_SRP_VERIFIER,
+            FAKE_SRP_VERIFIER.as_str(),
         ),
     };
+    let secret = ephemeral_secret(&app_state.config.auth.jwt_secret, &attempt.id);
     let session = SrpServer::default().derive_session(
-        &attempt.server_ephemeral_secret,
+        &hex::encode(secret),
         &input.client_public_key,
         &salt,
-        "",
+        &attempt.server_name,
         verifier,
         &input.client_proof,
     );
@@ -427,7 +453,7 @@ struct DbLoginAttemptRow {
     user_id: Option<String>,
     normalized_email_hash: String,
     client_public_key: String,
-    server_ephemeral_secret: String,
+    server_name: String,
     expires_at: OffsetDateTime,
 }
 
@@ -441,9 +467,6 @@ struct DbLoginUserRow {
     srp_verifier: String,
     public_key: String,
     encrypted_private_key: String,
-    kdf_algorithm: String,
-    kdf_iterations: i32,
-    kdf_schema_version: i32,
     // The team badge the client stores in account metadata. Only the post-proof load joins
     // `team` for it: `start_login` answers an unauthenticated challenge and must keep the
     // decoy path's SELECT exactly as narrow as it already is.

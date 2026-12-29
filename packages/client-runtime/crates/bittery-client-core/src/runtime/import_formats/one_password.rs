@@ -112,11 +112,13 @@ impl Export {
         // positions supplied by the caller are unique within this export.
         let name = present(first(&[&v["attrs"]["name"], &v["name"]])).unwrap_or(name);
         let vault = out.vault(&id, &name, None);
+        out.spend(0)?;
         self.items(out, vault, list(&v["items"]))
     }
 
     fn items(&mut self, out: &mut Preview, vault: usize, items: &[Value]) -> Parsed<()> {
         for (index, item) in items.iter().enumerate() {
+            out.spend(0)?;
             if !item.is_object() {
                 let name = out.vaults[vault].name.clone();
                 out.warn(
@@ -145,7 +147,7 @@ impl Export {
                 continue;
             }
             let title = out.title(vault, index, raw);
-            let id = present(string(&item["uuid"]))
+            let id = item_id(&item["uuid"])
                 .unwrap_or_else(|| format!("{}-item-{}", out.vaults[vault].id, index + 1));
             let source = first(&[
                 &item["categoryUuid"],

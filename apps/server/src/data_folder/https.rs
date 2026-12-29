@@ -2,19 +2,12 @@
 //! The private key stays in the volume. A fresh certificate can name a different LAN address.
 use super::{write_whole, DataFolder, Failure};
 use crate::config::ServerConfig;
-use axum::serve::Listener;
 use rcgen::{CertificateParams, ExtendedKeyUsagePurpose, KeyPair, KeyUsagePurpose, PublicKeyData};
 use sha2::{Digest, Sha256};
-use std::{fs, io, net::SocketAddr, sync::Arc, time::Duration};
+use std::{fs, sync::Arc};
 use time::OffsetDateTime;
-use tokio::{
-    net::{TcpListener, TcpStream},
-    task::JoinSet,
-    time::timeout,
-};
 use tokio_rustls::{
     rustls::{self, pki_types::PrivatePkcs8KeyDer},
-    server::TlsStream,
     TlsAcceptor,
 };
 
@@ -49,7 +42,7 @@ impl Identity {
         Ok(Some(Self { key, host }))
     }
 
-    pub(crate) fn issue(&self, now: OffsetDateTime) -> Result<TlsAcceptor, Failure> {
+    fn issue(&self, now: OffsetDateTime) -> Result<TlsAcceptor, Failure> {
         let mut params = CertificateParams::new(vec![self.host.clone()])?;
         params.not_before = now - time::Duration::days(1);
         params.not_after = now + time::Duration::days(365);
@@ -94,29 +87,25 @@ pub(super) fn public_pin(folder: &DataFolder) -> Result<String, Failure> {
     Ok(fingerprint(&read_key(folder)?))
 }
 
-type Connection = (TlsStream<TcpStream>, SocketAddr);
-
-pub(crate) struct Https {
-    socket: TcpListener,
+/// What a device or a browser is shown. It gets a new one with the same key long before it ends.
+pub(crate) struct Certificate {
     identity: Identity,
     tls: TlsAcceptor,
     renew_at: OffsetDateTime,
-    pending: JoinSet<Option<Connection>>,
 }
 
-impl Https {
-    pub(crate) fn new(socket: TcpListener, identity: Identity) -> Result<Self, Failure> {
+impl Certificate {
+    pub(crate) fn new(identity: Identity) -> Result<Self, Failure> {
         let now = OffsetDateTime::now_utc();
         Ok(Self {
-            socket,
             tls: identity.issue(now)?,
             identity,
             renew_at: now + time::Duration::days(180),
-            pending: JoinSet::new(),
         })
     }
 
-    fn renew_if_due(&mut self, now: OffsetDateTime) {
+    pub(crate) fn current(&mut self) -> TlsAcceptor {
+        let now = OffsetDateTime::now_utc();
         if now >= self.renew_at {
             match self.identity.issue(now) {
                 Ok(tls) => {
@@ -129,35 +118,7 @@ impl Https {
                 }
             }
         }
-    }
-}
-
-impl Listener for Https {
-    type Io = TlsStream<TcpStream>;
-    type Addr = SocketAddr;
-
-    fn local_addr(&self) -> io::Result<SocketAddr> {
-        self.socket.local_addr()
-    }
-
-    async fn accept(&mut self) -> Connection {
-        // A slow peer cannot hold up the next Device. Dropping the listener cancels pending handshakes.
-        loop {
-            tokio::select! {
-                result = self.pending.join_next(), if !self.pending.is_empty() => {
-                    if let Some(Ok(Some(peer))) = result { return peer; }
-                }
-                (stream, peer) = Listener::accept(&mut self.socket), if self.pending.len() < 64 => {
-                    self.renew_if_due(OffsetDateTime::now_utc());
-                    let tls = self.tls.clone();
-                    self.pending.spawn(async move {
-                        let socket = timeout(Duration::from_secs(10), tls.accept(stream)).await.ok()?.ok()?;
-                        Some((socket, peer))
-                    });
-                }
-
-            }
-        }
+        self.tls.clone()
     }
 }
 
@@ -165,6 +126,7 @@ impl Listener for Https {
 mod tests {
     use super::*;
     use crate::{config::Config, data_folder::tests::TestFolder, domains::door::device_address};
+    use tokio::net::{TcpListener, TcpStream};
     use tokio_rustls::{rustls::RootCertStore, TlsConnector};
 
     fn direct(url: &str) -> ServerConfig {
@@ -172,7 +134,7 @@ mod tests {
     }
 
     /// The client knows only the first public key. Exercise two names and a renewed certificate
-    /// through the real listener, with another client stuck before its handshake.
+    /// through real connections.
     #[tokio::test]
     async fn one_key_survives_renewal_restart_and_a_new_address() {
         let folder = TestFolder::ready();
@@ -198,23 +160,19 @@ mod tests {
             let identity = Identity::start(&folder, &mut config).unwrap().unwrap();
             assert_eq!(config.tls_spki_sha256.as_ref(), Some(&pin));
             let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let mut listener = Https::new(socket, identity).unwrap();
-            let address = listener.local_addr().unwrap();
-            let _silent_peer = TcpStream::connect(address).await.unwrap();
+            let mut certificate = Certificate::new(identity).unwrap();
+            let address = socket.local_addr().unwrap();
             let mut chain = Vec::new();
             for _ in 0..2 {
                 let stream = TcpStream::connect(address).await.unwrap();
-                let peer = stream.local_addr().unwrap();
                 let connect = connector.connect(name.try_into().unwrap(), stream);
-                let (client, (_, seen)) = timeout(Duration::from_secs(5), async {
-                    tokio::join!(connect, listener.accept())
-                })
-                .await
-                .unwrap();
-                assert_eq!(seen, peer);
+                let (accepted, _) = socket.accept().await.unwrap();
+                let (client, server) =
+                    tokio::join!(connect, certificate.current().accept(accepted));
+                server.unwrap();
                 let client = client.unwrap();
                 chain.push(client.get_ref().1.peer_certificates().unwrap()[0].clone());
-                listener.renew_at = OffsetDateTime::now_utc();
+                certificate.renew_at = OffsetDateTime::now_utc();
             }
             assert_ne!(chain[0], chain[1]);
         }

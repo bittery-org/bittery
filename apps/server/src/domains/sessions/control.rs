@@ -95,12 +95,12 @@ pub(crate) async fn sign_out_devices<'e>(
         "WITH ended AS (
             DELETE FROM session
             WHERE user_id = $1
-              AND ($2::text IS NULL OR id = $2 OR replaced_id = $2 OR (client_id = $3 AND platform = $4))
-            RETURNING id, replaced_id, expires_at
+              AND ($2::text IS NULL OR id = $2 OR (client_id = $3 AND platform = $4))
+            RETURNING id, token_hash, replaced_token_hash, expires_at
          ), remembered AS (
             INSERT INTO ended_session (token_id, reason, expires_at)
             SELECT token.id, $5, ended.expires_at
-            FROM ended CROSS JOIN LATERAL (VALUES (ended.id), (ended.replaced_id)) AS token (id)
+            FROM ended CROSS JOIN LATERAL (VALUES (ended.token_hash), (ended.replaced_token_hash)) AS token (id)
             WHERE token.id IS NOT NULL
             ON CONFLICT DO NOTHING
          )

@@ -1596,7 +1596,7 @@ export interface components {
             readonly vaultType: components["schemas"]["VaultType"];
         };
         /** @enum {string} */
-        readonly CreateVaultOperationRejectionCode: "vault_id_conflict" | "team_membership_required";
+        readonly CreateVaultOperationRejectionCode: "vault_id_conflict" | "team_membership_required" | "limit_reached";
         /** @description The closed, non-secret answer retained for Vault creation. */
         readonly CreateVaultOperationResult: {
             /** @enum {string} */
@@ -1759,6 +1759,7 @@ export interface components {
         readonly DecimalString: string;
         readonly DeleteAccountRequest: {
             readonly confirmEmail: string;
+            readonly proof?: components["schemas"]["PasswordProofRequest"] | null;
         };
         readonly DeleteAccountResponse: {
             readonly outcome: string;
@@ -1776,6 +1777,7 @@ export interface components {
         readonly EmailAddress: string;
         readonly EmailChangeCodeRequest: {
             readonly newEmail: string;
+            readonly proof: components["schemas"]["PasswordProofRequest"];
         };
         readonly EmailChangeCodeResponse: {
             /** @description False on a Server that sends no mail. The change then needs no code. */
@@ -1788,6 +1790,7 @@ export interface components {
             readonly encryptedVaultKeys: readonly components["schemas"]["EncryptedVaultKeyRequest"][];
             readonly kdfParams: components["schemas"]["KdfParamsRequest"];
             readonly newEmail: string;
+            readonly proof: components["schemas"]["PasswordProofRequest"];
             readonly srpSalt: string;
             readonly srpVerifier: string;
         };
@@ -1819,7 +1822,7 @@ export interface components {
          * @description A stable, machine-readable Bittery error code.
          * @enum {string}
          */
-        readonly ErrorCode: "INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "DEVICE_SIGNED_OUT" | "REMOVED_FROM_TEAM" | "ACCOUNT_DELETED" | "SERVER_CLOSED" | "SHARE_LINKS_DISABLED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "FILE_LIMIT_REACHED" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "VAULT_KEY_SUPERSEDED" | "ALREADY_VAULT_MEMBER" | "RECENT_SIGN_IN_REQUIRED" | "ACCOUNT_LOCKED";
+        readonly ErrorCode: "INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "DEVICE_SIGNED_OUT" | "REMOVED_FROM_TEAM" | "ACCOUNT_DELETED" | "SERVER_CLOSED" | "SERVER_NAME_UNKNOWN" | "SHARE_LINKS_DISABLED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "FILE_LIMIT_REACHED" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "VAULT_KEY_SUPERSEDED" | "ALREADY_VAULT_MEMBER" | "ACCOUNT_LOCKED";
         /** @enum {string} */
         readonly EventSource: "audit_log" | "share_access_log";
         readonly FavoriteBody: {
@@ -1844,7 +1847,7 @@ export interface components {
             readonly userId: string;
         };
         /** @enum {string} */
-        readonly ImportItemsOperationRejectionCode: "invalid_ciphertext" | "vault_access_denied" | "vault_read_only" | "item_id_conflict" | "vault_key_superseded";
+        readonly ImportItemsOperationRejectionCode: "invalid_ciphertext" | "vault_access_denied" | "vault_read_only" | "item_id_conflict" | "vault_key_superseded" | "limit_reached";
         /** @description The closed retained answer for one Import batch. */
         readonly ImportItemsOperationResult: {
             /** Format: int32 */
@@ -1938,12 +1941,20 @@ export interface components {
             /** Format: int32 */
             readonly iterations: number;
             /** Format: int32 */
+            readonly memoryKib: number;
+            /** Format: int32 */
+            readonly parallelism: number;
+            /** Format: int32 */
             readonly schemaVersion: number;
         };
         readonly KdfParamsResponse: {
             readonly algorithm: string;
             /** Format: int32 */
             readonly iterations: number;
+            /** Format: int32 */
+            readonly memoryKib: number;
+            /** Format: int32 */
+            readonly parallelism: number;
             /** Format: int32 */
             readonly schemaVersion: number;
         };
@@ -2131,7 +2142,7 @@ export interface components {
          *     already generated this contract; Share-only failures belong to the Share result instead.
          * @enum {string}
          */
-        readonly OperationRejectionCode: "invalid_ciphertext" | "vault_access_denied" | "vault_read_only" | "item_id_conflict" | "item_not_found" | "item_version_conflict" | "item_trashed" | "item_not_trashed" | "source_vault_mismatch" | "target_vault_access_denied" | "target_vault_read_only" | "attachment_state_conflict" | "vault_key_superseded";
+        readonly OperationRejectionCode: "invalid_ciphertext" | "vault_access_denied" | "vault_read_only" | "item_id_conflict" | "item_not_found" | "item_version_conflict" | "item_trashed" | "item_not_trashed" | "source_vault_mismatch" | "target_vault_access_denied" | "target_vault_read_only" | "attachment_state_conflict" | "vault_key_superseded" | "limit_reached";
         readonly PageCursor: string;
         readonly PageRequest: {
             readonly cursor?: components["schemas"]["PageCursor"] | null;
@@ -2145,8 +2156,15 @@ export interface components {
             readonly encryptedPrivateKey: string;
             readonly encryptedVaultKeys: readonly components["schemas"]["EncryptedVaultKeyRequest"][];
             readonly kdfParams: components["schemas"]["KdfParamsRequest"];
+            readonly proof: components["schemas"]["PasswordProofRequest"];
             readonly srpSalt: string;
             readonly srpVerifier: string;
+        };
+        readonly PasswordProofRequest: {
+            /** @description Of `startLogin`. It proves the master password once, here or in `finishLogin`. */
+            readonly attemptId: string;
+            readonly clientProof: string;
+            readonly clientPublicKey: string;
         };
         readonly PendingInvitationResponse: {
             readonly expiresAt: string;
@@ -2204,6 +2222,7 @@ export interface components {
         };
         readonly RecoveryKeyRequest: {
             readonly encryptedMasterKey: string;
+            readonly proof: components["schemas"]["PasswordProofRequest"];
             readonly recoveryKeyHint: string;
             readonly recoveryKeyProof: string;
         };
@@ -2280,6 +2299,7 @@ export interface components {
             readonly encryptedPrivateKey: string;
             readonly encryptedVaultKeys: readonly components["schemas"]["EncryptedVaultKeyRequest"][];
             readonly kdfParams: components["schemas"]["KdfParamsRequest"];
+            readonly proof: components["schemas"]["PasswordProofRequest"];
             readonly secretKeyHint: string;
             readonly srpSalt: string;
             readonly srpVerifier: string;
@@ -2373,6 +2393,8 @@ export interface components {
             /** @description Proves the Recovery Key at a recovery. The Server stores only its SHA-256. */
             readonly recoveryKeyProof: string;
             readonly secretKeyHint: string;
+            /** @description See `startLogin`. */
+            readonly serverName: string;
             readonly srpSalt: string;
             readonly srpVerifier: string;
             readonly userId: string;
@@ -2390,6 +2412,11 @@ export interface components {
         readonly StartLoginRequest: {
             readonly clientPublicKey: string;
             readonly email: string;
+            /**
+             * @description The Server that the client means: `key:` and the SHA-256 of its paired TLS key in hexadecimal, or `origin:`
+             *     and the origin that the client connects to. The proof names it as the identity `I` of RFC 5054.
+             */
+            readonly serverName: string;
         };
         readonly SuccessResponse: {
             readonly success: boolean;

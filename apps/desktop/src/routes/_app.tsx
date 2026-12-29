@@ -53,7 +53,7 @@ function AppLayout() {
 			onNewAddress: () =>
 				void navigate({ to: "/login", search: { isAdding: true } }),
 			openFile: async (bytes, name) =>
-				void (await saveFile(new Blob([bytes]), name, { isOwn: false })),
+				void (await saveFile(new Blob([bytes]), name)),
 			onAddAccount: () =>
 				void navigate({
 					to: "/login",

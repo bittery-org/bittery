@@ -1,233 +1,231 @@
 # Client Runtime boundaries
 
-`bittery-client-core` is the single behavioral and semantic source for the Runtime protocol,
-the local store, errors, and projections. It depends on the unchanged `bittery-crypto-core`, but it
-has no binding-generator, browser, UI, or platform dependency.
+The [product glossary](../../CONTEXT.md) defines account, session, replica and operation.
+[ADR 0014](../../docs/adr/0014-evolve-the-existing-product-around-a-shared-rust-runtime.md)
+explains why the clients share one Rust implementation. Paths under `runtime/` and `replica/`
+below are relative to [Core](crates/bittery-client-core/src).
 
-`bittery-client-bindings` is the Web binding. It does not restate the protocol: it serializes the
-Core's Serde definitions directly.
+## Where Core runs
 
-`bittery-client-native` is what every native app hands to Core: HTTP, the SQLite files, the files on their
-way, and the life of the Runtime from its start to its end (`NativeRuntime`). It knows no app framework. The
-app adds a `BiometricPort` and the key for `SealedSecrets`, which the system keeps for it. Desktop links it,
-and the Android and iOS apps get their bindings from it. `uniffi-bindgen` writes them out of the finished
-library, and is a crate of its own so that nobody compiles the Runtime a second time for it.
+[`bittery-client-core`](crates/bittery-client-core) owns the protocol, local state, errors and
+projections. It uses [the crypto core](../crypto/core) and has no dependency on a UI or a
+particular operating system. [`bittery-client-bindings`](crates/bittery-client-bindings)
+exposes Core to WebAssembly using the same Serde definitions.
 
-The generic Worker transport lives in `src/worker/`. It carries correlation, cancellation,
-lifetime and a clone-safe wire vocabulary, and contains no crypto. `src/web/` holds
-the two Web composition roots: `worker-entry.ts` inside the Worker and `composition.ts` on the main
-thread.
+[`bittery-client-native`](crates/bittery-client-native) provides HTTP, SQLite, file transfers
+and the `NativeRuntime` lifecycle. The app supplies biometrics and system-backed storage for
+secrets. Desktop links the library directly. Android and iOS use UniFFI bindings generated
+from the compiled library.
 
-`packages/crypto/wasm` holds `crates/bittery-client-bindings` as WebAssembly, with the crypto core in it. A
-Runtime host loads it through `@bittery/crypto-wasm/runtime`. `packages/crypto/core/build-wasm.sh` builds it,
-so the package graph holds a cycle neither pnpm, turbo, nor `scripts/check-architecture.mjs` can see.
+The [Web worker](src/web/worker-entry.ts) runs the WebAssembly build. The [main thread](src/web/composition.ts)
+uses a [transport](src/worker) that correlates requests, handles cancellation and passes
+structured messages. [The build script](../crypto/core/build-wasm.sh) compiles the bindings
+and crypto core into `@bittery/crypto-wasm/runtime`. This dependency crosses Cargo and pnpm,
+so the JavaScript package graph alone cannot tell when to rebuild the bindings.
 
-A host starts its Runtime where an Account is needed, once per tab. Opening a share link needs no Account
-and therefore no Runtime: `open_shared_item` is a plain function next to the one that seals a link, so
-nothing is stored in the browser of whoever opens it.
+The [browser extension](../../docs/adr/0004-reachable-desktop-app-owns-lock-state.md)
+sends approved actions to Desktop. The [iOS AutoFill process](crates/bittery-client-core/src/runtime/answering.rs)
+opens the app’s store with a separate, restricted runtime. It starts locked and checks local
+credentials and travel policy without creating, renewing or ending a server session.
 
-Every browser tab runs its own Runtime over the same IndexedDB and `localStorage`; `sessionStorage` and
-the Session belong to one tab. `runtime/other_tabs.rs` compares what a Runtime holds with what is
-stored, and the lock epoch in the stored head tells a tab about a lock it missed. A new master unlock
-key advances it too, so that no tab goes on with the replaced one. Messages between tabs, in
-`src/web/tabs.ts`, only say when to look. One tab at a time talks to the Server for an Account
-(`LocalDatabases::turn`, a Web Lock), so a change that every tab knows is sent once. The same lock keeps
-the other tabs out while the list of Accounts (`Runtime::catalog`) or what opens an Account
-(`sign_in_of`) changes, because the platform storage has no transactions. Nobody waits for the network
-with it, and after five seconds the turn of a tab that sleeps is taken over. What an answer of the Server
-brings is stored only when the Account is still signed in here.
+## Web tabs and locks
 
-Everything that was opened lives in one `Session` per Account (`runtime/session.rs`): the keys, the Items
-that are shown, and the lifetime of whatever still works with them. A Lock takes it away in one step, and
-what needs a key across a request runs in `Alive::run`, which drops it there and then. So a Lock waits for
-its own work to be dropped and never for the network. One mutex guards the Sessions, and a host gets an
-answer or a frame only under it, after a look at the Session: nothing that was opened reaches a host once
-a Lock has begun. An unlock takes its lifetime before its first wait, so one that a Lock or a Sign-out
-overtakes stores nothing and opens nothing. Hosts must not call the Runtime while they are handed
-something.
+Web starts a runtime in each tab that needs an account. A share link recipient can use
+`open_shared_item` directly without opening an account or starting sync.
 
-On a phone somebody can choose that leaving the app locks it (`runtime/inactivity.rs`). The host says `AppLeft`, after
-it has kept what somebody is writing. Then an unlock that still runs opens nothing either, whatever the Account in use
-says. A sign-in, a signup and a recovery go on, because the Server may have the new keys already, and their Account
-stays locked. The password opens other Accounts only along with one that is open.
+Tabs on the same origin share IndexedDB and `localStorage`. Each has its own server session
+in `sessionStorage`. [Messages](src/web/tabs.ts) prompt a tab to [check stored state](crates/bittery-client-core/src/runtime/other_tabs.rs).
+A lock or replacement master unlock key advances a stored lock epoch, so a sleeping tab
+can still detect a missed lock.
 
-Locking, signing out, removing an Account and wiping the Device (`lock.rs`, `teardown.rs`) begin the same
-way. Signing out also ends the Session at the Server, once and in the background: without a connection it
-is over here at once, and the token is not kept. Travel mode takes a hidden Vault out of the Session in
-the change that stores the policy, and ends every running transfer of the Account.
+[Web Locks](src/web-storage.ts) coordinate background sync for each account and serialize
+changes to the catalog and sign-in records. A waiting tab can take over a stalled turn after
+five seconds. Each response is checked against the installed account before it can commit.
+Resetting local data requires exclusive access to storage.
 
-A file travels with its request. `RequestFile` is what the person chose or where a download goes, and the
-target becomes a file only when Core hands over the answer. `ObjectStorage` moves the encrypted content;
-it knows an address and bytes, and Core checks and limits everything.
+The in-memory [`Session`](crates/bittery-client-core/src/runtime/session.rs) owns the live keys,
+decrypted views and lifetime of work for one unlocked account. A server session can outlive
+this object. Lock invalidates the object and cancels work using its keys. An unlock that
+started before a lock or sign-out cannot subsequently reopen the account. Hosts must not
+call the runtime while receiving a response or frame.
 
-A Move to another Account is `runtime/move_to_account.rs`. No Server knows both Accounts, so Core copies the
-Item and its files, opens the copy as the Server has it, and only then accepts the original into the Trash, in
-one step with a last look that it has not changed. It runs in the Sessions of both Accounts. A crash or a Lock
-in between leaves two Items, never none.
+[Inactivity](crates/bittery-client-core/src/runtime/inactivity.rs) uses the timeout of the
+last active account. The deadline applies to every unlocked account. On mobile, `AppLeft`
+can lock accounts immediately and cancel an unlock in progress. Sign-in, signup and recovery
+can still finish installing credentials, leaving the account locked.
 
-The host binding above the transport is three layers. `src/client/` is platform-neutral: a
-`RuntimeTransport` seam, a `RuntimeClient` of typed calls over the generated protocol, and the
-observation registry. The registry mints observation ids, reference counts them by logical
-observation, defers and cancels teardown, and serializes per-key work, so observation identity and
-lifetime never depend on a component's lifecycle. The Runtime bindings in
-`src/react/`, everything outside `src/react/presentation/`, hold one `useSyncExternalStore` and no
-effect at all; every feature hook is a derivation of it. `src/testing/` holds the fake transport
-those tests run against. A host supplies a transport and nothing else; only `src/react/` imports
-React, and both React and TanStack Query are optional peers.
+[Sign out](crates/bittery-client-core/src/runtime/lock.rs) clears local sign-in and pending
+work. Core makes one background attempt to end the server session. An offline sign-out
+discards the token even if that attempt fails. [Remove and wipe](crates/bittery-client-core/src/runtime/teardown.rs)
+also delete account records and withdraw any publication approval they own. A connected
+device can learn of a remote sign-out or a new travel policy while locked.
 
-Host presentation shared by every app sits on top. `src/presentation/` (`./presentation`) holds
-pure derivations from Runtime data to UI state, such as the Items view and Dashboard counts, with
-no React. `src/react/presentation/` composes the bindings into presentation hooks exported from
-`./react`. Those hooks never subscribe on their own, and their effects only retire a UI selection
-or abort the caller's own pending request.
+## Files and transfers
 
-Presentation reads the decrypted Item payload types from the leaf `@bittery/types` and the closed
-server sets from `@bittery/api-contract`, never from `@bittery/shared`, which re-exports the same payload
-types unchanged.
+A `RequestFile` identifies an upload source or download destination. Core validates the
+transfer. `ObjectStorage` moves the encrypted bytes. A download becomes available to the
+caller when Core returns the result.
 
-Signup and Account recovery run in `runtime/account_setup.rs`. Core creates every key; a host sees only
-the Secret Key and the Recovery Key, once, for the Emergency Kit. What has to wait between two requests
-lives in one slot in memory. After a submission Core always signs in with the new credentials, so an
-answered and a lost reply take the same installation path as Sign-in. `account_keys.rs` creates keys and
-seals existing ones for new credentials.
+A [move between accounts](crates/bittery-client-core/src/runtime/move_to_account.rs) can span
+two servers. Core copies the item and its files, opens the stored copy and checks that the
+original is unchanged before moving it to Trash. An interruption can leave two copies.
+Both accounts must stay unlocked.
 
-A recovery replaces the master password and both keys. It begins with a code from an email, or on a Server
-that sends none with the proof of the Recovery Key, which Core sends by itself. `PrepareRecovery` checks the Recovery Key and answers
-with the two new ones, the person saves them, and `RecoverAccount` makes them count. The old ones open
-nothing from then on, so one of the two sheets always opens the Account.
+## Host bindings and presentation
 
-Changing the master password, the email, the Secret Key or the Recovery Key runs in
-`runtime/credential_change.rs`. A sign-in with the current credentials proves the master password and
-delivers the keys to seal again, and the new credentials are signed in with afterwards, so the Account
-stays open. A new key is shown before it counts: `PrepareAccountKey` creates it, and only
-`ChangeCredentials` sends anything.
+- [The client](src/client) provides `RuntimeTransport`, typed `RuntimeClient` calls and an
+  observation registry. The registry shares subscriptions, counts observers and serializes
+  work for each observation. Component lifetimes do not determine the lifetime of a write.
+- [React bindings](src/react) derive feature hooks from a single `useSyncExternalStore`
+  subscription mechanism. [Tests](src/react/runtime-hooks.test.tsx) enforce that boundary.
+  React and TanStack Query are optional peers.
+- [Presentation functions](src/presentation) derive views and dashboard counts for Web and
+  Desktop. [Presentation hooks](src/react/presentation) compose those views and handle UI
+  cleanup. Item payloads come from `@bittery/types` and roles from `@bittery/api-contract`.
 
-Deleting the Account runs in `runtime/account_deletion.rs`: sign in, delete at the Server, remove the
-Account from the Device. A request without an answer is noted at the stored Session. The next Quick
-unlock or deletion then learns from the Server whether the Account still exists.
+The [server contract generator](scripts/generate-server-contract.mjs) starts from an explicit
+list of OpenAPI types and follows their dependencies. Core compiles the generated Rust.
+Use [ADR 0012](../../docs/adr/0012-one-generated-definition-per-cross-language-type.md) to
+find the source of each cross-language type and the corresponding drift check.
 
-Generated Server types are a recursively closed allowlist sourced from the checked-in OpenAPI
-document. The generator is deterministic, committed output is compiled into the Core, and `--check`
-fails on either OpenAPI drift or generator drift. Expanding the allowlist is an explicit Runtime
-network-contract change; unrelated Server schemas never enter this package automatically.
+## Account credentials
 
-The local store is `replica/` in Core. An Account is one head and four kinds of rows: `vault`, `item`,
-`operation` and `deviceNotes`. `Replica::update` is the only way to change it: a change runs on a copy of the Account,
-and what differs afterwards is stored in one transaction. When another tab was faster, the change runs
-again on what is there now, so every check belongs into the change itself. The head also remembers
-which key this Device trusts for each Vault (`known_keys`), because that has to outlive the row of the
-Vault. SQLite and IndexedDB compare one mark and write rows; they never look into a row. All adapters
-run the cases in `replica-adapter-cases.json`. A database of another version is refused, and the person
-resets their local data.
+[Account setup](crates/bittery-client-core/src/runtime/account_setup.rs) creates keys in Core.
+The UI receives newly issued secrets for the Emergency Kit. Prepared changes stay in
+memory until submission. If a signup or recovery response is lost, signing in with the new
+credentials establishes whether the server accepted the change.
 
-`runtime/changes.rs` adds what every change of an Account needs: it was not locked or replaced meanwhile,
-and what is stored is shown. A refresh (`runtime/sync.rs`) collects every page first and replaces the
-Vaults and Items at once, together with the Travel policy and the proof of a new Vault key
-(`runtime/confirmed_keys.rs`). Whatever seals or shares under a Vault key takes it from
-`vault_key::sealing_key`, which refuses one that is not confirmed. Reading uses `unwrap_vault_key`.
+Recovery requires the Recovery Key and, when the server sends email, a verification code.
+Core derives a proof from the key. `PrepareRecovery` checks the key and returns the new
+Secret Key and Recovery Key for the Emergency Kit. `RecoverAccount` installs the replacement
+credentials together. See [the recovery flow](../../SECURITY.md#recovery-key).
 
-A new Vault can be used before the Server has it, because everything about it was made here. `new_vaults` has those
-that still wait. They come from their `CreateVault` whenever an Account is read or changed, so `vaults` stays what the
-Server has confirmed. Whatever goes into such a Vault is sent after it. If the Server refuses the Vault, everything
-for it ends with it: both are among the changes that were not saved, the content with the reason `vault_not_created`.
-Travel mode hides neither, because the Vault has no other home. The Server takes every Vault along that is created
-during a journey, so turning it on sends the new ones first, and is refused with `VAULT_NOT_CREATED` as long as one is
-missing there or something of a refused one is undecided.
+[Credential changes](crates/bittery-client-core/src/runtime/credential_change.rs) verify the
+current password, rewrap keys as needed and sign in with the new credentials. The server accepts no
+change from a session alone. Every request proves the master password once, with the auth key that
+the sign-in has already derived. When replacing
+a key, `PrepareAccountKey` lets the user save it before `ChangeCredentials` makes it effective.
 
-The Sync cursor names the last event that this Device has read, with its own ID. A Server that was restored from
-a backup, in whichever way, does not have that event and says so. If something is missing after a refresh, Core
-asks what happened since the cursor, or reads the whole log if the Server was restored. A missing Item that has
-not ended there since it was written stays here as a change that was not saved, with the reason
-`server_is_older`. So does one of which the Server has a lower version, because no honest change lowers one.
-Saving all of them again keeps each ID and each Vault. If somebody has changed an Item since the restore, it
-becomes a question about two versions. Only two times of the Server say that. A change of this Device has the
-time of its own clock, so it is a question whenever the Item is there.
+[Account deletion](crates/bittery-client-core/src/runtime/account_deletion.rs) requires sign-in and
+such a proof.
+Core removes the local account after the server confirms deletion. If the reply is lost, Core
+records the uncertainty and checks on the next quick unlock or deletion attempt.
 
-A Device may have changed something itself and not read of it in the log yet. If the backup is from in between, the
-Server still has the event of the cursor and says that there is nothing new. So `unread` names what the log has to
-name, and Core fetches everything again once if it does not.
+## Replica and vault keys
 
-On a Device that never had anything of an Account, no list of Items comes before the first load is over. If the Server
-cannot give it, `offline` in the state of the Account says that nothing is here yet (`runtime/freshness.rs`).
+A [replica](crates/bittery-client-core/src/replica) has an account head and four kinds of rows
+(`vault`, `item`, `operation` and `deviceNotes`). `Replica::update` runs on a copy and commits
+the differences in one transaction. If another tab committed first, the update runs again
+on the new state. Keep every precondition inside that update. SQLite and IndexedDB implement
+the same [adapter cases](replica-adapter-cases.json).
 
-`runtime/worker.rs` is the only background work. It runs one loop per Account: send what waits, in
-order, then fetch what changed, then wait for a hint of the Server, a local write or a timer. No lock is
-held while a request runs. What came back is checked again in the store change that uses it. When the
-next attempt is due lives in memory; the work itself is durable, and a new start tries at once. In a
-browser the tab that has the turn (`other_tabs.rs`) does this for all of them. Hosts report a returned
-network with `NetworkReturned`. Online pages and commands, such as the Team page, go through
-`runtime/foreground_server.rs` and wait for neither the worker nor a lock.
+The head keeps a reference to each confirmed vault key in `known_keys`, even when travel mode
+removes the vault row. The [record of other users’ public keys](../../docs/adr/0017-the-server-is-trusted-for-the-keys-of-other-people.md)
+lives separately in platform storage.
 
-Every request ends: after 30 seconds, later for a large upload, and a silent event stream after 45
-(`device_timer.rs`). `auth_http/failure.rs` names what a request brought back instead of an answer. Only
-JSON of Bittery's own Server counts as a refusal, so a captive portal decides nothing.
-`runtime/failure.rs` is the one function that says what follows: try again, fetch again, reject this one
-change, or wait for a sign-in. A refresh never asks for another refresh. An Item that does not open is
-named in the `Items` observation (`unreadable`) and stops nothing.
+A refresh collects all pages before replacing vaults, items and travel policy together.
+[Key confirmation](crates/bittery-client-core/src/runtime/confirmed_keys.rs) can compare old
+and new items during this step. Reading uses `unwrap_vault_key`. Writes and grants use
+`sealing_key`, which requires a [confirmed key](../../docs/adr/0013-rotation-plans-coordinate-vault-key-rotation.md).
+Until then a vault that was here keeps its key and items (`AuthorityVaultRecord::offered_key`), and
+nothing of it goes into a page or an app (`ShownVaults::is_confirmed`).
 
-`runtime/renewal.rs` renews the Session when half of its time is over. The Server accepts the replaced
-token for one more minute, so a lost reply costs nobody the Session. Only a 401 for the newest token
-asks for the master password, and everything local goes on until then.
+Locally created vaults are available before sync. Core derives `new_vaults` from pending
+`CreateVault` operations and sends these before their contents. A refusal leaves unsaved
+work marked `vault_not_created`. Starting travel mode first tries to send new vaults.
+Unresolved local vaults block the trip. Vaults created during a trip stay available.
 
-The Server raises the version of an Item by one with every change. So a change can be accepted on top of
-one that is still waiting: it names the version that the one before it will reach, and both are sent in
-order. If one is refused, the later ones of the same Item go with it, and the last content stays as one
-"Not saved" entry (`runtime/unsaved_changes.rs`). It is part of the `Items` observation until the person
-saves it as a new Item or discards it.
+## Sync and recovery
 
-Decrypted Items exist only at the external Runtime seam and in the unlocked projection in memory. Every
-row holds ciphertext, names of Vaults and what the Server needs to route a request.
+[Sync](crates/bittery-client-core/src/runtime/sync.rs) commits each page with its cursor.
+The cursor identifies a server history, sequence and event. An expired position needs a new
+snapshot. A different history or a conflicting event in the retained log also sets
+`wasRestored`. Bittery’s recovery and rollback commands change the history ID. A
+[planned move](../../docs/adr/0020-one-container-brings-its-own-postgres.md#saving-the-server-and-moving-it)
+keeps the existing history.
 
-The `Items` observation carries the Vaults its Items live in, each with the Account's role in the
-Server's own closed `VaultRole` spelling and with everybody who can open it. A host derives "may I write
-an Item here" from the role rather than being handed a second boolean, and the same projection names the
-Vault and the people a list row, a sidebar entry or a Vault header renders. That is deliberate reuse of
-one observation: a separate one would publish a second revision line a host would have to reconcile
-against the Items it just received. The Members are kept in the row of their Vault, so they are here
-without a connection and go when the Vault goes. An Item says who changed it last by the name in that
-list; somebody who is not in it any more is a former Member.
+Restoring a database snapshot directly can preserve both the history ID and the device’s
+last cursor while losing a later acknowledged edit. Core tracks item and vault IDs in
+`unread` until it sees their sync events. If any IDs remain at the end of the log, Core
+requests a fresh snapshot. It checks for deletions and revoked access, including
+events since a restore. It can retain newer local items as unsaved changes with reason
+`server_is_older`. Saving them again preserves item and vault IDs. Conflicting edits require
+a choice. See the [restore tests](crates/bittery-client-core/src/runtime/restored_server_tests.rs).
 
-The first frame is complete. Every later one names only what is different (`ItemsUpdate`), and the
-registry in `src/client/` puts both together: with many Vaults and people the Vaults are larger than what
-somebody edits, and a copied password changes no Item at all. A Lock takes back what no host has read,
-and the frame after it is complete again.
+Until the first snapshot is complete, the app distinguishes an offline device with no data
+from an empty vault. Later refreshes keep the previous complete view available.
 
-The list never holds the key of one-time codes. An Item says `hasTotp`, `ItemTotp` answers with the code of
-the moment, and only the form that shows or replaces the key asks for it (`ItemTotpKey`). An edit that says
-nothing about the key keeps it, and an empty one takes it away (`runtime/item_totp.rs`).
+## Background work
 
-A Favorite belongs to the person and not to the Item. Starring is accepted work like any other, but it
-names no version and raises none, so the edits before and after it do not notice it.
+[`run_background_work`](crates/bittery-client-core/src/runtime/worker.rs) runs sync workers,
+inactivity checks, session cleanup and, on mobile, password rating. iOS AutoFill only runs
+inactivity checks and listens for late travel policy responses.
 
-`runtime/passkeys.rs` finds, creates and uses passkeys. A host says where a request comes from, which it takes from
-the browser or the system, and shows the choice. Core decides which relying party that origin speaks for,
-writes the client data itself and signs. The private key is opened there and stays there. The counter is
-always 0. A website hears "user verified" only when the master password came along with the request, and
-Core checks it on the Device.
+Each sync worker sends pending operations in order, fetches changes and waits for a hint,
+local write or timer. Network work holds no replica write lock. Core rechecks the account
+before storing a response. Retry deadlines live in memory. The work survives a restart.
+In Web, one tab takes the turn for an account. Hosts signal `NetworkReturned` when connectivity
+returns. Foreground commands such as loading the team page can run independently.
 
-`runtime/logins.rs` answers which Logins belong to a page. The rules are pure functions in `websites.rs`, with
-one table of examples. A page gets the Logins for exactly its address, or if there is none those of the same
-domain. Only if nothing fits, Core says whether the address looks like a saved one. `websites.rs` knows where a domain ends, from the Public Suffix List that comes
-with each release (`scripts/update-public-suffix-list.mjs`).
+[Device timers](crates/bittery-client-core/src/device_timer.rs) allow 30 seconds for an
+ordinary request and 45 seconds of silence on an event stream. Large transfers have their
+own limits. [Failure handling](crates/bittery-client-core/src/runtime/failure.rs) distinguishes
+a server rejection from an interrupted request and decides whether to retry, refresh, retain
+an unsaved change or ask for sign-in.
 
-The Extension uses Desktop’s Runtime. Desktop asks the person before approving a browser profile.
-`runtime/desktop_app.rs` checks the approved Accounts and their current unlock, matches the website,
-and handles only the browser actions in `protocol/desktop_app.rs`. The service worker takes the tab,
-frame, document and origin from Chrome. A page cannot choose the Account or authorise the action.
-The toolbar window shows choices and never receives a Vault projection. The browser has no Runtime,
-Session or pending Operations of its own. See [ADR 0004](../../docs/adr/0004-reachable-desktop-app-owns-lock-state.md).
+[Session renewal](crates/bittery-client-core/src/runtime/renewal.rs) starts halfway through
+the session lifetime. The [server](../../apps/server/src/domains/sessions/service.rs) accepts
+the replaced token for one more minute so a client can retry a lost response. The new token
+renews nothing until then. If another
+request used a stale token, Core can retry with the newer one. A rejected current session
+can require a new sign-in. Explicit remote sign-out or team removal instead triggers
+[local sign-out](crates/bittery-client-core/src/runtime/signed_out_tests.rs).
 
-`runtime/device_notes.rs` keeps what only this Device knows: when this person used an Item or a Vault, which
-passwords are in a data leak, and which ones they ticked off after somebody lost access. Each Vault has one
-row of its own, sealed under the master unlock key. So the notes go with their Vault, also while the Account
-is locked, and new credentials start again without them. Nothing of it is ever sent.
+## Items and observations
 
-A form sends what somebody wrote, and `item_form.rs` brings it into the shape that is stored. A line that
-cannot be right is refused by its name, and `CheckItemDraft` says so before a host changes the files of the
-Item. What nobody touched stays as it was, however an import wrote it. A line that nobody filled in is none,
-and one that somebody emptied stays empty. No form can name passkeys or the Password history. An edit whose
-Item, Vault or right to write is gone is sealed under a key of its own and waits as not saved.
+Each edit names the item version it expects, including the effect of earlier pending edits.
+Core sends edits in order. A terminal refusal can leave the latest contents as one
+[unsaved change](crates/bittery-client-core/src/runtime/unsaved_changes.rs). After a confirmed
+key rotation, [Core can re-encrypt rejected work](crates/bittery-client-core/src/runtime/reseal.rs)
+under the replacement key. Starring an item changes a personal preference without increasing
+the item version.
 
-What somebody is writing outlives a Lock (`runtime/form_drafts.rs`). The host hands it over a moment after a pause, and
-Core keeps the last one of each Account in memory, sealed so that only the keys of the Account open it. Files are not
-part of it.
+The `Items` observation includes vault roles and membership alongside items. This keeps the
+view consistent at one revision and makes it usable offline. The first frame is complete.
+The registry applies subsequent `ItemsUpdate` differences. A lock invalidates unread frames.
+An unreadable item is flagged individually so other items remain available.
+
+The list exposes `hasTotp`. [One-time code requests](crates/bittery-client-core/src/runtime/item_totp.rs)
+return either the current code or, for a form that needs it, the secret. An edit that omits
+the secret preserves it. An explicit empty value removes it.
+
+## Browser actions and passkeys
+
+Desktop controls which browser profiles may use each account. [Browser actions](crates/bittery-client-core/src/runtime/desktop_app.rs)
+check the grant and current unlock. The service worker gets the tab, frame, document and
+origin from Chrome. The extension has no server session, replica or pending operations of
+its own. See [ADR 0004](../../docs/adr/0004-reachable-desktop-app-owns-lock-state.md).
+
+[Login suggestions](crates/bittery-client-core/src/runtime/logins.rs) prefer exact matches.
+[Website rules](crates/bittery-client-core/src/websites.rs) also cover registrable domains,
+ports, encryption and lookalike names.
+
+[Core](crates/bittery-client-core/src/runtime/passkeys.rs) checks the relying party, signs
+with the passkey and uses a zero signature counter across devices. Requests come from a connected
+browser or the system of a phone. The app's own pages have none. The Desktop browser path
+sets the user verification flag after checking a master password supplied with the request.
+[Mobile](crates/bittery-client-core/src/runtime/phone_passkeys.rs) can use a recent password
+or biometric unlock for the account once, within one minute.
+
+## What survives a lock
+
+| Local data | Lifetime |
+| --- | --- |
+| [Device notes](crates/bittery-client-core/src/runtime/device_notes.rs) | One encrypted row per vault holds usage times, leak results, app associations and former member checklist progress. It goes away with the vault. New credentials can make an old row unreadable. |
+| [Generated passwords](crates/bittery-client-core/src/runtime/made_passwords.rs) | The history survives a restart and lists passwords still waiting for a Login plus up to 20 others. Entries disappear from the list after 30 days. They can remain encrypted on the device until the next history write or sign-out. |
+| [Form drafts](crates/bittery-client-core/src/runtime/form_drafts.rs) | Core keeps the last sealed draft per account in memory. It survives a lock and disappears when the process ends. Selected files are excluded. |
+
+[Item forms](crates/bittery-client-core/src/runtime/item_form.rs) validate changes before
+file transfers. The editor preserves untouched imported fields. Core manages passkeys and
+password history separately. If the item, vault or write permission disappears, Core can
+retain the edit as an encrypted unsaved change.

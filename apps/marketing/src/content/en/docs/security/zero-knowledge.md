@@ -14,7 +14,7 @@ The person running the server can’t reset your master password for you. If you
 
 ## How your device opens a vault
 
-1. **Your device derives a key.** It combines your master password and Secret Key and uses your lowercase email address as a salt. It runs 600,000 rounds of PBKDF2 with SHA-256.
+1. **Your device derives a key.** It combines your master password and Secret Key and uses your email address as a salt. It runs Argon2id, which needs 48 MiB of memory for every try.
 2. **That key yields two separate keys.** HKDF with SHA-256 produces an **auth key** for sign-in and a **master unlock key** for unlocking your vault keys and private key.
 3. **Your device unlocks the vault key.** Each vault has a random 256-bit AES key. The server stores a separately encrypted copy for each person with access. Your master unlock key opens your own vault keys. For a vault shared with you, your device uses your private key.
 4. **The vault key opens your items.** Each time you save an item, your device encrypts it with a fresh random value. For items and attachments, it also checks that the data belongs to the right vault, object, type, version, and person. Swapping encrypted data between items makes this check fail.

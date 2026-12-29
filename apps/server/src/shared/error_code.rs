@@ -30,6 +30,8 @@ pub enum ErrorCode {
     AccountDeleted,
     /// 403 — the request lacks the secret part of the Server's address, so nothing else was looked at.
     ServerClosed,
+    /// 403 — the client means another Server, or this one under an address that it was not told.
+    ServerNameUnknown,
     /// 403 — an administrator turned off share links.
     ShareLinksDisabled,
     /// 409 — the request conflicts with the current state of the resource.
@@ -92,8 +94,6 @@ pub enum ErrorCode {
     VaultKeySuperseded,
     /// 409 — the person has this Vault already. Their role stays as it is.
     AlreadyVaultMember,
-    /// 403 — a credential change needs a recent sign-in, and this Session's is too old.
-    RecentSignInRequired,
     /// 403 — the password was right, and an administrator has locked the Account.
     AccountLocked,
 }
@@ -125,8 +125,8 @@ impl ErrorCode {
             | Self::AccountDeleted => (StatusCode::UNAUTHORIZED, "Authentication required"),
             Self::Forbidden => (StatusCode::FORBIDDEN, "Forbidden"),
             Self::ServerClosed => (StatusCode::FORBIDDEN, "Server closed"),
+            Self::ServerNameUnknown => (StatusCode::FORBIDDEN, "Another server"),
             Self::ShareLinksDisabled => (StatusCode::FORBIDDEN, "Share links are disabled"),
-            Self::RecentSignInRequired => (StatusCode::FORBIDDEN, "Recent sign-in required"),
             Self::AccountLocked => (StatusCode::FORBIDDEN, "Account locked"),
             Self::NotFound | Self::OperationOutcomeNotFound => (StatusCode::NOT_FOUND, "Not found"),
             Self::ApiRouteNotFound => (StatusCode::NOT_FOUND, "API route not found"),

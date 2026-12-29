@@ -810,10 +810,13 @@ test("a refused deletion keeps the Account on the device and can be repeated", a
 	await page.route("**/api/v1/users/me", async (route) => {
 		if (route.request().method() !== "DELETE") return route.continue();
 		requestIds.push(route.request().headers()["idempotency-key"] ?? "");
+		// The proof of the master password stays as it is.
+		const other = {
+			...route.request().postDataJSON(),
+			confirmEmail: "wrong@example.test",
+		};
 		await route.continue(
-			requestIds.length > 1
-				? {}
-				: { postData: JSON.stringify({ confirmEmail: "wrong@example.test" }) },
+			requestIds.length > 1 ? {} : { postData: JSON.stringify(other) },
 		);
 	});
 

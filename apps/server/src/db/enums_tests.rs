@@ -135,6 +135,7 @@ fn closed_sets_keep_their_wire_strings() {
             "team_membership_required",
             "vault_key_superseded",
             "vault_has_changed",
+            "limit_reached",
         ]
     );
 }
