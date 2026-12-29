@@ -67,7 +67,9 @@ impl WindowsDatabase {
     }
 
     pub(super) fn upgrade(&self, tool: &mut Command) {
-        tool.env("PGPASSWORD", &self.password)
+        // Without the address where these databases listen, pg_upgrade waits for a connection forever.
+        tool.env("PGHOST", "127.0.0.1")
+            .env("PGPASSWORD", &self.password)
             .arg("--old-port")
             .arg(self.port.to_string())
             .arg("--new-port")
@@ -90,6 +92,13 @@ impl Child {
     pub(super) async fn start(folder: &DataFolder) -> Result<Self, Failure> {
         let data = folder.postgres();
         let port = folder.database().port;
+        // pg_ctl on Windows takes the file of a PostgreSQL that died seconds ago for the one of the new process.
+        // Nothing runs in this folder any more, and PostgreSQL checks its shared memory without this file too.
+        if let Err(error) = fs::remove_file(data.join("postmaster.pid")) {
+            if error.kind() != io::ErrorKind::NotFound {
+                return Err(error.into());
+            }
+        }
         // Don't release the folder lock between launching pg_ctl and acquiring the handle.
         let started = super::program(folder, "pg_ctl")
             .args(["start", "--silent", "--wait", "--timeout", "120", "--pgdata"])

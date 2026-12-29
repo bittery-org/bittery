@@ -34,6 +34,11 @@ try {
 		for (const dll of microsoftDlls)
 			cpSync(join(test, "bin", dll), join(old, "bin", dll));
 	}
+	// Built on Debian 12, these need a newer glibc than Ubuntu 22.04 has. Use the ones of the system, as the bundle does.
+	if (target.includes("linux")) {
+		for (const name of ["libstdc++.so.6", "libgcc_s.so.1"])
+			rmSync(join(old, "lib", name));
+	}
 	execFileSync(
 		"cargo",
 		[
