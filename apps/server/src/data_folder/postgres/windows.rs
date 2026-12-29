@@ -92,8 +92,12 @@ impl Child {
     pub(super) async fn start(folder: &DataFolder) -> Result<Self, Failure> {
         let data = folder.postgres();
         let port = folder.database().port;
+        // An orphan that had only just started may have come to this folder after everybody else was ended.
+        if super::pid(&data).is_some_and(super::desktop::is_postgres) {
+            super::desktop::end_previous(folder, &data).await?;
+        }
         // pg_ctl on Windows takes the file of a PostgreSQL that died seconds ago for the one of the new process.
-        // Nothing runs in this folder any more, and PostgreSQL checks its shared memory without this file too.
+        // PostgreSQL checks its shared memory without this file too.
         if let Err(error) = fs::remove_file(data.join("postmaster.pid")) {
             if error.kind() != io::ErrorKind::NotFound {
                 return Err(error.into());
