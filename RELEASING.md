@@ -70,7 +70,8 @@ Before a release, check for PostgreSQL updates. Pin the version and each archive
 [`prepare-postgres.mjs`](apps/desktop/scripts/prepare-postgres.mjs) and check the list of libraries
 against the new programs. The release workflow verifies the signed provenance of each archive and
 tests saving a first password and reopening it on each system. It also checks crash recovery and a
-real upgrade from PostgreSQL 17 in a temporary directory with `test-postgres.mjs`. When the major
+real upgrade from PostgreSQL 17 in a temporary directory with `test-postgres.mjs`. CI does that too,
+on Linux and Windows. When the major
 version changes, update the test archive pins and bundle the previous version under
 `postgresql/previous` for `pg_upgrade` (ADR 0020). The signing step covers both versions.
 

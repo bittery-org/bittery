@@ -293,6 +293,37 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets local_server::tests -- --ignored --nocapture --test-threads=1
 
+  # What a release checks before it bundles PostgreSQL, on the same systems. The release does so on macOS too,
+  # where runners are scarce. It takes only the Server, not the whole app, and has no cache, because those are full.
+  desktop-postgres:
+    if: github.event_name != 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    # A database that nobody can reach waits forever.
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - run: rustup toolchain install
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+
+      - name: Take PostgreSQL as Desktop bundles it
+        run: node apps/desktop/scripts/prepare-postgres.mjs ${{ matrix.target }}
+
+      - name: Check database recovery and upgrades
+        run: node apps/desktop/scripts/test-postgres.mjs ${{ matrix.target }} --dev
+
   # Building the native app takes long, so it runs only when the app or something it is made from has
   # changed. Started by hand it always runs.
   android-changes:
