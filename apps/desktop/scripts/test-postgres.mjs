@@ -1,5 +1,6 @@
 // Exercise the actual programs in the bundle. Keep the previous version and the
 // upgraded cluster in test directories, never in the release resources.
+// node scripts/test-postgres.mjs <rust-target> [--dev]     with --dev it compiles faster, for CI
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -44,7 +45,7 @@ try {
 		[
 			"test",
 			"--locked",
-			"--release",
+			...(process.argv[3] === "--dev" ? [] : ["--release"]),
 			"--target",
 			target,
 			"--target-dir",

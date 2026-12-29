@@ -1,12 +1,12 @@
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, mock, test } from "bun:test";
 import { I18nProvider } from "@bittery/i18n/react/browser";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+	act,
 	cleanup,
 	fireEvent,
 	render,
 	screen,
-	waitFor,
 } from "@testing-library/react";
 import type {
 	AnswerBrowserArgs,
@@ -64,8 +64,17 @@ mock.module("@bittery/app", () => ({
 }));
 const { BrowserAsks } = await import("./browser-question");
 
+// The yes waits for the person. A slow computer must not use up that time before the test has looked.
+beforeEach(() => {
+	jest.useFakeTimers();
+});
+const pass = (ms: number) => act(() => void jest.advanceTimersByTime(ms));
+/** What was asked of the app has been answered. */
+const settle = () => act(async () => {});
+
 afterEach(() => {
 	cleanup();
+	jest.useRealTimers();
 	Object.assign(app, { question: null, hasFinger: false, refusal: null });
 	app.answers.length = 0;
 });
@@ -83,7 +92,8 @@ async function show(
 			</QueryClientProvider>
 		</I18nProvider>,
 	);
-	return screen.findByTestId("browser-question");
+	await settle();
+	return screen.getByTestId("browser-question");
 }
 const button = (name: string) =>
 	screen.getByRole<HTMLButtonElement>("button", { name });
@@ -107,7 +117,10 @@ test("it says who asks and what that means, and the yes waits for the person", a
 	expect(button("Connect").disabled).toBe(true);
 	fireEvent.click(button("Connect"));
 	expect(app.answers).toEqual([]);
-	await waitFor(() => expect(button("Connect").disabled).toBe(false));
+	pass(699);
+	expect(button("Connect").disabled).toBe(true);
+	pass(1);
+	expect(button("Connect").disabled).toBe(false);
 	fireEvent.click(button("Connect"));
 	expect(app.answers).toEqual([
 		{ ...NO, accountIds: OPEN, masterPassword: "right" },
@@ -116,12 +129,10 @@ test("it says who asks and what that means, and the yes waits for the person", a
 
 test("a no hands nothing over, and neither does a yes without the password", async () => {
 	await show(null);
-	await new Promise((resolve) => setTimeout(resolve, 800));
+	pass(700);
 	expect(button("Connect").disabled).toBe(true);
 	fireEvent.click(button("No"));
-	await waitFor(() =>
-		expect(app.answers).toEqual([{ ...NO, accountIds: OPEN }]),
-	);
+	expect(app.answers).toEqual([{ ...NO, accountIds: OPEN }]);
 });
 
 test("a finger is enough, and when it fails the password takes its place", async () => {
@@ -130,16 +141,19 @@ test("a finger is enough, and when it fails the password takes its place", async
 	await show();
 	expect(screen.queryByLabelText("Master password") === null).toBe(true);
 	const yes = button("Connect with Touch ID");
-	await waitFor(() => expect(yes.disabled).toBe(false));
+	pass(700);
+	expect(yes.disabled).toBe(false);
 	fireEvent.click(yes);
-	const field = await screen.findByLabelText("Master password");
+	await settle();
+	const field = screen.getByLabelText("Master password");
 	expect(app.answers[0]?.promptMessage).toContain("connect your browser");
 	expect(app.answers[0]?.masterPassword).toBeNull();
 
 	app.refusal = "wrongPassword";
 	fireEvent.input(field, { target: { value: "wrong" } });
 	fireEvent.click(button("Connect"));
-	await waitFor(() => expect(app.answers).toHaveLength(2));
+	await settle();
+	expect(app.answers).toHaveLength(2);
 	expect(app.answers[1]?.masterPassword).toBe("wrong");
 	expect(screen.getByTestId("browser-question")).toBeTruthy();
 });
@@ -151,7 +165,8 @@ test("when two have asked it says so, and somebody can try again", async () => {
 	expect(screen.queryByRole("button", { name: "Connect" }) === null).toBe(true);
 	fireEvent.click(button("Got it"));
 	expect(app.answers).toEqual([]);
-	await waitFor(() => expect(button("Got it").disabled).toBe(false));
+	pass(700);
+	expect(button("Got it").disabled).toBe(false);
 	fireEvent.click(button("Got it"));
 	expect(app.answers).toEqual([{ ...NO, accountIds: [] }]);
 });
@@ -161,8 +176,8 @@ test("the question goes when nobody waits for it any more", async () => {
 	app.question = null;
 	app.changed();
 	// Not the element itself: whatever does not fit is written out whole, with everything that hangs on it.
-	const isThere = () => screen.queryByTestId("browser-question") !== null;
-	await waitFor(() => expect(isThere()).toBe(false));
+	await settle();
+	expect(screen.queryByTestId("browser-question") !== null).toBe(false);
 });
 
 test("passkey verification names only the chosen Account and site and needs its password", async () => {
@@ -178,7 +193,8 @@ test("passkey verification names only the chosen Account and site and needs its 
 	fireEvent.input(screen.getByLabelText("Master password"), {
 		target: { value: "proof" },
 	});
-	await waitFor(() => expect(button("Continue").disabled).toBe(false));
+	pass(700);
+	expect(button("Continue").disabled).toBe(false);
 	fireEvent.click(button("Continue"));
 	expect(app.answers).toEqual([
 		{ ...NO, accountIds: ["work"], masterPassword: "proof" },

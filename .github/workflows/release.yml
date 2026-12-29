@@ -378,6 +378,7 @@ jobs:
         run: cargo test --locked --release --target ${{ matrix.target }} --manifest-path apps/desktop/src-tauri/Cargo.toml --lib local_first_password -- --ignored --nocapture
 
       - name: Check database recovery and upgrades
+        timeout-minutes: 30
         run: node apps/desktop/scripts/test-postgres.mjs ${{ matrix.target }}
 
       - name: Install what signs for Windows

@@ -139,6 +139,25 @@ pub(super) async fn end_previous(folder: &DataFolder, data: &Path) -> Result<(),
     Err("PostgreSQL still has processes in this folder.".into())
 }
 
+/// A number from an old file may belong to any program by now.
+#[cfg(windows)]
+pub(super) fn is_postgres(id: u32) -> bool {
+    let id = sysinfo::Pid::from_u32(id);
+    let mut system = System::new();
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[id]),
+        true,
+        ProcessRefreshKind::nothing()
+            .without_tasks()
+            .with_exe(UpdateKind::Always),
+    );
+    system
+        .process(id)
+        .and_then(|process| process.exe())
+        .and_then(Path::file_stem)
+        .is_some_and(|name| name == "postgres")
+}
+
 /// An interrupted upgrade can leave one of these in its working directory.
 const UPGRADE_TOOLS: &[&str] = &[
     "pg_upgrade",

@@ -130,6 +130,29 @@ async fn desktop_restarts_after_an_orphan_and_a_database_crash() {
     fs::remove_dir(socket_folder(&folder)).unwrap();
 }
 
+/// As if the orphan had come to its folder only after `prepare` had looked there.
+#[cfg(windows)]
+#[tokio::test]
+#[ignore = "needs BITTERY_POSTGRES_BIN from the Desktop bundle"]
+async fn a_late_orphan_is_ended_before_its_file_goes() {
+    let root = TestFolder::ready();
+    let folder = desktop(root.path(), bin());
+    let _taken = folder.take().unwrap();
+    folder.make_ready().unwrap();
+    let mut orphan = OwnPostgres::start(&folder).await.unwrap();
+    write_one(&folder).await;
+    let folder = desktop(root.path(), bin());
+    WindowsDatabase::prepare(&folder).unwrap();
+    let process = windows::Child::start(&folder).await.unwrap();
+    let next = OwnPostgres {
+        process,
+        folder: folder.clone(),
+    };
+    assert!(orphan.ended().await.unwrap().success());
+    check_one(&folder).await;
+    next.stop().await;
+}
+
 #[tokio::test]
 #[ignore = "needs BITTERY_POSTGRES_BIN and the preceding major in ../previous/bin"]
 async fn desktop_upgrades_an_older_database_and_keeps_the_original() {
