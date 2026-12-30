@@ -11,9 +11,10 @@ The Railway template sets up Bittery in your own project. It starts four service
 ## New project
 
 1. **Open the Bittery template on Railway.** Select **Deploy Now**. The template fills in all required settings.
-2. **Choose a domain.** Keep the Railway address or add a custom domain under **Caddy → Settings → Networking**. Do this before you sign up, since the address goes on every Emergency Kit.
-3. **Open the full server address.** Find `BITTERY_ADDRESS` under **Server → Variables**. Copy the full value into your browser, including the secret part after the `#`. The domain alone won’t get you to sign-in.
-4. **[Create your account](/docs/getting-started/create-account).** As the first person to sign up, you’re the team **Owner** and can manage the server. Invite others from **Team**.
+2. **Choose a domain.** Keep the Railway address or add a custom domain under **Caddy → Settings → Networking**. Do this before you sign up, since the address goes on every Emergency Kit. After every change of the address, select **Redeploy** on the latest deployment of **Server**. Until then, sign-up and sign-in fail with “This server is not known under the address that the client uses.”
+3. **Allow uploads from the browser.** Open **Bucket → Settings → Browser access (CORS)** and add a rule for **Any website**. Keep its other settings and deploy the change. Without this rule, the web app can’t upload or open files. The bucket stays private.
+4. **Open the full server address.** Find `BITTERY_ADDRESS` under **Server → Variables**. Copy the full value into your browser, including the secret part after the `#`. The domain alone won’t get you to sign-in.
+5. **[Create your account](/docs/getting-started/create-account).** As the first person to sign up, you’re the team **Owner** and can manage the server. Invite others from **Team**.
 
 ## What it costs
 

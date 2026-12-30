@@ -11,6 +11,13 @@ variable **`BITTERY_ADDRESS`** and open that address in your browser. The first 
 The address has a secret part behind the `#`. Without it, strangers get no further than a closed page. Keep the whole address:
 you need it for every new device, and everybody you invite gets it with the invitation.
 
+One step is left if you want to upload files in the browser, because a template cannot bring it along: open **Bucket**,
+then **Settings → Browser access (CORS)**, add a rule for **Any website**, keep its other settings and deploy the change.
+Files are encrypted before they are uploaded, and the bucket stays private.
+
+If you change the address of **Caddy**, redeploy **Server** afterwards. Until then it knows only the old address, and nobody can
+sign up or sign in.
+
 The template starts four services and a bucket:
 
 - **Caddy** is the only public one and leads visitors to the others.
@@ -45,3 +52,11 @@ your account with your Recovery Key, but you cannot restrict share links to a sp
 
 Railway serves the web app to your browser. The [desktop app](https://bittery.com/apps#desktop)
 connects to the same server and runs locally on your computer.
+
+## Why Deploy Bittery on Railway?
+
+Railway is a singular platform to deploy your infrastructure stack. Railway will host your infrastructure so you don't have
+to deal with configuration, while allowing you to vertically and horizontally scale it.
+
+By deploying Bittery on Railway, you are one step closer to supporting a complete full-stack application with minimal burden.
+Host your servers, databases, AI agents, and more on Railway.
