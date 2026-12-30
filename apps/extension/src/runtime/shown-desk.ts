@@ -9,7 +9,7 @@ import type { Website } from "./page";
 
 type Port = Pick<
 	chrome.runtime.Port,
-	"postMessage" | "disconnect" | "onMessage" | "sender"
+	"postMessage" | "disconnect" | "onMessage"
 >;
 
 export type ToShownDesk =
@@ -41,7 +41,7 @@ export function createShownDesk(
 	};
 	return {
 		serveWebsite(port: Port, website: Website): void {
-			const address = port.sender?.url ?? "";
+			const address = website.url ?? "";
 			port.onMessage.addListener((message: ToShownDesk) => {
 				void answer(message, address, website).then(
 					(forms) => port.postMessage(forms satisfies FromShownDesk),

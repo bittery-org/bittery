@@ -3,8 +3,8 @@ import type { RuntimeClient, ShownForm } from "@bittery/client-runtime/client";
 import { createShownDesk } from "../../src/runtime/shown-desk";
 
 const form: ShownForm = { form: "two fields", userName: 0, password: 1 };
-const website = { origin: "https://bank.example", tabId: 7 };
 const url = "https://bank.example/login?token=secret";
+const website = { origin: "https://bank.example", tabId: 7, url };
 
 function setUp({ access = "unlocked", isPointing = true } = {}) {
 	const noted: unknown[] = [];
@@ -29,7 +29,8 @@ function setUp({ access = "unlocked", isPointing = true } = {}) {
 		let isClosed = false;
 		desk.serveWebsite(
 			{
-				sender: { url },
+				// Where the document was loaded. The page has gone on since.
+				sender: { url: "https://bank.example/" },
 				postMessage: (it: unknown) => heard.push(it),
 				disconnect: () => {
 					isClosed = true;

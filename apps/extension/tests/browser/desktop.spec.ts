@@ -294,6 +294,20 @@ test("the popup keeps the website icon setting for this browser while Desktop is
 	);
 });
 
+test("a page that goes on to its sign-in without loading is filled from the popup and the inline menu", async () => {
+	const goOn = async () => {
+		await page.goto(`${website.url}login?from=start`);
+		await page.evaluate(() => history.pushState(null, "", "/login"));
+	};
+	await goOn();
+	await open();
+	await selectRow("Private bank");
+	await click("Fill in");
+	await expect(page.locator("[name=password]")).toHaveValue("never-shown");
+	await goOn();
+	await page.locator("[name=user]").click();
+	await expect.poll(cardText).toContain("frieda");
+});
 test("the keyboard shortcut fills a Login absent from the previous page and the recent rows", async () => {
 	const { port } = new URL(website.url);
 	await page.goto(`http://older.localhost:${port}/login`);

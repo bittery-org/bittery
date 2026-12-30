@@ -22,7 +22,7 @@ test("a website is known by what the browser says", () => {
 	const website = {
 		origin: "https://shop.example",
 		url,
-		tab,
+		tab: { ...tab, url },
 		frameId: 0,
 		documentId: "doc",
 		documentLifecycle: "active",
@@ -63,7 +63,7 @@ test("only the service worker speaks for the browser", () => {
 	const fake = {
 		origin,
 		url: `${origin}/service-worker-loader.js`,
-		tab,
+		tab: { ...tab, url: `${origin}/service-worker-loader.js` },
 		documentId: "doc",
 		documentLifecycle: "active",
 	};
