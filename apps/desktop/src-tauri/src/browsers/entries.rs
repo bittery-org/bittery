@@ -17,7 +17,7 @@ fn entry(native_host: &Path) -> io::Result<Vec<u8>> {
 }
 
 /// Windows writes a path that it has looked up in a longer way, which not every program reads.
-fn plain(path: &str) -> String {
+pub(crate) fn plain(path: &str) -> String {
     match path.strip_prefix(r"\\?\UNC\") {
         Some(share) => format!(r"\\{share}"),
         None => path.strip_prefix(r"\\?\").unwrap_or(path).to_owned(),

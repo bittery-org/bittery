@@ -39,6 +39,10 @@ impl LocalServer {
     }
 
     fn new(folder: PathBuf, bin: PathBuf, client: NativeHttpClient) -> Self {
+        // Tauri looks up where the app is, which on Windows gives `\\?\C:\…`. The programs of
+        // PostgreSQL find each other through cmd.exe, which cannot open such a path.
+        #[cfg(windows)]
+        let bin = PathBuf::from(crate::browsers::plain(&bin.to_string_lossy()));
         Self {
             folder,
             bin,
