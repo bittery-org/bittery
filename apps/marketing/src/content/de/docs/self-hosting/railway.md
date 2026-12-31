@@ -11,9 +11,10 @@ Mit der Railway-Vorlage richtest du Bittery in deinem eigenen Projekt ein. Sie s
 ## Projekt anlegen
 
 1. **Öffne die Bittery-Vorlage bei Railway.** Wähle **Deploy Now**. Die Vorlage trägt alle nötigen Werte für dich ein.
-2. **Wähle die Domain.** Du kannst die Adresse von Railway behalten. Für eine eigene Domain öffne **Caddy → Settings → Networking**. Lege sie am besten vor der ersten Anmeldung fest, weil die Adresse auf jedem Notfall-Kit steht.
-3. **Öffne die ganze Serveradresse.** Unter **Server → Variables** steht `BITTERY_ADDRESS`. Kopiere den ganzen Wert in den Browser, einschließlich des geheimen Teils hinter dem `#`. Die Domain allein führt nicht zur Anmeldung.
-4. **[Lege dein Konto an](/de/docs/getting-started/create-account).** Mit dem ersten Konto bist du **Inhaber** des Teams und verwaltest den Server. Weitere Personen lädst du über **Team** ein.
+2. **Wähle die Domain.** Du kannst die Adresse von Railway behalten. Für eine eigene Domain öffne **Caddy → Settings → Networking**. Lege sie am besten vor der ersten Anmeldung fest, weil die Adresse auf jedem Notfall-Kit steht. Wähle nach jeder Änderung der Adresse beim neuesten Deployment von **Server** **Redeploy**. Bis dahin scheitern Registrierung und Anmeldung mit „This server is not known under the address that the client uses.“
+3. **Erlaube Uploads aus dem Browser.** Öffne **Bucket → Settings → Browser access (CORS)** und füge eine Regel für **Any website** hinzu. Lass die übrigen Werte stehen und übernimm die Änderung mit **Deploy**. Ohne diese Regel kann die Web-App keine Dateien hochladen oder öffnen. Der Bucket bleibt privat.
+4. **Öffne die ganze Serveradresse.** Unter **Server → Variables** steht `BITTERY_ADDRESS`. Kopiere den ganzen Wert in den Browser, einschließlich des geheimen Teils hinter dem `#`. Die Domain allein führt nicht zur Anmeldung.
+5. **[Lege dein Konto an](/de/docs/getting-started/create-account).** Mit dem ersten Konto bist du **Inhaber** des Teams und verwaltest den Server. Weitere Personen lädst du über **Team** ein.
 
 ## Was es kostet
 

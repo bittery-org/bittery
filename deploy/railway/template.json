@@ -114,7 +114,7 @@
 			"name": "Web",
 			"image": "ghcr.io/bittery-org/bittery-web:X.Y.Z",
 			"public": false,
-			"healthcheck": "/nginx-health",
+			"healthcheck": "/",
 			"variables": {
 				"PORT": {
 					"value": "8080",
