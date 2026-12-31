@@ -78,7 +78,7 @@ export function whoAsks(
 			origin,
 			tabId: target.page.tabId,
 			documentId: target.page.documentId,
-			url,
+			url: target.url,
 		};
 }
 

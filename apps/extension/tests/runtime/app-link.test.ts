@@ -4,7 +4,8 @@ import type {
 	ToDesktopApp,
 } from "@bittery/client-runtime/protocol";
 import { createAppLink } from "../../src/runtime/app-link";
-import { isPopup, samePage } from "../../src/runtime/page";
+import { whoAsks } from "../../src/runtime/callers";
+import { isPopup, samePage, website } from "../../src/runtime/page";
 
 function native() {
 	const heard: ToDesktopApp[] = [];
@@ -151,15 +152,15 @@ test("a lost connection, cancellation or a lock ends each outstanding choice", a
 	}
 });
 
-test("a content message cannot substitute its own frame, document or origin", async () => {
-	const { website } = await import("../../src/runtime/page");
+test("a content message cannot substitute its own frame, document or origin", () => {
+	const url = `${page.origin}/sign-in`;
 	const sender = {
-		url: `${page.origin}/sign-in`,
+		url,
 		origin: page.origin,
 		documentId: page.documentId,
 		documentLifecycle: "active",
 		frameId: 0,
-		tab: { id: page.tabId, active: true } as chrome.tabs.Tab,
+		tab: { id: page.tabId, active: true, url } as chrome.tabs.Tab,
 	};
 	expect(website(sender)?.page).toEqual(page);
 	for (const invalid of [
@@ -169,9 +170,29 @@ test("a content message cannot substitute its own frame, document or origin", as
 		{ origin: "null" },
 		{ origin: "https://another.example" },
 		{ tab: undefined },
+		{ tab: { ...sender.tab, url: undefined } },
+		{ tab: { ...sender.tab, url: "https://another.example/sign-in" } },
 	]) {
 		expect(website({ ...sender, ...invalid })).toBeUndefined();
 	}
+});
+
+test("a page that went on without loading is where its tab is now", () => {
+	const now = { page, url: `${page.origin}/login` };
+	const sender = {
+		// Chrome keeps the address here that the document was loaded with.
+		url: `${page.origin}/`,
+		origin: page.origin,
+		documentId: page.documentId,
+		documentLifecycle: "active",
+		frameId: 0,
+		tab: { id: page.tabId, active: true, url: now.url } as chrome.tabs.Tab,
+	};
+	expect(samePage(now, website(sender))).toBe(true);
+	expect(whoAsks(sender, "chrome-extension://extension")).toMatchObject({
+		kind: "website",
+		url: now.url,
+	});
 });
 
 test("an approved profile can request the additional Accounts shown in Desktop", () => {

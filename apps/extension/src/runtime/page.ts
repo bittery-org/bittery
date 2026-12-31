@@ -49,11 +49,15 @@ export function isPopup(
 	);
 }
 
+/**
+ * `sender.url` stays the address that the document was loaded with. A page can go on without loading, so
+ * only the tab says where it is now.
+ */
 export function website(
 	sender?: chrome.runtime.MessageSender,
 ): Target | undefined {
-	const tabId = sender?.tab?.id;
-	const { url, origin, documentId, frameId } = sender ?? {};
+	const { id: tabId, url } = sender?.tab ?? {};
+	const { origin, documentId, frameId } = sender ?? {};
 	if (
 		!sender?.tab?.active ||
 		tabId === undefined ||
