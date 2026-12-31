@@ -57,14 +57,15 @@ export interface RowCard {
 const DEFAULT_COLUMNS =
 	"grid-cols-[var(--spacing-tile)_minmax(0,1fr)_minmax(0,1.12fr)_auto]";
 
+// The detail can wrap. Give it its own track so it never grows into the title.
 const twoLines =
-	"grid-cols-[var(--spacing-tile)_minmax(0,1fr)_auto] gap-x-mid phone:grid-rows-[auto_auto] phone:items-start phone:gap-y-0.5 phone:py-3";
+	"grid-cols-[var(--spacing-tile)_minmax(0,1fr)_auto] grid-rows-[auto_auto] content-center gap-x-mid phone:items-start phone:gap-y-0.5 phone:py-3";
 
 const looks = {
 	line: { row: "phone:data-open:h-row", head: "h-row gap-x-mid" },
 	tall: {
 		row: "[--spacing-tile:2.25rem] phone:data-open:h-17",
-		head: cn(twoLines, "h-15 phone:h-auto phone:min-h-17"),
+		head: cn(twoLines, "min-h-15 py-2.5 phone:min-h-17"),
 	},
 	person: {
 		row: "[--spacing-tile:3.5rem] phone:data-open:h-22 phone:[--spacing-tile:4rem]",
@@ -162,7 +163,7 @@ export function Row({
 							className={cn(
 								"pointer-events-none grid",
 								look === "line" && "loses-color",
-								isTwoLines && "col-start-1 row-start-1 phone:row-span-2",
+								isTwoLines && "col-start-1 row-span-2 row-start-1",
 								card &&
 									"[--spacing-tile:2.5rem] *:text-lead phone:row-start-2 phone:[--spacing-tile:3rem] phone:*:text-big",
 							)}
@@ -177,7 +178,7 @@ export function Row({
 								? "phone:row-start-2"
 								: "phone:col-start-2 phone:row-start-1",
 							isTwoLines
-								? "col-start-2 row-start-1 mb-5 phone:mb-0"
+								? "col-start-2 row-start-1"
 								: !card && detail && "phone:mt-2 phone:self-start",
 						)}
 					>
@@ -230,9 +231,8 @@ export function Row({
 									data-returns
 									className={cn(
 										"pointer-events-none min-w-0 text-small",
-										isTwoLines && (look === "person" ? "mt-7" : "mt-5"),
 										isTwoLines
-											? "col-start-2 row-start-1 truncate text-ink-quiet leading-5 phone:row-start-2 phone:mt-0 phone:whitespace-normal"
+											? "col-start-2 row-start-2 truncate text-ink-quiet leading-5 phone:whitespace-normal"
 											: "truncate text-ink-soft phone:col-start-2 phone:row-start-1 phone:mb-2 phone:self-end phone:leading-4.5",
 									)}
 								>
@@ -250,10 +250,10 @@ export function Row({
 							{isTwoLines ? (
 								<span
 									className={cn(
-										"pointer-events-none col-start-3 row-start-1 flex items-center gap-1.5 text-ink-quiet text-small",
+										"pointer-events-none col-start-3 row-span-2 row-start-1 flex items-center gap-1.5 text-ink-quiet text-small",
 										hasWideActions
-											? "phone:col-span-2 phone:col-start-2 phone:row-start-3 phone:-ml-3 phone:h-11 phone:*:grow"
-											: "phone:row-span-2 phone:self-center",
+											? "phone:col-span-2 phone:col-start-2 phone:row-span-1 phone:row-start-3 phone:-ml-3 phone:h-11 phone:*:grow"
+											: "phone:self-center",
 									)}
 								>
 									{actions}

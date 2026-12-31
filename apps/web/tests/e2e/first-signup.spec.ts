@@ -107,9 +107,16 @@ test("the first person becomes the administrator and closes the signup", async (
 	await expect(
 		page.getByRole("heading", { level: 1, name: uiText("admin_title") }),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-	await expect(page.getByTestId("admin-mail")).toContainText(
-		uiText("admin_mail_not_set_up"),
-	);
+	// Without mail the explanation wraps, even on a computer.
+	const mail = page.getByTestId("admin-mail");
+	const explanation = mail.getByText(uiText("admin_mail_not_set_up"));
+	await expect(explanation).toBeVisible();
+	const title = await mail.getByRole("heading").boundingBox();
+	const detail = await explanation.boundingBox();
+	const row = await mail.boundingBox();
+	if (!title || !detail || !row) throw new Error("Missing mail settings");
+	expect(detail.y).toBeGreaterThanOrEqual(title.y + title.height);
+	expect(detail.y + detail.height).toBeLessThanOrEqual(row.y + row.height);
 
 	await createVault(page, "Shared");
 	await createItem(page, "login", async (sheet) => {

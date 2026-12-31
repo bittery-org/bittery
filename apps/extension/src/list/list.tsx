@@ -38,7 +38,7 @@ import { useSeen } from "./use-seen";
 type Say = (message: FromListFrame) => void;
 type Content = ListContent | SaveContent | PointContent;
 
-/** The frame itself has no ground. If its root said "dark", the browser would paint one behind the round corners. */
+/** Keep the controls in theme without asking the browser to paint behind the rounded corners. */
 function look(brightness: HelloFrame["brightness"]): void {
 	applyTheme(brightness);
 	document.body.style.colorScheme = document.documentElement.style.colorScheme;
@@ -96,15 +96,32 @@ const keyOf = (content: Content): string =>
 /** Somebody pressed Enter in the field, for the row that is marked. */
 const taken = new EventTarget();
 
-/** With the keys somebody comes from the field into the list. */
-function focusFirst() {
-	if (document.hasFocus() && document.activeElement === document.body)
+/** With the keys somebody enters the list, or returns to their choice after a page hint. */
+function keepFocus() {
+	let choice: HTMLButtonElement | null = null;
+	const remember = ({ target }: FocusEvent) => {
+		choice =
+			target instanceof HTMLButtonElement && target.closest('[role="menu"]')
+				? target
+				: null;
+	};
+	const focus = () => {
+		if (!document.hasFocus() || document.activeElement !== document.body)
+			return;
+		if (choice?.isConnected) return choice.focus({ preventScroll: true });
 		document
 			.querySelector<HTMLElement>("input:checked, input, button:enabled")
 			// Whoever presses on something further down still has it under the pointer when they let go.
 			?.focus({ preventScroll: document.querySelector(":active") !== null });
+	};
+	document.addEventListener("focusin", remember);
+	window.addEventListener("focus", focus);
+	focus();
+	return () => {
+		document.removeEventListener("focusin", remember);
+		window.removeEventListener("focus", focus);
+	};
 }
-window.addEventListener("focus", focusFirst);
 
 function Frame({
 	content,
@@ -119,8 +136,7 @@ function Frame({
 }) {
 	const box = useRef<HTMLDivElement>(null);
 	const seen = useSeen(pageRatio);
-	// Whoever was in here with the keys goes on in what stands here now.
-	useEffect(focusFirst, []);
+	useEffect(keepFocus, []);
 	useEffect(() => {
 		if (!box.current) return;
 		const observer = new ResizeObserver(([entry]) => {

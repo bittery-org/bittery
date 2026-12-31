@@ -218,6 +218,28 @@ function stand(field: Control, kind: Place["kind"]): Place {
 	const options = { signal, passive: true, capture: true };
 	window.addEventListener("scroll", again, options);
 	window.addEventListener("resize", again, options);
+	// Even a distant hint can put a backdrop above the menu in the browser's top layer.
+	document.addEventListener(
+		"toggle",
+		({ isTrusted, target }) => {
+			if (
+				!isTrusted ||
+				!(target instanceof HTMLElement) ||
+				!target.matches(":popover-open") ||
+				!layer.isConnected
+			)
+				return;
+			const focusedMenu =
+				document.activeElement === host ? mine.list?.element : null;
+			layer.hidePopover();
+			layer.showPopover();
+			// Restore a keyboard choice only if focus was lost, never if the page took it.
+			if (document.activeElement === document.body)
+				focusedMenu?.focus({ preventScroll: true });
+			mine.list?.moved();
+		},
+		options,
+	);
 	const watcher = new ResizeObserver(again);
 	watcher.observe(field);
 	watcher.observe(document.documentElement);

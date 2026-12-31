@@ -1,8 +1,9 @@
 @import "../look/look.css";
 
-/* The page around it says how wide it is. */
+/* Only the list scrolls. A reserved scrollbar gutter here lets the website show through at the edge. */
 html {
-	background: none;
+	scrollbar-gutter: auto;
+	background: var(--color-sheet);
 }
 
 body {

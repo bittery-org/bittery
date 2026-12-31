@@ -111,7 +111,10 @@ function createSeen() {
 		window.addEventListener(
 			"message",
 			({ data, source }) => {
-				if (data === MOVED && source === window.parent) renew();
+				if (data !== MOVED || source !== window.parent) return;
+				renew();
+				// The list may now stand above what covered it.
+				lookAgain();
 			},
 			{ signal },
 		);
