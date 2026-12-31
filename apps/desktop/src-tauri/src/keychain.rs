@@ -2,6 +2,8 @@
 //! Windows, or the Secret Service of Linux (GNOME Keyring, KWallet). It seals the secrets, and those lie
 //! in a file of the Runtime, because Windows takes no more than 2,560 bytes.
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(windows)]
 mod windows;
 
@@ -35,9 +37,14 @@ pub(crate) async fn device_key(identifier: &str) -> keyring::Result<DeviceKey> {
         .map_err(|error| keyring::Error::PlatformFailure(error.into()))?
 }
 
-#[cfg(not(any(test, windows)))]
+#[cfg(not(any(test, windows, target_os = "linux")))]
 fn entry(identifier: &str) -> keyring::Result<Entry> {
     Entry::new(identifier, NAME)
+}
+
+#[cfg(all(target_os = "linux", not(test)))]
+fn entry(identifier: &str) -> keyring::Result<Entry> {
+    Ok(linux::entry(identifier))
 }
 
 #[cfg(all(windows, not(test)))]
@@ -322,14 +329,34 @@ pub(crate) mod tests {
     #[test]
     #[ignore = "asks the real Secret Service"]
     fn the_secret_service_keeps_the_key() {
-        let entry = || Entry::new("com.bittery.desktop.test", NAME).unwrap();
+        use keyring_core::api::CredentialStoreApi;
+        use std::collections::HashMap;
+        use zbus_secret_service_keyring_store::Store;
+
+        const ID: &str = "com.bittery.desktop.test";
+        let entry = || linux::entry(ID);
         let _ = entry().delete_credential();
         let first = DeviceKey::load(entry()).unwrap();
+
+        // Look up the key with the exact attributes written by keyring 3.
+        let target = HashMap::from([("target", "default")]);
+        let previous = Store::new()
+            .unwrap()
+            .build(ID, "bittery_key", Some(&target))
+            .unwrap();
+        assert_eq!(previous.get_secret().unwrap().len(), 32);
+
         let second = DeviceKey::load(entry()).unwrap();
         let sealed = first.seal(Zeroizing::new(b"secret".to_vec())).unwrap();
         assert_eq!(**second.unseal(sealed).unwrap().unwrap(), *b"secret");
         second.retire().unwrap();
         let gone = entry().get_secret().unwrap_err();
         assert!(matches!(gone, keyring::Error::NoEntry));
+
+        // An upgrade must reuse the existing key or the stored sessions will be lost.
+        previous.set_secret(&[0xff; 32]).unwrap();
+        let upgraded = DeviceKey::load(entry()).unwrap();
+        assert!(!upgraded.is_new);
+        upgraded.retire().unwrap();
     }
 }

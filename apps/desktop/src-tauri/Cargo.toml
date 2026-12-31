@@ -59,14 +59,9 @@ bittery-client-core = { path = "../../../packages/client-runtime/crates/bittery-
 version = "3"
 features = ["apple-native"]
 
-# `keychain/windows.rs` is its store there.
-[target.'cfg(target_os = "windows")'.dependencies.keyring]
+# On Windows and Linux, `keychain` supplies the credential.
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies.keyring]
 version = "3"
-
-[target.'cfg(target_os = "linux")'.dependencies.keyring]
-version = "3"
-# Pure Rust, so nothing has to be installed for building.
-features = ["async-secret-service", "crypto-rust", "tokio"]
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -93,6 +88,9 @@ objc2-security = { version = "0.3", default-features = false, features = ["std",
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
+# The separate Secret Service store shares zbus 5 with Tauri. The one in keyring 3 requires zbus 4.
+keyring-core = "1"
+zbus-secret-service-keyring-store = { version = "1", features = ["rt-async-io-crypto-rust"] }
 
 # macOS starts an app only once by itself.
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]
