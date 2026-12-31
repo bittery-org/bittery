@@ -20,8 +20,12 @@ use std::{
 const PASSWORD: &str = "Only in a new temporary profile 782!";
 const EMAIL: &str = "alice@example.test";
 
+/// Looked up like the resource folder of an installed app, which on Windows starts with `\\?\`.
 fn bundled() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/bundle-resources/postgresql/bin")
+    let project = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .canonicalize()
+        .unwrap();
+    project.join("target/bundle-resources/postgresql/bin")
 }
 
 fn server(root: &Path) -> LocalServer {

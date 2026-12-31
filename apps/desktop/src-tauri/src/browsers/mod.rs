@@ -15,6 +15,9 @@ mod place;
 mod program;
 mod question;
 
+#[cfg(windows)]
+pub(crate) use entries::plain;
+
 use crate::tauri_api::{AnswerBrowserArgs, BrowserLink, BrowserQuestion, BrowserRefusal};
 use bittery_client_core::{
     AccountAccessState, AccountId, AppColors, BiometricFailure, BiometricHardware, BrowserGrant,
