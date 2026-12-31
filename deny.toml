@@ -35,22 +35,15 @@ db-urls = ["https://github.com/rustsec/advisory-db"]
 unmaintained = "workspace"
 
 # Yanked crates warn rather than fail, because a yank upstream would otherwise
-# turn every branch red without a change here. No lockfile contains one today.
+# turn every branch red without a change here.
 yanked = "warn"
 
-# An entry applies to the lockfile(s) named in its comment. Because one config is shared by five
+# An entry applies to the lockfile(s) named in its comment. Because one config is shared by four
 # disjoint dependency graphs, cargo-deny reports `advisory-not-detected` for every entry that does not
 # apply to the lockfile currently being checked; CI silences that one diagnostic with
 # `check --allow advisory-not-detected`. It is not a safety signal — an ignore that has genuinely gone
 # stale is found by deleting it and re-running.
-ignore = [
-	# 2026-12-27, apps/desktop/src-tauri (Linux only): a message on D-Bus with an unknown header field makes zbus stop
-	# reading. It is fixed in 6.9.0. keyring 3 wants zbus 4, and the opener and single-instance plugins of Tauri want
-	# zbus 5, also in their newest versions. Only keyring 5 has zbus 6, and that is an alpha.
-	# The app is a client on the session bus, which belongs to the person who has signed in. So whoever sends such a
-	# message is already a program of theirs. It can keep the app from the bus until that starts again, and gets no data.
-	{ id = "RUSTSEC-2026-0724", reason = "no version of keyring and the Tauri plugins with zbus 6.9 yet" },
-]
+ignore = []
 
 # Only `check advisories` is wired into CI today. `check licenses`, `check bans`
 # and `check sources` can be turned on later by adding their sections here — the
