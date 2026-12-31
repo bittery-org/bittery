@@ -218,6 +218,23 @@ function stand(field: Control, kind: Place["kind"]): Place {
 	const options = { signal, passive: true, capture: true };
 	window.addEventListener("scroll", again, options);
 	window.addEventListener("resize", again, options);
+	// A hint opened after focus can join the browser's top layer above us.
+	document.addEventListener(
+		"toggle",
+		({ isTrusted, target }) => {
+			if (
+				!isTrusted ||
+				!(target instanceof HTMLElement) ||
+				!target.matches(":popover-open") ||
+				!layer.isConnected
+			)
+				return;
+			layer.hidePopover();
+			layer.showPopover();
+			mine.list?.moved();
+		},
+		options,
+	);
 	const watcher = new ResizeObserver(again);
 	watcher.observe(field);
 	watcher.observe(document.documentElement);

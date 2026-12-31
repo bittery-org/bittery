@@ -340,6 +340,33 @@ test("the inline menu offers the matching Login without revealing its contents t
 	await option.click();
 	await expect(page.locator("[name=password]")).toHaveValue("never-shown");
 });
+test("the inline menu covers the page to its edge and stays above a late hint", async () => {
+	await page.goto(`${website.url}login`);
+	const field = page.locator("[name=user]");
+	await field.click();
+	await expect.poll(cardText).toContain("frieda");
+	const list = card();
+	if (!list) throw new Error("Missing inline menu");
+	// On a system with classic scrollbars a stable gutter leaves a strip of the page visible.
+	await expect(list.locator("html")).toHaveCSS("scrollbar-gutter", "auto");
+	const option = list.getByRole("menuitem").first();
+	const box = await option.boundingBox();
+	if (!box) throw new Error("Missing inline option");
+	await page.evaluate(({ x, y, width, height }) => {
+		const hint = document.createElement("div");
+		hint.popover = "manual";
+		hint.textContent = "Use your email address";
+		hint.style.cssText = `margin:0;inset:auto;left:${x}px;top:${y}px;width:${width}px;height:${height}px;`;
+		document.body.append(hint);
+		hint.showPopover();
+	}, box);
+	await option.hover();
+	await expect(field).toBeFocused();
+	await expect(page.locator(":popover-open")).toBeVisible();
+	await page.waitForTimeout(700);
+	await option.click();
+	await expect(page.locator("[name=password]")).toHaveValue("never-shown");
+});
 test("the popup editor creates, fills and edits a Login through Desktop", async () => {
 	const { port } = new URL(website.url);
 	await page.goto(`http://workshop.localhost:${port}/login`);

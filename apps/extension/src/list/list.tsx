@@ -38,7 +38,7 @@ import { useSeen } from "./use-seen";
 type Say = (message: FromListFrame) => void;
 type Content = ListContent | SaveContent | PointContent;
 
-/** The frame itself has no ground. If its root said "dark", the browser would paint one behind the round corners. */
+/** Keep the controls in theme without asking the browser to paint behind the rounded corners. */
 function look(brightness: HelloFrame["brightness"]): void {
 	applyTheme(brightness);
 	document.body.style.colorScheme = document.documentElement.style.colorScheme;

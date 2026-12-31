@@ -9,6 +9,7 @@ afterAll(() => clock.mockRestore());
 
 /** What the browser says about the frame. */
 let sees: (isVisible: boolean) => void = () => {};
+let observations = 0;
 let screen = new window.EventTarget();
 /** The page makes the frame smaller or larger. The browser may say so only after the next click. */
 const resize = (ratio: number, { isTold = true } = {}) => {
@@ -22,7 +23,9 @@ Object.assign(globalThis, {
 		constructor(hear: (entries: object[]) => void) {
 			sees = (isVisible) => hear([{ isVisible }]);
 		}
-		observe() {}
+		observe() {
+			observations++;
+		}
 		unobserve() {}
 		disconnect() {}
 	},
@@ -149,11 +152,24 @@ test("a press counts from when it begins", () => {
 	expect(list.enterAfter(30)).toBe(true);
 });
 
+const says = (data: string) =>
+	window.dispatchEvent(
+		new window.MessageEvent("message", { data, source: window.parent }),
+	);
+
+test("after a hint has covered the list it asks the browser again before the first press", () => {
+	const list = open(1);
+	sees(false);
+	const before = observations;
+	says(MOVED);
+	expect(observations).toBeGreaterThan(before);
+	expect(list.pressAfter(1_000)).toBe(false);
+	sees(true);
+	expect(list.pressAfter(499)).toBe(false);
+	expect(list.pressAfter(500)).toBe(true);
+});
+
 test("the half second begins anew when there is something else to see", () => {
-	const says = (data: string) =>
-		window.dispatchEvent(
-			new window.MessageEvent("message", { data, source: window.parent }),
-		);
 	for (const [name, change, isNew] of [
 		["the list has moved", () => says(MOVED), true],
 		["the page says anything", () => says("anything"), false],
